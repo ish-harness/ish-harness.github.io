@@ -1,6 +1,6 @@
 # ISH Documentation
 
-This repository contains the documentation site for ISH, built with Docusaurus. The site is published at [ish-harness.github.io](https://ish-harness.github.io/). GitHub Pages is hosted from the [`ish-harness/ish-harness.github.io`](https://github.com/ish-harness/ish-harness.github.io) repository.
+This repository contains the documentation site for ISH, built with Docusaurus. The site is published at [ish-harness.github.io](https://ish-harness.github.io/). The site is built and deployed to GitHub Pages from this repository (`ish-harness/ish-harness.github.io`) by the `Deploy documentation` workflow.
 
 ## Develop locally
 
