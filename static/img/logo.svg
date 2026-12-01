@@ -1,0 +1,15 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimalist Brackets: The "Harness" [] -->
+  <!-- Left Bracket '[' -->
+  <path d="M42 26 H26 V94 H42" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Right Bracket ']' -->
+  <path d="M78 26 H94 V94 H78" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Central Dot / State Kernel: The 'i' -->
+  <!-- Dot of the 'i' -->
+  <circle cx="60" cy="42" r="6" fill="#4f46e5"/>
+  
+  <!-- Stem of the 'i' -->
+  <rect x="56" y="56" width="8" height="28" rx="4" fill="currentColor"/>
+</svg>

@@ -1,0 +1,107 @@
+/**
+ * CSS files with the .module.css suffix will be treated as CSS modules
+ * and scoped locally.
+ */
+
+.heroBanner {
+  padding: 4rem 0;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+@media screen and (max-width: 996px) {
+  .heroBanner {
+    padding: 2rem;
+  }
+}
+
+.buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.ecosystem {
+  background: var(--ifm-background-surface-color);
+}
+
+.ecosystemGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.ecosystemCard {
+  padding: 1.5rem;
+  border: 1px solid var(--docs-border-color);
+  border-radius: 12px;
+  background: var(--docs-card-bg);
+}
+
+.ecosystemCard h3 {
+  margin: 0;
+}
+
+.ecosystemCard p {
+  margin: 0;
+}
+
+.ecosystemCardHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.comingSoon {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  color: var(--ifm-color-primary);
+  background: color-mix(in srgb, var(--ifm-color-primary) 12%, transparent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+@media screen and (max-width: 576px) {
+  .heroBanner {
+    padding: 2.5rem 1rem;
+  }
+
+  .ecosystemGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .ecosystemCard {
+    padding: 1.25rem;
+  }
+
+  .heroBanner :global(.hero__title) {
+    font-size: clamp(2rem, 9vw, 3rem);
+    overflow-wrap: anywhere;
+  }
+
+  .heroBanner :global(.hero__subtitle) {
+    font-size: 1rem;
+  }
+
+  .buttons {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .buttons :global(.button) {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .buttons span {
+    display: none;
+  }
+}

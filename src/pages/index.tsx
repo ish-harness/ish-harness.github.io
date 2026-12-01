@@ -1,0 +1,281 @@
+import type {ReactNode} from 'react';
+import clsx from 'clsx';
+import Link from '@docusaurus/Link';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import Layout from '@theme/Layout';
+import HomepageFeatures from '@site/src/components/HomepageFeatures';
+import Heading from '@theme/Heading';
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+import CodeBlock from '@theme/CodeBlock';
+
+import styles from './index.module.css';
+
+const PYTHON_QUICKSTART = `import asyncio
+from ish import Agent
+
+
+async def main() -> None:
+    agent = Agent(
+        name="assistant",
+        model="gpt-4o-mini",
+        instructions="Answer clearly and briefly.",
+        max_turns=8,
+    )
+    result = await agent.run("Explain the difference between a list and a tuple.")
+    print(result.content)
+
+
+asyncio.run(main())`;
+
+const TYPESCRIPT_QUICKSTART = `import { Agent } from "ish-harness";
+
+const agent = new Agent({
+  name: "assistant",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  instructions: "Answer clearly and briefly.",
+  max_turns: 8,
+});
+
+const result = await agent.run("Explain the difference between a list and a tuple.");
+console.log(result.content);`;
+
+const RUST_QUICKSTART = `use std::{env, io, sync::Arc};
+use ish_harness::{Agent, OpenAIModel};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let model = OpenAIModel::new(
+        "gpt-4o-mini".into(),
+        "https://api.openai.com/v1".into(),
+        env::var("OPENAI_API_KEY")?,
+        0.2,
+    );
+    let agent = Agent::builder(Arc::new(model))
+        .name("assistant")
+        .instructions("Answer clearly and briefly.")
+        .max_turns(8)
+        .build()
+        .map_err(io::Error::other)?;
+
+    let result = agent
+        .run("Explain the difference between a list and a tuple.")
+        .await
+        .map_err(io::Error::other)?;
+    println!("{}", result.content);
+    Ok(())
+}`;
+
+const GO_QUICKSTART = `package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go"
+)
+
+func main() {
+	client, err := ish.NewClient()
+	if err != nil {
+		panic(err)
+	}
+	defer client.Close()
+
+	agent := ish.NewAgent(client, ish.AgentRunRequest{
+		AgentName:    "assistant",
+		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
+		SystemPrompt: ish.StringPtr("Answer clearly and briefly."),
+		MaxTurns:     ish.IntPtr(8),
+	})
+	res, err := agent.Run(context.Background(), "Explain the difference between a list and a tuple.")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(res["content"])
+}`;
+
+const CSHARP_QUICKSTART = `using Ish.Harness;
+
+using var ish = new IshClient();
+var result = ish.Run(new AgentRunRequest
+{
+    AgentName = "assistant",
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    SystemPrompt = "Answer clearly and briefly.",
+    UserPrompt = "Explain the difference between a list and a tuple.",
+    MaxTurns = 8,
+});
+
+Console.WriteLine(result.GetProperty("content").GetString());`;
+
+const JAVA_QUICKSTART = `import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ishharness.IshClient;
+import java.nio.file.Path;
+
+public class Main {
+  public static void main(String[] args) {
+    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+      var request = new IshClient.AgentRequest(
+              "gpt-4o-mini",
+              "Answer clearly and briefly.",
+              "Explain the difference between a list and a tuple.")
+          .provider("openai_chat")
+          .agentName("assistant")
+          .maxTurns(8);
+
+      JsonNode result = ish.runAgent(request);
+      System.out.println(result.path("content").asText());
+    }
+  }
+}`;
+
+function HomepageHeader() {
+  const {siteConfig} = useDocusaurusContext();
+  return (
+    <header className={clsx('hero hero--primary', styles.heroBanner)}>
+      <div className="container">
+        <Heading as="h1" className="hero__title">
+          {siteConfig.title}
+        </Heading>
+        <p className="hero__subtitle">{siteConfig.tagline}</p>
+        <div className={styles.buttons}>
+          <Link
+            className="button button--secondary button--lg"
+            to="/docs/getting-started/quickstart">
+            Get Started in 2 Minutes 🚀
+          </Link>
+          <span style={{width: 16}}></span>
+          <Link
+            className="button button--outline button--secondary button--lg"
+            to="/docs/primitives">
+            Architecture & Primitives
+          </Link>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function AboutName() {
+  return (
+    <section className="padding-vert--md">
+      <div className="container">
+        <div className="row">
+          <div className="col col--8 col--offset-2">
+            <Heading as="h2" className="text--center">About the name</Heading>
+            <p className="text--center">
+              <strong>ISH</strong> (<strong>I</strong>solated <strong>S</strong>tate <strong>H</strong>arness) is an unconstrained,
+              protocol-driven execution harness for AI agents and durable workflows.
+            </p>
+            <p className="text--center">
+              The name draws inspiration from the classical Sanskrit root <strong><em>īś</em></strong> (<strong>ईश्</strong>),
+              meaning <strong>“to govern, command, or master”</strong> — reflecting sovereign authority and precise execution
+              control over LLMs, tools, subagents, and environments without forcing model-driven agents into a fixed workflow.
+              Deterministic pipelines are available through the separate, unified <code>DurableWorkflow</code> primitive.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PolyglotQuickstart() {
+  return (
+    <section className="padding-vert--xl">
+      <div className="container">
+        <div className="text--center margin-bottom--lg">
+          <Heading as="h2">Quickstart Across Every Language</Heading>
+          <p>
+            One shared Rust runtime across Python, TypeScript, Rust, Go, C#, and
+            Java—choose your language and pick up the exact same execution loop.
+          </p>
+        </div>
+        <div className="row">
+          <div className="col col--10 col--offset-1">
+            <Tabs groupId="language">
+              <TabItem value="python" label="Python" default>
+                <CodeBlock language="python">{PYTHON_QUICKSTART}</CodeBlock>
+              </TabItem>
+              <TabItem value="typescript" label="TypeScript">
+                <CodeBlock language="typescript">{TYPESCRIPT_QUICKSTART}</CodeBlock>
+              </TabItem>
+              <TabItem value="rust" label="Rust">
+                <CodeBlock language="rust">{RUST_QUICKSTART}</CodeBlock>
+              </TabItem>
+              <TabItem value="go" label="Go">
+                <CodeBlock language="go">{GO_QUICKSTART}</CodeBlock>
+              </TabItem>
+              <TabItem value="csharp" label="C#">
+                <CodeBlock language="csharp">{CSHARP_QUICKSTART}</CodeBlock>
+              </TabItem>
+              <TabItem value="java" label="Java">
+                <CodeBlock language="java">{JAVA_QUICKSTART}</CodeBlock>
+              </TabItem>
+            </Tabs>
+            <div className={clsx('margin-top--md', styles.buttons)}>
+              <Link
+                className="button button--primary button--md"
+                to="/docs/getting-started/quickstart">
+                Full 6-Language Quickstart
+              </Link>
+              <span style={{width: 12}}></span>
+              <Link
+                className="button button--outline button--primary button--md"
+                to="/docs/getting-started/sdks">
+                SDK Setup & Bindings
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EcosystemPreview() {
+  return (
+    <section className={clsx('padding-vert--xl', styles.ecosystem)}>
+      <div className="container">
+        <div className="text--center margin-bottom--lg">
+          <Heading as="h2">More from ISH</Heading>
+          <p>Tools built around the ISH runtime are on the way.</p>
+        </div>
+        <div className={styles.ecosystemGrid}>
+          <article className={styles.ecosystemCard}>
+            <div className={styles.ecosystemCardHeading}>
+              <Heading as="h3">ish-code</Heading>
+              <span className={styles.comingSoon}>Coming soon</span>
+            </div>
+            <p>A native coding-agent CLI for working with your repository.</p>
+          </article>
+          <article className={styles.ecosystemCard}>
+            <div className={styles.ecosystemCardHeading}>
+              <Heading as="h3">ish-studio</Heading>
+              <span className={styles.comingSoon}>Coming soon</span>
+            </div>
+            <p>A web interface for observing and managing the ISH Control Plane.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default function Home(): ReactNode {
+  const {siteConfig} = useDocusaurusContext();
+  return (
+    <Layout
+      title={`${siteConfig.title} | ${siteConfig.tagline}`}
+      description="Lightweight, High-Performance Multi-Agent Engine with Native Protocols and SQLite WAL Persistence">
+      <HomepageHeader />
+      <main>
+        <AboutName />
+        <HomepageFeatures />
+        <EcosystemPreview />
+        <PolyglotQuickstart />
+      </main>
+    </Layout>
+  );
+}

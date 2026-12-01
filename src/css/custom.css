@@ -1,0 +1,798 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
+
+/* ==========================================================================
+   Light Mode (Default & Clean Modern Palette)
+   ========================================================================== */
+:root {
+  --ifm-font-family-base:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ifm-font-family-monospace:
+    "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Primary Indigo Brand Accent */
+  --ifm-color-primary: #4f46e5;
+  --ifm-color-primary-dark: #4338ca;
+  --ifm-color-primary-darker: #3730a3;
+  --ifm-color-primary-darkest: #312e81;
+  --ifm-color-primary-light: #6366f1;
+  --ifm-color-primary-lighter: #818cf8;
+  --ifm-color-primary-lightest: #a5b4fc;
+
+  /* Backgrounds & Surfaces */
+  --ifm-background-color: #f8fafc;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-navbar-background-color: rgba(255, 255, 255, 0.92);
+  --ifm-footer-background-color: #f1f5f9;
+
+  --ifm-card-background-color: #ffffff;
+  --ifm-card-border-radius: 12px;
+
+  /* Typography & Links */
+  --ifm-heading-color: #0f172a;
+  --ifm-font-color-base: #334155;
+  --ifm-link-color: #4f46e5;
+  --ifm-link-hover-color: #6366f1;
+
+  /* Code & Syntax */
+  --ifm-code-font-size: 85%;
+  --ifm-code-background: #f1f5f9;
+  --ifm-code-border-radius: 6px;
+  --ifm-pre-background: #f8fafc;
+  --ifm-pre-border-radius: 12px;
+  --ifm-pre-line-height: 1.6;
+
+  /* Borders */
+  --ifm-toc-border-color: #e2e8f0;
+  --ifm-hr-border-color: #e2e8f0;
+
+  /* Custom semantic variables */
+  --docs-border-color: #e2e8f0;
+  --docs-card-bg: #ffffff;
+  --docs-tabs-bg: #f1f5f9;
+  --docs-tabs-active-bg: #ffffff;
+  --docs-tabs-active-color: #0f172a;
+  --docs-sidebar-bg: #ffffff;
+  --docs-mermaid-bg: #f8fafc;
+  --docs-mermaid-border: #cbd5e1;
+  --docs-mermaid-node-bg: #ffffff;
+  --docs-mermaid-node-stroke: #4f46e5;
+  --docs-mermaid-node-text: #0f172a;
+  --docs-mermaid-subgraph-bg: #f1f5f9;
+  --docs-mermaid-subgraph-stroke: #94a3b8;
+  --docs-mermaid-edge-bg: #ffffff;
+  --docs-mermaid-edge-text: #1e293b;
+  --docs-mermaid-edge-stroke: #4f46e5;
+  --docs-mermaid-actor-line: #cbd5e1;
+  --docs-katex-bg: #f8fafc;
+  --docs-katex-border: #e2e8f0;
+  --docs-katex-color: #0f172a;
+}
+
+/* ==========================================================================
+   Dark Mode (High-Performance Slate & Indigo Palette)
+   ========================================================================== */
+[data-theme="dark"] {
+  --ifm-color-primary: #6366f1;
+  --ifm-color-primary-dark: #4f46e5;
+  --ifm-color-primary-darker: #4338ca;
+  --ifm-color-primary-darkest: #3730a3;
+  --ifm-color-primary-light: #818cf8;
+  --ifm-color-primary-lighter: #a5b4fc;
+  --ifm-color-primary-lightest: #c7d2fe;
+
+  --ifm-background-color: #080c14;
+  --ifm-background-surface-color: #0f172a;
+  --ifm-navbar-background-color: rgba(8, 12, 20, 0.92);
+  --ifm-footer-background-color: #05080f;
+
+  --ifm-card-background-color: #111827;
+  --ifm-heading-color: #ffffff;
+  --ifm-font-color-base: #94a3b8;
+  --ifm-link-color: #818cf8;
+  --ifm-link-hover-color: #a5b4fc;
+
+  --ifm-code-background: #131b2e;
+  --ifm-pre-background: #0f172a;
+
+  --ifm-toc-border-color: #1e293b;
+  --ifm-hr-border-color: #1e293b;
+
+  /* Custom semantic variables */
+  --docs-border-color: #1e293b;
+  --docs-card-bg: #111827;
+  --docs-tabs-bg: #0f172a;
+  --docs-tabs-active-bg: #1e293b;
+  --docs-tabs-active-color: #ffffff;
+  --docs-sidebar-bg: #080c14;
+  --docs-mermaid-bg: #0f172a;
+  --docs-mermaid-border: #334155;
+  --docs-mermaid-node-bg: #1e293b;
+  --docs-mermaid-node-stroke: #6366f1;
+  --docs-mermaid-node-text: #ffffff;
+  --docs-mermaid-subgraph-bg: #111827;
+  --docs-mermaid-subgraph-stroke: #475569;
+  --docs-mermaid-edge-bg: #1e293b;
+  --docs-mermaid-edge-text: #f8fafc;
+  --docs-mermaid-edge-stroke: #818cf8;
+  --docs-mermaid-actor-line: #475569;
+  --docs-katex-bg: #0d1322;
+  --docs-katex-border: #1e293b;
+  --docs-katex-color: #f1f5f9;
+}
+
+/* Wide API tables stay within the reading column and scroll on small screens. */
+.markdown table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+  font-size: 0.9rem;
+}
+
+.markdown table th,
+.markdown table td {
+  border: 1px solid var(--docs-border-color);
+  padding: 0.65rem 0.9rem;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.markdown table thead th {
+  background: var(--docs-tabs-bg);
+  font-weight: 600;
+}
+
+.markdown table td code,
+.markdown table th code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.footer__links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1.5rem;
+}
+
+/* ==========================================================================
+   Navbar & Glassmorphism
+   ========================================================================== */
+.navbar {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--docs-border-color);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="dark"] .navbar {
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.6);
+}
+
+.navbar__title {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+@media (max-width: 576px) {
+  .navbar__title {
+    max-width: calc(100vw - 10rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.9rem;
+  }
+
+  .navbar__logo {
+    flex: 0 0 auto;
+  }
+
+  .navbar__items--right {
+    gap: 0;
+  }
+}
+
+[data-theme="dark"] .navbar__title {
+  background: linear-gradient(135deg, #ffffff 40%, #818cf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+[data-theme="light"] .navbar__title {
+  background: linear-gradient(135deg, #0f172a 40%, #4f46e5 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ==========================================================================
+   Unified Sidebar Navigation
+   ========================================================================== */
+.theme-doc-sidebar-container {
+  border-right: 1px solid var(--docs-border-color) !important;
+  background: var(--docs-sidebar-bg) !important;
+}
+
+.theme-doc-sidebar-menu {
+  font-size: 0.85rem;
+  padding: 1rem 0.75rem !important;
+}
+
+/* Keep the long navigation inside the viewport, clear of the site footer. */
+@media (min-width: 997px) {
+  .theme-doc-sidebar-container .menu {
+    min-height: 0;
+    max-height: calc(100vh - var(--ifm-navbar-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 1.5rem;
+  }
+}
+
+.menu__list-item-collapsible > .menu__link {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  padding: 0.4rem 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.menu__link {
+  font-weight: 500;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  transition: all 0.15s ease-in-out;
+}
+
+[data-theme="light"] .menu__link {
+  color: #475569;
+}
+
+[data-theme="light"] .menu__link:hover {
+  background: rgba(79, 70, 229, 0.08);
+  color: #0f172a;
+}
+
+[data-theme="light"] .menu__link--active {
+  background: rgba(79, 70, 229, 0.12) !important;
+  color: #4f46e5 !important;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .menu__link {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .menu__link:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .menu__link--active {
+  background: rgba(99, 102, 241, 0.15) !important;
+  color: #818cf8 !important;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Multi-Language Tabs & Code Blocks
+   ========================================================================== */
+.tabs {
+  border-bottom: 1px solid var(--docs-border-color) !important;
+  background: var(--docs-tabs-bg);
+  border-radius: 12px 12px 0 0;
+  padding: 6px 10px 0 10px !important;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.tabs__item {
+  font-family: "Inter", sans-serif !important;
+  font-size: 0.8rem !important;
+  font-weight: 600 !important;
+  padding: 6px 14px !important;
+  border-radius: 6px 6px 0 0 !important;
+  border: none !important;
+  color: #64748b !important;
+  transition: all 0.15s ease-in-out !important;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 576px) {
+  .tabs {
+    border-radius: 10px 10px 0 0;
+    padding: 6px 6px 0 !important;
+  }
+
+  .tabs__item {
+    padding: 6px 10px !important;
+    font-size: 0.75rem !important;
+  }
+
+  .markdown {
+    overflow-wrap: anywhere;
+  }
+
+  .markdown pre,
+  .theme-code-block {
+    max-width: calc(100vw - 2rem);
+  }
+
+  .mermaid-scroll-canvas {
+    padding: 0.75rem;
+  }
+
+  .mermaid-modal-fullscreen .mermaid-scroll-canvas {
+    padding: 0.75rem;
+  }
+
+  .katex-display {
+    padding: 0.75rem;
+  }
+}
+
+.tabs__item:hover {
+  background: rgba(79, 70, 229, 0.06) !important;
+  color: var(--docs-tabs-active-color) !important;
+}
+
+.tabs__item--active {
+  background: var(--docs-tabs-active-bg) !important;
+  color: var(--docs-tabs-active-color) !important;
+  border-bottom: 2px solid var(--ifm-color-primary) !important;
+  box-shadow: 0 -2px 10px rgba(79, 70, 229, 0.12);
+}
+
+.theme-code-block {
+  border: 1px solid var(--docs-border-color) !important;
+  border-radius: 0 0 12px 12px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="dark"] .theme-code-block {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* ==========================================================================
+   Mermaid Diagrams (Dual-Theme, Full-Width Stretch & Interactive Zoom)
+   ========================================================================== */
+.mermaid-interactive-wrapper {
+  position: relative;
+  width: 100% !important;
+  margin: 1.75rem 0 !important;
+  background: var(--docs-mermaid-bg);
+  border: 1px solid var(--docs-mermaid-border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease-in-out;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .mermaid-interactive-wrapper {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.mermaid-actions-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 8px 12px 0 12px;
+  background: transparent;
+  z-index: 5;
+}
+
+.mermaid-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-family: "Inter", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ifm-font-color-base);
+  background: var(--docs-card-bg);
+  border: 1px solid var(--docs-border-color);
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  transition: all 0.15s ease-in-out;
+}
+
+.mermaid-zoom-btn:hover {
+  background: var(--ifm-color-primary);
+  color: #ffffff;
+  border-color: var(--ifm-color-primary);
+  transform: translateY(-1px);
+}
+
+.mermaid-scroll-canvas {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  display: block;
+  text-align: center;
+  padding: 1rem 1.25rem 1.25rem 1.25rem;
+  box-sizing: border-box;
+}
+
+.docusaurus-mermaid-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100% !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+}
+
+.docusaurus-mermaid-container svg {
+  display: block;
+  margin: 0 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto !important;
+  shape-rendering: geometricPrecision;
+  text-rendering: geometricPrecision;
+}
+
+/* Ensure Mermaid text labels are crisp and readable */
+.docusaurus-mermaid-container text {
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif !important;
+}
+
+/* ==========================================================================
+   Mermaid Arrowheads, Markers and Connecting Lines High-Contrast Styling
+   ========================================================================== */
+
+/* Markers & Arrowheads in Sequence Diagrams and Flowcharts */
+.docusaurus-mermaid-container marker,
+.docusaurus-mermaid-container marker path,
+.docusaurus-mermaid-container .arrowMarkerPath,
+.docusaurus-mermaid-container .arrowheadPath,
+.docusaurus-mermaid-container [id*="arrowhead"] path,
+.docusaurus-mermaid-container [id*="pointEnd"] path,
+.docusaurus-mermaid-container [id*="pointStart"] path,
+.docusaurus-mermaid-container [id*="crossEnd"] path {
+  fill: #4f46e5 !important;
+  stroke: #4f46e5 !important;
+  stroke-width: 1.5px !important;
+  overflow: visible !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container marker,
+[data-theme="dark"] .docusaurus-mermaid-container marker path,
+[data-theme="dark"] .docusaurus-mermaid-container .arrowMarkerPath,
+[data-theme="dark"] .docusaurus-mermaid-container .arrowheadPath,
+[data-theme="dark"] .docusaurus-mermaid-container [id*="arrowhead"] path,
+[data-theme="dark"] .docusaurus-mermaid-container [id*="pointEnd"] path,
+[data-theme="dark"] .docusaurus-mermaid-container [id*="pointStart"] path,
+[data-theme="dark"] .docusaurus-mermaid-container [id*="crossEnd"] path {
+  fill: #818cf8 !important;
+  stroke: #818cf8 !important;
+}
+
+/* ==========================================================================
+   Unified Consistent Box, Node, Actor, Note & Cluster Styling
+   ========================================================================== */
+
+/* Light Theme Nodes, Actors, Classes, Notes and Decision Diamonds */
+.docusaurus-mermaid-container .node rect,
+.docusaurus-mermaid-container .node circle,
+.docusaurus-mermaid-container .node polygon,
+.docusaurus-mermaid-container .node path,
+.docusaurus-mermaid-container .actor,
+.docusaurus-mermaid-container rect.actor,
+.docusaurus-mermaid-container .classGroup rect,
+.docusaurus-mermaid-container [class*="node"] rect,
+.docusaurus-mermaid-container [class*="node"] polygon {
+  fill: #ffffff !important;
+  stroke: #4f46e5 !important;
+  stroke-width: 1.8px !important;
+}
+
+.docusaurus-mermaid-container .note,
+.docusaurus-mermaid-container rect.note {
+  fill: #f5f3ff !important;
+  stroke: #6366f1 !important;
+  stroke-width: 1.5px !important;
+}
+
+.docusaurus-mermaid-container .cluster rect,
+.docusaurus-mermaid-container rect.subgraph {
+  fill: #f8fafc !important;
+  stroke: #cbd5e1 !important;
+  stroke-width: 1.5px !important;
+  stroke-dasharray: 4 4 !important;
+}
+
+.docusaurus-mermaid-container text,
+.docusaurus-mermaid-container text tspan,
+.docusaurus-mermaid-container .nodeLabel,
+.docusaurus-mermaid-container .actor text,
+.docusaurus-mermaid-container .actor tspan,
+.docusaurus-mermaid-container .noteText,
+.docusaurus-mermaid-container .noteText > tspan,
+.docusaurus-mermaid-container .messageText,
+.docusaurus-mermaid-container .messageText > tspan,
+.docusaurus-mermaid-container .labelText,
+.docusaurus-mermaid-container .labelText > tspan {
+  fill: #0f172a !important;
+  color: #0f172a !important;
+  font-weight: 500 !important;
+}
+
+/* Dark Theme Nodes, Actors, Classes, Notes and Decision Diamonds */
+[data-theme="dark"] .docusaurus-mermaid-container .node rect,
+[data-theme="dark"] .docusaurus-mermaid-container .node circle,
+[data-theme="dark"] .docusaurus-mermaid-container .node polygon,
+[data-theme="dark"] .docusaurus-mermaid-container .node path,
+[data-theme="dark"] .docusaurus-mermaid-container .actor,
+[data-theme="dark"] .docusaurus-mermaid-container rect.actor,
+[data-theme="dark"] .docusaurus-mermaid-container .classGroup rect,
+[data-theme="dark"] .docusaurus-mermaid-container [class*="node"] rect,
+[data-theme="dark"] .docusaurus-mermaid-container [class*="node"] polygon {
+  fill: #1e293b !important;
+  stroke: #818cf8 !important;
+  stroke-width: 1.8px !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .note,
+[data-theme="dark"] .docusaurus-mermaid-container rect.note {
+  fill: #1e1b4b !important;
+  stroke: #818cf8 !important;
+  stroke-width: 1.5px !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .cluster rect,
+[data-theme="dark"] .docusaurus-mermaid-container rect.subgraph {
+  fill: #0f172a !important;
+  stroke: #334155 !important;
+  stroke-width: 1.5px !important;
+  stroke-dasharray: 4 4 !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container text,
+[data-theme="dark"] .docusaurus-mermaid-container text tspan,
+[data-theme="dark"] .docusaurus-mermaid-container .nodeLabel,
+[data-theme="dark"] .docusaurus-mermaid-container .actor text,
+[data-theme="dark"] .docusaurus-mermaid-container .actor tspan,
+[data-theme="dark"] .docusaurus-mermaid-container .noteText,
+[data-theme="dark"] .docusaurus-mermaid-container .noteText > tspan,
+[data-theme="dark"] .docusaurus-mermaid-container .messageText,
+[data-theme="dark"] .docusaurus-mermaid-container .messageText > tspan,
+[data-theme="dark"] .docusaurus-mermaid-container .labelText,
+[data-theme="dark"] .docusaurus-mermaid-container .labelText > tspan {
+  fill: #f8fafc !important;
+  color: #f8fafc !important;
+}
+
+/* Flowchart connecting links (lines and paths) */
+.docusaurus-mermaid-container .flowchart-link,
+.docusaurus-mermaid-container .edgePaths path,
+.docusaurus-mermaid-container .edge-thickness-normal,
+.docusaurus-mermaid-container path.flowchart-link {
+  stroke: #4f46e5 !important;
+  stroke-width: 2.2px !important;
+  stroke-opacity: 0.95 !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .flowchart-link,
+[data-theme="dark"] .docusaurus-mermaid-container .edgePaths path,
+[data-theme="dark"] .docusaurus-mermaid-container .edge-thickness-normal,
+[data-theme="dark"] .docusaurus-mermaid-container path.flowchart-link {
+  stroke: #818cf8 !important;
+  stroke-width: 2.2px !important;
+  stroke-opacity: 0.95 !important;
+}
+
+/* Sequence diagram message lines */
+.docusaurus-mermaid-container .messageLine0,
+.docusaurus-mermaid-container line[class*="messageLine0"] {
+  stroke: #4f46e5 !important;
+  stroke-width: 2.2px !important;
+  stroke-opacity: 0.95 !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .messageLine0,
+[data-theme="dark"] .docusaurus-mermaid-container line[class*="messageLine0"] {
+  stroke: #818cf8 !important;
+  stroke-width: 2.2px !important;
+  stroke-opacity: 0.95 !important;
+}
+
+/* Sequence diagram dotted/dashed return lines (.messageLine1) */
+.docusaurus-mermaid-container .messageLine1,
+.docusaurus-mermaid-container line[class*="messageLine1"],
+.docusaurus-mermaid-container .edge-pattern-dashed,
+.docusaurus-mermaid-container .edge-pattern-dotted {
+  stroke: #6366f1 !important;
+  stroke-width: 2.2px !important;
+  stroke-dasharray: 6 4 !important;
+  stroke-opacity: 1 !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .messageLine1,
+[data-theme="dark"] .docusaurus-mermaid-container line[class*="messageLine1"],
+[data-theme="dark"] .docusaurus-mermaid-container .edge-pattern-dashed,
+[data-theme="dark"] .docusaurus-mermaid-container .edge-pattern-dotted {
+  stroke: #a5b4fc !important;
+  stroke-width: 2.2px !important;
+  stroke-dasharray: 6 4 !important;
+  stroke-opacity: 1 !important;
+}
+
+/* Actor vertical lifelines */
+.docusaurus-mermaid-container .actor-line,
+.docusaurus-mermaid-container line[class*="actor-line"] {
+  stroke: #94a3b8 !important;
+  stroke-width: 2px !important;
+  stroke-dasharray: 5 4 !important;
+}
+
+[data-theme="dark"] .docusaurus-mermaid-container .actor-line,
+[data-theme="dark"] .docusaurus-mermaid-container line[class*="actor-line"] {
+  stroke: #64748b !important;
+  stroke-width: 2px !important;
+  stroke-dasharray: 5 4 !important;
+}
+
+/* Edge Labels (Decision text like Cache Hit, Cache Miss, Yes, Retry) */
+.docusaurus-mermaid-container .edgeLabel,
+.docusaurus-mermaid-container .edgeLabel p,
+.docusaurus-mermaid-container .edgeLabel span,
+.docusaurus-mermaid-container .edgeLabel div {
+  background-color: var(--docs-mermaid-edge-bg) !important;
+  color: var(--docs-mermaid-edge-text) !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+}
+
+.docusaurus-mermaid-container .edgeLabel foreignObject {
+  overflow: visible !important;
+}
+
+.docusaurus-mermaid-container .labelBkg,
+.docusaurus-mermaid-container .edgeLabel rect {
+  background-color: var(--docs-mermaid-edge-bg) !important;
+  fill: var(--docs-mermaid-edge-bg) !important;
+  opacity: 0.96 !important;
+}
+
+/* Modal Fullscreen View */
+.mermaid-interactive-wrapper.mermaid-modal-fullscreen {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 99999 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: var(--ifm-background-color) !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mermaid-modal-fullscreen .mermaid-actions-bar {
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--docs-border-color);
+  background: var(--docs-card-bg);
+}
+
+.mermaid-modal-fullscreen .mermaid-zoom-btn {
+  font-size: 0.85rem;
+  padding: 6px 14px;
+}
+
+.mermaid-modal-fullscreen .mermaid-scroll-canvas {
+  flex: 1;
+  max-height: none !important;
+  display: block;
+  overflow: auto;
+  text-align: center;
+  padding: 2.5rem;
+}
+
+.mermaid-modal-fullscreen .docusaurus-mermaid-container {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  width: 100% !important;
+  max-width: 95vw !important;
+}
+
+.mermaid-modal-fullscreen .docusaurus-mermaid-container svg {
+  max-height: calc(100vh - 7rem) !important;
+  max-width: 100% !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+/* ==========================================================================
+   KaTeX Math Styling Fixes
+   ========================================================================== */
+.katex {
+  font-size: 1.08em;
+  color: var(--docs-katex-color);
+}
+
+.katex-display {
+  background: var(--docs-katex-bg);
+  border: 1px solid var(--docs-katex-border);
+  border-radius: 12px;
+  padding: 1rem;
+  margin: 1.25rem 0;
+  overflow-x: auto;
+}
+
+/* ==========================================================================
+   Search Bar and Palette Customization
+   ========================================================================== */
+.navbar__search {
+  padding: 0 8px;
+}
+
+.searchBarContainer_NW3z input,
+.navbar__search-input {
+  background-color: var(--docs-card-bg) !important;
+  border: 1px solid var(--docs-border-color) !important;
+  color: var(--ifm-font-color-base) !important;
+  border-radius: 8px !important;
+  padding: 6px 12px 6px 36px !important;
+  font-size: 0.88rem !important;
+  transition: all 0.2s ease !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+.searchBarContainer_NW3z input:focus,
+.navbar__search-input:focus {
+  border-color: var(--ifm-color-primary) !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important;
+  outline: none !important;
+}
+
+[data-theme="dark"] .searchBarContainer_NW3z input:focus,
+[data-theme="dark"] .navbar__search-input:focus {
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25) !important;
+}
+
+/* Callout Cards */
+.admonition {
+  border-radius: 10px !important;
+  border-left-width: 4px !important;
+  margin: 1.5rem 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+}
+
+[data-theme="dark"] .admonition {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Three-column navigation padding and reading comfort */
+.docMainContainer_TBSr {
+  max-width: 100% !important;
+}
+
+.docItemCol_VOVn {
+  max-width: 860px !important;
+  margin: 0 auto !important;
+}
