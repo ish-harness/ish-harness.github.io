@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ish-harness.github.io/sitemap.xml
