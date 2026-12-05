@@ -161,8 +161,15 @@ and tool exposure scoped to the task.
 
 ## Kernel-backed process isolation
 
-Execute commands under OS kernel isolation (`KernelSandbox` in Python or
-`execute_kernel_process` / `executeKernelProcess` on `LocalSandbox` / `Sandbox`):
+Execute commands with the available OS sandbox backend (`KernelSandbox` in
+Python or `execute_kernel_process` / `executeKernelProcess` on `LocalSandbox` /
+`Sandbox`). The current backend restricts writes and defaults to no network,
+but permits reads from the host filesystem; it is not a secret-isolation
+boundary. Passing `network: true` enables general network access for that
+command; it does not apply a hostname allowlist. `checkDomain` is only a
+separate decision helper. For untrusted code that needs restricted egress, use
+a container or VM network policy that blocks direct access and routes traffic
+through a controlled egress gateway. Use a minimal filesystem as well.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

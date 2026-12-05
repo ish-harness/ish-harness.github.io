@@ -12,6 +12,15 @@ Guardrails are checks around model and tool calls. Configure them to inspect
 requests, restrict which tools can access files or execute commands, protect
 secret values, and validate tool results before they return to the model.
 
+:::warning[Text checks are not an execution boundary]
+`denied_commands` and `blocked_keywords` use case-insensitive substring checks
+after repeated whitespace is collapsed. They catch ordinary spelling and
+spacing differences; they do not parse shell syntax and can be bypassed with
+quoting, expansions, or other equivalent command forms. Use `PermissionsManager`
+to control exposed tools and a suitable OS/container boundary for untrusted
+commands.
+:::
+
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

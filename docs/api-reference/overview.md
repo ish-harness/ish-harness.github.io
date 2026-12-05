@@ -176,7 +176,7 @@ details for people building bindings or debugging integrations.
 The declared matrix contains 150 shared cases across Rust, Python, TypeScript,
 Go, C#, and Java (900 case-and-SDK evaluations). ABI 1.100 declares 372
 operations and 219 published operation schemas. The regenerated inventories
-contain 5,847 SDK API items and 2,330 Rust API items, all mapped with zero
+contain 5,847 SDK API items and 2,333 Rust API items, all mapped with zero
 unmapped items.
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest

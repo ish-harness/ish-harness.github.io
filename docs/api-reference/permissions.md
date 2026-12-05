@@ -9,13 +9,13 @@ import TabItem from '@theme/TabItem';
 
 # Permission Policies
 
-All six SDKs expose path permissions (`PermissionsManager`), data-plane access
-and redaction policies (`DataPlanePolicy`), network domain allowlist checks
-(`NetworkPolicy` / `SecurityClient.checkDomain` / `check_network_domain`), and
-credential tokenization (`SecretMasker`). These controls apply wherever they are
-attached to the agent, sandbox, or tool resolution path; they do not
-automatically mediate arbitrary network or filesystem calls inside custom
-application code.
+The SDKs expose path permissions (`PermissionsManager`), data access and
+redaction policies (`DataPlanePolicy`), hostname allowlist decision helpers
+(`SecurityClient.checkDomain` in TypeScript, Go, C#, and Java; the Rust
+`check_network_domain` function), and credential tokenization (`SecretMasker`).
+These APIs do not automatically intercept arbitrary network or filesystem calls
+inside custom application code. Python does not currently expose a
+`NetworkPolicy` class.
 
 
 <Tabs groupId="language">
@@ -179,23 +179,45 @@ to `allow` needs explicit `deny` rules for restricted paths.
 
 ## Network checks, secret masking
 
-Use `NetworkPolicy` (Python), `check_network_domain` (Rust), or `SecurityClient`
-(TypeScript, Go, C#, Java) to evaluate outbound host allowlists, and
-`SecretMasker` to issue capability-bound `[SECRET:...]` references:
+Use the hostname check helper to evaluate an HTTP(S) URL or hostname against
+host patterns, and use `SecretMasker` to issue capability-bound `[SECRET:...]`
+references:
+
+:::warning[This check does not filter network traffic]
+`checkDomain` / `check_network_domain` returns a decision for the parsed
+hostname. It ignores the URL port and does not make a request, resolve DNS, or
+enforce the decision on later requests. Your application must check the result
+before connecting. The helper is not a substitute for an egress firewall or the
+separate SSRF protections in `web.fetch_page`. That Rust-managed fetch path
+resolves and pins destination addresses and validates each redirect, rejecting
+non-public and reserved-use address ranges by default. Direct operation callers
+can explicitly set `allow_private_hosts`; the model-facing tool does not expose
+that option. It bypasses environment-configured proxies to preserve the pinned
+destination address, but accepts any valid destination port. It does not enforce
+an application hostname/port allowlist or constrain arbitrary process traffic.
+:::
+
+Patterns are case-insensitive hostname patterns. A `*.example.com` pattern
+matches both `example.com` and its subdomains; `*` and `?` use simple glob
+matching within the hostname. A URL's port does not affect the decision;
+allowlist hosts separately if the application needs port restrictions.
+Malformed URLs and URLs containing user information are rejected.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import NetworkPolicy, SecretMasker
-
-network_policy = NetworkPolicy(allowed_domains=["api.example.com"], default_action="deny")
-print(network_policy.is_allowed("https://api.example.com/v1/status"))
+from ish import SecretMasker
 
 masker = SecretMasker()
 token = masker.register("example-secret", provenance="application")
 masked_text = masker.mask("credential: example-secret")
+print(token, masked_text)
 ```
+
+Python currently has no typed network-domain helper; `abi_invoke("security.check_domain", ...)`
+can call the shared Rust operation directly. Neither that generic call nor the
+typed helpers in other SDKs filters outbound traffic.
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">

@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Control Plane Server
 
-`ish-server` is an optional HTTP service that can stream updates to clients and a command-line tool for inspecting SQLite data. Agents, tools, workflows, context, and persistence run in your application without the server. Start it when you need shared operational APIs, authentication, metrics, or a central view of saved data.
+`ish-server` is an optional HTTP service that can stream updates to clients and a command-line tool for inspecting SQLite data. It does not run a model against a task or act as an agent harness. The separate Rust-only `ish` task runner accepts `--model` and runs one task from a source checkout; it is not a full coding-agent application and is not part of `ish-server`. The Rust SDK also remains available as a library (`Agent::builder(...).build()?.run(...)`). Agents, tools, workflows, context, and persistence run in your application without the server. Start `ish-server` when you need shared operational APIs, authentication, metrics, or a central view of saved data.
 
 
 Use the public health route to check that the optional server is reachable:
