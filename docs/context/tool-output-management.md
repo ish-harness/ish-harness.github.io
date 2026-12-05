@@ -21,17 +21,17 @@ with a short note. The original result remains available to tools that need it.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, ContextOffloadInterceptor
+from ish import Agent
 
 agent = Agent(
     name="log_reader",
     model="gpt-4o-mini",
     instructions="Inspect logs and report the relevant findings.",
-    context_offload=ContextOffloadInterceptor(
-        max_bytes=32_000,
-        offload_dir=".offload",
-        preview_chars=800,
-    ),
+    context_offload={
+        "max_bytes": 32_000,
+        "offload_dir": ".offload",
+        "preview_chars": 800,
+    },
     auto_virtualize=True,
     virtualize_threshold=600,
     tombstone_observations=True,

@@ -173,11 +173,11 @@ details for people building bindings or debugging integrations.
 
 ## Conformance scope
 
-The declared matrix contains 157 shared cases across Rust, Python, TypeScript,
-Go, C#, and Java (942 case-and-SDK evaluations). ABI 1.99 declares 361
-operations and 208 published operation schemas. The regenerated inventories
-contain 6,490 SDK declarations and 2,330 Rust declarations, all mapped with
-zero unmapped items.
+The declared matrix contains 150 shared cases across Rust, Python, TypeScript,
+Go, C#, and Java (900 case-and-SDK evaluations). ABI 1.100 declares 372
+operations and 219 published operation schemas. The regenerated inventories
+contain 5,847 SDK API items and 2,330 Rust API items, all mapped with zero
+unmapped items.
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest
 tampering, and post-close rejection; unified durable workflow control flow is covered across all six SDKs. This matrix supports claims about its declared contracts, not

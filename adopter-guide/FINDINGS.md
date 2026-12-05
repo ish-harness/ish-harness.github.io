@@ -1,5 +1,7 @@
 # Adopter documentation audit findings
 
+
+> **Status update:** This audit snapshot predates the current shared Rust-backed `DocumentIndex`, `AsyncDelegationFleet`, and `AGUIStream` APIs. Any removal or future-migration statements about those three names in this file are historical, not current product guidance. The active documentation describes their current Rust-backed APIs.
 This is a source-checked audit of the live documentation on 2026-12-01. Each finding cites a docs URL or repository file. The guide work is in `ish-harness.github.io`; source-code checks used the sibling `ish-harness` and `ish-examples` repositories.
 
 ## Fixed in this pass
@@ -110,6 +112,6 @@ This inventory was collected before the plain-language edit pass. Some prose ent
 | `docs/workflows/durable-replay.md` | `DurableStepPreparation`, `CapabilityTier::StatusLookup`, WAL |
 | `docs/workflows/control-flow.md` | `Workflow::declarative`, `StateReducer::Append`, WAL |
 | `docs/getting-started/sdks.md` | ABI operation count, schema count, case count, pair count, SDK/Rust declaration counts were removed from this onboarding page in this pass |
-| `docs/api-reference/overview.md` | ABI version 1.99, 361 operations, 208 schemas, 6,490 SDK declarations, 2,330 Rust declarations (kept in advanced reference) |
+| `docs/api-reference/overview.md` | Current advanced-reference counts: ABI 1.100, 372 operations, 219 schemas, 5,847 SDK declarations, and 2,330 Rust declarations (all mapped) |
 
 Other cross-language protocol acronyms found in their protocol pages include MCP, A2A, ACP, AG-UI, and SSE; these are protocol names, not Rust internals. Their first-use explanations are in `docs/integrations/protocols/`.
