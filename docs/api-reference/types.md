@@ -107,14 +107,6 @@ try
     var result = client.Run(request);
     Console.WriteLine(result.GetProperty("content").GetString());
 }
-catch (ApprovalRequiredException ex)
-{
-    Console.WriteLine($"Approval required: {ex.Action} ({ex.SnapshotId})");
-}
-catch (DataPlanePolicyViolationException ex)
-{
-    Console.Error.WriteLine($"Policy denied: {ex.Message}");
-}
 catch (IshException ex)
 {
     Console.Error.WriteLine($"ISH error: {ex.Message}");
@@ -125,17 +117,11 @@ catch (IshException ex)
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.ApprovalRequiredException;
-import io.github.ishharness.DataPlanePolicyViolationException;
 import io.github.ishharness.IshClient;
 
 try {
   var result = client.runAgent(request);
   System.out.println(result.path("content").asText());
-} catch (ApprovalRequiredException ex) {
-  System.out.println("Approval required: " + ex.snapshotId());
-} catch (DataPlanePolicyViolationException ex) {
-  System.err.println("Policy denied: " + ex.getMessage());
 } catch (IshClient.IshException ex) {
   System.err.println("ISH error: " + ex.getMessage());
 }
@@ -146,8 +132,10 @@ try {
 
 ## Results, approvals, runtime errors
 
-Catch approval interrupts (`ApprovalRequired` / `ApprovalRequiredError` /
-`ApprovalRequiredException`) and runtime or policy errors cleanly across SDKs:
+Python and TypeScript provide dedicated errors for agent approval interrupts.
+Go, C#, and Java surface invocation failures through their normal SDK error
+types. Durable workflow step approval is returned as a `pending_approval`
+result with a snapshot ID in the host SDKs; inspect that result before resuming.
 
 
 
@@ -169,8 +157,6 @@ Catch approval interrupts (`ApprovalRequired` / `ApprovalRequiredError` /
 
 | Condition | Python / TypeScript | Rust / Go | C# / Java |
 | --- | --- | --- | --- |
-| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.IshError` | `ApprovalRequiredException` |
-| Workflow step approval | `ApprovalRequired` / `WorkflowStepApprovalRequiredError` | `WorkflowStepOutcome::PendingApproval` / `*ish.IshError` | `WorkflowStepApprovalRequiredException` |
-| Environment drift on resume | `ValueError` / `ApprovalEnvironmentDriftError` | `Err(...)` / `*ish.IshError` | `ApprovalEnvironmentDriftException` |
-| Policy denied | `DataPlanePolicyViolationError` | `Err(...)` / `*ish.DataPlanePolicyError` | `DataPlanePolicyViolationException` |
-| Budget or ABI failure | `BudgetExceededError` / `Error` | `Err(...)` / `*ish.IshError` | `IshException` |
+| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.IshError` | `IshException` |
+| Workflow step approval | `ApprovalRequired` in Python; other SDKs return a `pending_approval` result with `snapshot_id` | `WorkflowStepOutcome::PendingApproval` | `pending_approval` result with `snapshot_id` |
+| Policy denial or native ABI failure | `DataPlanePolicyViolationError` / runtime error | `Err(...)` / `*ish.IshError` | `IshException` |

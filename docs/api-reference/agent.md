@@ -199,5 +199,5 @@ README and types for exact option names, defaults, and behavior, and see
 
 ## Reusable agent setup
 
-Reusable `Agent` wrappers are available in every SDK, including C# and Java. The five host-language SDKs also expose a typed `RemoteAgent` helper for invoking an ISH HTTP endpoint; Rust callers can invoke the shared `remote_agent.run` operation directly.
+Python, TypeScript, and Rust expose a reusable `Agent` class. Go, C#, and Java create an agent request and run it through `IshClient`; C# and Java do not expose a separate `Agent` class. The five host-language SDKs also expose a typed `RemoteAgent` helper for invoking an ISH HTTP endpoint; Rust callers can invoke the shared `remote_agent.run` operation directly.
 
