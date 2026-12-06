@@ -107,6 +107,10 @@ try
     var result = client.Run(request);
     Console.WriteLine(result.GetProperty("content").GetString());
 }
+catch (ApprovalRequiredException ex)
+{
+    Console.WriteLine($"Approval required: {ex.Action} ({ex.SnapshotId})");
+}
 catch (IshException ex)
 {
     Console.Error.WriteLine($"ISH error: {ex.Message}");
@@ -132,8 +136,8 @@ try {
 
 ## Results, approvals, runtime errors
 
-Python and TypeScript provide dedicated errors for agent approval interrupts.
-Go, C#, and Java surface invocation failures through their normal SDK error
+Python, TypeScript, and C# provide dedicated exception/error types for agent approval interrupts (`ApprovalRequired`, `ApprovalRequiredError`, `ApprovalRequiredException`).
+Go and Java surface invocation failures through their normal SDK error
 types. Durable workflow step approval is returned as a `pending_approval`
 result with a snapshot ID in the host SDKs; inspect that result before resuming.
 
@@ -157,6 +161,6 @@ result with a snapshot ID in the host SDKs; inspect that result before resuming.
 
 | Condition | Python / TypeScript | Rust / Go | C# / Java |
 | --- | --- | --- | --- |
-| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.IshError` | `IshException` |
+| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.IshError` | `ApprovalRequiredException` (C#) / `IshException` (Java) |
 | Workflow step approval | `ApprovalRequired` in Python; other SDKs return a `pending_approval` result with `snapshot_id` | `WorkflowStepOutcome::PendingApproval` | `pending_approval` result with `snapshot_id` |
 | Policy denial or native ABI failure | `DataPlanePolicyViolationError` / runtime error | `Err(...)` / `*ish.IshError` | `IshException` |
