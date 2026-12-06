@@ -1,6 +1,7 @@
 ---
 id: index
 title: Durable Workflows
+description: "Use durable workflows for known sequences of work that must survive interruption and resume safely."
 ---
 
 import Tabs from '@theme/Tabs';

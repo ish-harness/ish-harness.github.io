@@ -1,6 +1,7 @@
 ---
 id: context
 title: Context API
+description: "Reference for shared context values, searchable documents, and workspace files in ISH."
 slug: /api-reference/context
 ---
 

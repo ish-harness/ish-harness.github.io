@@ -1,6 +1,7 @@
 ---
 id: repository-memory
 title: Repository Memory (AGENTS.md)
+description: "Give coding agents durable project guidance using repository-level instructions."
 ---
 
 import Tabs from '@theme/Tabs';

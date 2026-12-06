@@ -1,6 +1,7 @@
 ---
 id: scoped-memory
 title: Scoped Memory Store (MemoryStore)
+description: "Store reusable agent knowledge across conversations with explicit memory scopes."
 ---
 
 import Tabs from '@theme/Tabs';

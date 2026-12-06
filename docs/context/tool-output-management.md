@@ -1,6 +1,7 @@
 ---
 id: tool-output-management
 title: Tool Output Management
+description: "Keep large tool results from overwhelming later model requests by storing and summarizing tool output."
 sidebar_position: 3
 ---
 

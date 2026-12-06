@@ -1,6 +1,7 @@
 ---
 id: index
 title: Protocol Stack
+description: "Explore ISH integrations for agent tools, agent messaging, editor sessions, and user interfaces."
 ---
 
 import Tabs from '@theme/Tabs';

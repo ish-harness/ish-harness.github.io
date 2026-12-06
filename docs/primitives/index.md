@@ -1,6 +1,7 @@
 ---
 id: index
 title: Core Primitives
+description: "Choose between autonomous agents and deterministic durable workflows, then explore the core ISH building blocks."
 ---
 
 import Tabs from '@theme/Tabs';

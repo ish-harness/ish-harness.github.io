@@ -1,6 +1,7 @@
 ---
 id: steps
 title: Workflow Steps
+description: "Define workflow steps, persist their results, and control retries, approval, and replay."
 ---
 
 import Tabs from '@theme/Tabs';

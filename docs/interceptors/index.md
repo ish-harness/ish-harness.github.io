@@ -1,6 +1,7 @@
 ---
 id: index
 title: Agent Lifecycle
+description: "Observe and respond to model and tool activity during an ISH agent run."
 ---
 
 import Tabs from '@theme/Tabs';

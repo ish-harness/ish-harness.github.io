@@ -5,8 +5,8 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 
 const config: Config = {
-  title: 'ISH — Isolated State Harness',
-  tagline: 'A shared Rust runtime for tool-using agents and durable workflows.',
+  title: 'ISH: Isolated State Harness',
+  tagline: 'Rust-powered AI agent runtime and durable workflow engine with six-language SDKs.',
   favicon: 'img/favicon.ico',
 
   future: {
@@ -75,7 +75,13 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/docusaurus-social-card.jpg',
+    image: 'img/ish-logo-social.png',
+    metadata: [
+      { property: 'og:site_name', content: 'ISH — Isolated State Harness' },
+      { name: 'twitter:card', content: 'summary' },
+      { property: 'og:image:alt', content: 'ISH (Isolated State Harness) logo' },
+      { name: 'twitter:image:alt', content: 'ISH (Isolated State Harness) logo' },
+    ],
     colorMode: {
       defaultMode: 'dark',
       respectPrefersColorScheme: true,
@@ -84,7 +90,7 @@ const config: Config = {
       theme: {light: 'neutral', dark: 'dark'},
     },
     navbar: {
-      title: 'ISH — Isolated State Harness',
+      title: 'ISH: Isolated State Harness',
       logo: {
         alt: 'Ish Logo',
         src: 'img/logo.svg',
@@ -102,6 +108,9 @@ const config: Config = {
               to: '/docs/getting-started/sdks',
             },
             { label: 'ish-code CLI', to: '/docs/ish-code' },
+            { label: 'ISH projects', to: '/docs/projects' },
+            { label: 'Six-language examples', to: '/docs/ish-examples' },
+            { label: 'Benchmark methods', to: '/docs/ish-benchmarks' },
             { label: 'ish-studio — Coming soon', to: '/docs/ish-studio' },
             { label: 'Build Agents', to: '/docs/primitives' },
             { label: 'Context', to: '/docs/context' },
@@ -213,8 +222,18 @@ const config: Config = {
             { label: 'Types', to: '/docs/api-reference/types' },
           ],
         },
+        {
+          title: 'ISH Projects',
+          items: [
+            { label: 'Project directory', to: '/docs/projects' },
+            { label: 'ISH Code CLI', to: '/docs/ish-code' },
+            { label: 'Six-language examples', to: '/docs/ish-examples' },
+            { label: 'Benchmark suites', to: '/docs/ish-benchmarks' },
+            { label: 'Runtime repository', href: 'https://github.com/ish-harness/ish-harness' },
+          ],
+        },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Ish (Isolated State Harness). Released under the Apache 2.0 License. Built with Docusaurus.`,
+      copyright: `Copyright © ${new Date().getFullYear()} ISH (Isolated State Harness). Released under the Apache 2.0 License. Built with Docusaurus.`,
     },
     prism: {
       theme: prismThemes.oneLight,

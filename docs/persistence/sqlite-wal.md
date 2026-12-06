@@ -1,5 +1,6 @@
 ---
 title: SQLite WAL
+description: "Persist ISH traces, messages, and workflow records in a local SQLite database."
 sidebar_position: 2
 ---
 

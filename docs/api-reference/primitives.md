@@ -1,6 +1,7 @@
 ---
 id: primitives
 title: Primitives, Decorators
+description: "Reference for ISH agents, tools, durable workflow steps, and language-specific API names."
 slug: /api-reference/primitives
 ---
 

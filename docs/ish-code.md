@@ -1,9 +1,9 @@
 ---
-title: ish-code
-description: "A standalone Rust coding-agent CLI built on the ISH runtime."
+title: ISH Code CLI
+description: "Install and run ISH Code, the standalone Rust coding-agent CLI built on the Isolated State Harness runtime."
 ---
 
-# ish-code
+# ISH Code: Rust Coding-Agent CLI
 
 [`ish-code`](https://github.com/ish-harness/ish-code) is a separate Rust
 application built on the `ish-harness` runtime. It adds coding-oriented

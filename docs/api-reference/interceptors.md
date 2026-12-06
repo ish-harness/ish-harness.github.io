@@ -1,6 +1,7 @@
 ---
 id: interceptors
 title: Interceptors Reference
+description: "Reference for lifecycle hooks that observe model requests, tool calls, and agent-run outcomes."
 slug: /api-reference/interceptors
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: Approval Snapshots
+description: "Save approval state so a paused agent can resume after a human decision."
 sidebar_position: 3
 ---
 

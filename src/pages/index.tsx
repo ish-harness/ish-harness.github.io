@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
+import Head from '@docusaurus/Head';
 import HomepageFeatures from '@site/src/components/HomepageFeatures';
 import Heading from '@theme/Heading';
 import Tabs from '@theme/Tabs';
@@ -239,21 +240,42 @@ function EcosystemPreview() {
     <section className={clsx('padding-vert--xl', styles.ecosystem)}>
       <div className="container">
         <div className="text--center margin-bottom--lg">
-          <Heading as="h2">More from ISH</Heading>
-          <p>Tools built around the ISH runtime are on the way.</p>
+          <Heading as="h2">ISH Projects and Repositories</Heading>
+          <p>Explore the Rust runtime, the coding CLI, six-language examples, and saved benchmark studies.</p>
         </div>
         <div className={styles.ecosystemGrid}>
           <article className={styles.ecosystemCard}>
             <div className={styles.ecosystemCardHeading}>
-              <Heading as="h3">ish-code</Heading>
-              <span className={styles.comingSoon}>Coming soon</span>
+              <Heading as="h3">ISH Code</Heading>
+              <a href="https://github.com/ish-harness/ish-code">View repository</a>
             </div>
-            <p>A native coding-agent CLI for working with your repository.</p>
+            <p>A standalone Rust coding-agent CLI built on the ISH runtime.</p>
           </article>
           <article className={styles.ecosystemCard}>
             <div className={styles.ecosystemCardHeading}>
-              <Heading as="h3">ish-studio</Heading>
-              <span className={styles.comingSoon}>Coming soon</span>
+              <Heading as="h3">ISH Examples</Heading>
+              <a href="https://github.com/ish-harness/ish-examples">View repository</a>
+            </div>
+            <p>Runnable agent and workflow examples for Rust, Python, TypeScript, Go, C#, and Java.</p>
+          </article>
+          <article className={styles.ecosystemCard}>
+            <div className={styles.ecosystemCardHeading}>
+              <Heading as="h3">ISH Benchmarks</Heading>
+              <a href="https://github.com/ish-harness/ish-benchmarks">View repository</a>
+            </div>
+            <p>Benchmark suites, methodology, and saved measurements for agent runtimes.</p>
+          </article>
+          <article className={styles.ecosystemCard}>
+            <div className={styles.ecosystemCardHeading}>
+              <Heading as="h3">ISH Harness</Heading>
+              <a href="https://github.com/ish-harness/ish-harness">View repository</a>
+            </div>
+            <p>The Rust runtime, native core, and SDKs for six host languages.</p>
+          </article>
+          <article className={styles.ecosystemCard}>
+            <div className={styles.ecosystemCardHeading}>
+              <Heading as="h3">ISH Studio</Heading>
+              <Link to="/docs/ish-studio">Coming soon</Link>
             </div>
             <p>A web interface for observing and managing the ISH Control Plane.</p>
           </article>
@@ -267,8 +289,24 @@ export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
   return (
     <Layout
-      title={`${siteConfig.title} | ${siteConfig.tagline}`}
-      description="Lightweight, High-Performance Multi-Agent Engine with Native Protocols and SQLite WAL Persistence">
+      title="Rust AI Agent Runtime and Durable Workflows"
+      description="ISH (Isolated State Harness) is a Rust-powered AI agent runtime and durable workflow engine with SDKs for Rust, Python, TypeScript, Go, C#, and Java. Explore documentation, examples, benchmarks, and the ISH Code CLI.">
+      <Head>
+        <script type="application/ld+json">
+          {JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'Organization',
+            name: 'ISH (Isolated State Harness)',
+            url: 'https://ish-harness.github.io/',
+            logo: 'https://ish-harness.github.io/img/ish-logo-social.png',
+            sameAs: [
+              'https://github.com/ish-harness',
+              'https://github.com/ish-harness/ish-harness',
+              'https://github.com/ish-harness/ish-code',
+            ],
+          })}
+        </script>
+      </Head>
       <HomepageHeader />
       <main>
         <AboutName />

@@ -1,6 +1,7 @@
 ---
 id: conversation-history
 title: Short-Term Dialogue
+description: "Understand how ISH stores and resumes the dialogue for an agent session."
 sidebar_position: 1
 ---
 

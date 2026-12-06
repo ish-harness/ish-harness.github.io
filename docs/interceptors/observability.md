@@ -1,6 +1,7 @@
 ---
 id: observability
 title: Observability
+description: "Inspect agent activity, timing, and model usage with ISH observability integrations."
 ---
 
 import Tabs from '@theme/Tabs';

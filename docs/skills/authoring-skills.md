@@ -1,6 +1,7 @@
 ---
 id: authoring-skills
 title: Skill Specification
+description: "Create a skill folder with instructions, reference material, and optional executable tools."
 ---
 
 import Tabs from '@theme/Tabs';

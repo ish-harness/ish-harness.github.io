@@ -1,6 +1,7 @@
 ---
 id: models
-title: Model Providers
+title: Model Provider Reference
+description: "Reference for model providers, configuration, request options, and supported model behavior in ISH."
 slug: /api-reference/models
 ---
 

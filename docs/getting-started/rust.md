@@ -1,5 +1,6 @@
 ---
 title: Rust Quickstart
+description: "Install the Rust crate and build an ISH agent with a model, instructions, and tools."
 sidebar_position: 3
 ---
 

@@ -1,6 +1,7 @@
 ---
 id: durable-replay
 title: Durable Replay
+description: "Resume a durable workflow from saved step results without repeating completed work."
 sidebar_position: 3
 ---
 

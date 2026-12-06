@@ -1,6 +1,7 @@
 ---
 id: conversation-compaction
 title: Dialogue Compaction
+description: "Learn how ISH reduces older dialogue while retaining useful information for longer agent runs."
 sidebar_position: 4
 ---
 

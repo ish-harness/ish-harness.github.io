@@ -1,6 +1,7 @@
 ---
 id: overview
 title: Native Interface (Advanced)
+description: "Advanced reference for the ISH native interface, operation schemas, and language binding boundary."
 slug: /api-reference/overview
 ---
 

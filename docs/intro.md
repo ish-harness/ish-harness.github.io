@@ -1,5 +1,6 @@
 ---
 title: Overview
+description: "ISH (Isolated State Harness) is a Rust-powered AI agent runtime and durable workflow engine with SDKs for Rust, Python, TypeScript, Go, C#, and Java."
 sidebar_position: 1
 ---
 

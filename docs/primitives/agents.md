@@ -1,6 +1,7 @@
 ---
 id: agents
 title: Agents
+description: "Build an ISH agent that asks a model what to do, runs requested tools, and continues until the task is complete."
 ---
 
 import Tabs from '@theme/Tabs';

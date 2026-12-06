@@ -1,6 +1,7 @@
 ---
 id: agent-integration
 title: Use Skills with Agents
+description: "Let agents discover skill instructions when needed and activate the tools associated with a skill."
 ---
 
 import Tabs from '@theme/Tabs';

@@ -1,6 +1,7 @@
 ---
 id: events
 title: Event Signaling Reference
+description: "Reference for ISH event publishing, agent messaging, inbox polling, and delivery behavior."
 slug: /api-reference/events
 ---
 

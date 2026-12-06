@@ -1,5 +1,6 @@
 ---
 title: Custom Storage Connectors
+description: "Connect ISH persistence to a database or service your application already operates."
 sidebar_position: 4
 ---
 

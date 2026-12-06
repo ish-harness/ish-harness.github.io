@@ -1,5 +1,6 @@
 ---
 title: Start Building with ISH
+description: "A plain-language guide to choosing an ISH SDK, running an agent, adding tools, saving state, and building durable workflows."
 sidebar_position: 1
 ---
 

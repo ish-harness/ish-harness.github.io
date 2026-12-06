@@ -1,6 +1,7 @@
 ---
 id: tools
 title: Tools
+description: "Give an ISH agent tools: named actions that the model can request and your application can execute."
 ---
 
 import Tabs from '@theme/Tabs';
