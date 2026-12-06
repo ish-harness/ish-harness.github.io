@@ -10,7 +10,7 @@ application built on the `ish-harness` runtime. It adds coding-oriented
 workspace tools and command-line workflows; it is not required to use the
 language SDKs and is not the `ish-server` Control Plane service.
 
-The current `ish-code` crate version is 0.1.1, matching `ish-harness` 0.1.2.
+The current `ish-code` crate version is 0.1.2, matching `ish-harness` 0.1.2.
 The installer builds both public source repositories locally rather than
 downloading a prebuilt binary. It supports macOS and Linux and requires Git and
 Rust 1.97 or newer.
