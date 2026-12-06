@@ -11,10 +11,11 @@ functions you provide. It also supports [durable workflows](#glossary),
 application-defined steps whose saved results can be reused after a restart.
 ISH does not make a model more capable, provide a model, or remove the need to
 review actions that can change real systems. Its [SDKs](#glossary) expose the
-runtime through Python, TypeScript, Go, C#, Java, and Rust. ISH is early software: the checked-out code is at
-version 0.1.0, but the package registries checked on 2026-12-01 did not contain
-the public packages. `ish-code` and `ish-studio` are separate projects marked
-as coming soon; neither is needed to use the agent library.
+runtime through Python, TypeScript, Go, C#, Java, and Rust. The runtime is at
+version 0.1.1, and public SDK packages are available from their registries;
+registry versions can differ while releases are rolling out. `ish-code` is a
+separate Rust CLI with a source installer, while `ish-studio` is still
+forthcoming. Neither is required to use the agent library.
 
 ## Safety before trying production tools
 
@@ -28,14 +29,14 @@ C#, and Java use the same runtime but also need a matching [native library](#glo
 Rust applications can use the Rust package from the source checkout. The
 advanced reference describes the lower-level C interface.
 
-| Language | Minimum runtime | Availability checked 2026-12-01 | Source checkout command |
+| Language | Minimum runtime | Registry package | Source checkout command |
 | --- | --- | --- | --- |
-| Python | Python 3.11 | PyPI package not found | `uv sync --locked --directory sdks/python --extra all --extra dev` |
-| TypeScript | Node.js 22 | npm package not found | `cd sdks/typescript && npm ci && npm run build:native && npm run build` |
-| Rust | Rust 1.97 | crates.io package not found | `cargo build --release -p ish-core --locked` |
-| Go | Go 1.26 | Go proxy package not found | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `cd sdks/go && go test ./...` |
-| C# | .NET 10 | NuGet package not found | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.csproj` |
-| Java | JDK 25 | Maven Central package not found | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
+| Python | Python 3.11 | [PyPI](https://pypi.org/project/ish-harness/) | `uv sync --locked --directory sdks/python --extra all --extra dev` |
+| TypeScript | Node.js 22 | [npm](https://www.npmjs.com/package/ish-harness) | `cd sdks/typescript && npm ci && npm run build:native && npm run build` |
+| Rust | Rust 1.97 | [crates.io](https://crates.io/crates/ish-harness) | `cargo build --release -p ish-core --locked` |
+| Go | Go 1.26 | [Go module](https://pkg.go.dev/github.com/ish-harness/ish-harness/sdks/go) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `cd sdks/go && go test ./...` |
+| C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.csproj` |
+| Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
 For Go, C#, and Java, first download or clone the source repository, then build
 the shared library from its root:

@@ -14,12 +14,10 @@ Functions that you register as tools run in your application.
 
 ## Package availability
 
-As checked on 2026-12-01, the Python package was not found on PyPI, the
-TypeScript package was not found on npm, the Rust crates were not found on
-crates.io, the Go module was not found on the Go proxy, the C# package was not
-found on NuGet, and the Java coordinate was not found on Maven Central. Use a
-source checkout for now. Recheck the relevant registry before publishing an
-application because package status can change.
+All six SDKs have public registry packages. Registry versions can differ while
+a coordinated release is rolling out, so check the relevant registry before
+pinning a dependency. The [ish-code CLI](../ish-code) is a separate Rust
+application with its own source installer; it is not an SDK package.
 
 ## Build from a source checkout
 
