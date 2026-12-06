@@ -101,7 +101,7 @@ const config: Config = {
               label: 'SDKs and Rust',
               to: '/docs/getting-started/sdks',
             },
-            { label: 'ish-code — Coming soon', to: '/docs/ish-code' },
+            { label: 'ish-code CLI', to: '/docs/ish-code' },
             { label: 'ish-studio — Coming soon', to: '/docs/ish-studio' },
             { label: 'Build Agents', to: '/docs/primitives' },
             { label: 'Context', to: '/docs/context' },
