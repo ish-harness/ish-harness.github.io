@@ -451,5 +451,5 @@ input. See [SDK coverage](../getting-started/sdks) for its scope.
 
 ## Reusable, remote agents
 
-All six language SDKs provide a reusable `Agent` abstraction; C# and Java expose it alongside their `IshClient` run APIs. `RemoteAgent` provides a typed remote-run helper in the host SDKs. For coding tasks, compose the workspace tools, context, skills, memory, planning, policy gates, and child-agent definitions exposed by your SDK. There is currently no one-call coding-agent constructor in the public SDK surface. The `ish-code` command-line application is a separate Rust application. See each SDK guide for its available components and language-specific API names.
+Python, TypeScript, and Rust provide a reusable `Agent` class. Go, C#, and Java build an agent run request and pass it to their client run methods; C# and Java do not provide a separate reusable `Agent` class. `RemoteAgent` provides a typed remote-run helper in the host SDKs. For coding tasks, compose the workspace tools, context, skills, memory, planning, policy gates, and child-agent definitions exposed by your SDK. There is currently no one-call coding-agent constructor in the public SDK surface. The `ish-code` command-line application is a separate Rust application. See each SDK guide for its available components and language-specific API names.
 
