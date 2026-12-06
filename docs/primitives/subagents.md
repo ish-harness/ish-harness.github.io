@@ -279,17 +279,21 @@ flowchart LR
 
 A child receives only the tools and context configured for it. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
 
-For background work, `AsyncDelegationFleet` exposes tools to launch, check, update, cancel, list, and reconcile tasks. If a process stops during a task, inspect any external effects before marking the task complete or retrying it.
+For background work, `AsyncDelegationFleet` exposes six tools to launch, check,
+update, cancel, list, and reconcile tasks. Rust supplies those tool schemas,
+validates the requested actions, owns durable job state and result formatting,
+and persists jobs when a database path is supplied. The language adapters only
+register and schedule the host callback that performs each child task. If a
+process stops during a task, inspect external effects before reconciling or
+retrying it.
 
 ## Isolated child subagents
 
-Portable subagent definitions share the same Rust `task` schema, tool
-allowlisting (`tools`), context scoping (`pass_by_reference`), recursion checks
-(`max_depth`), and `return_direct` behavior across every language. Python also
-offers a host-specific `subagents=[researcher]` shorthand that wraps another
-Python `Agent` instance directly, while TypeScript (`HostSubagent`), Go
-(`HostExecute`), C# (`HostExecute`), and Java (`hostExecute`) support host
-subagent callbacks alongside portable definitions.
+Portable subagent definitions share Rust-owned task schemas, tool allowlists,
+context scoping, recursion limits, and direct-return behavior. A
+`AsyncDelegationFleet` callback is different: the host SDK invokes the
+application's callback, while Rust provides the callback's job, validates its
+result transition, and records the outcome.
 
 
 
@@ -297,11 +301,10 @@ subagent callbacks alongside portable definitions.
 
 When a coordinator needs to launch multiple independent subagent tasks
 concurrently and check, update, cancel, or reconcile them across turns, use
-`AsyncDelegationFleet`. Each launched
-task runs in the background with `trace_id = "async-subagent-<job_id>"`, persists
-status in `AsyncJobStore` (in-memory or SQLite WAL table `ish_async_jobs` with
-`owner_pid`, `owner_token`, and expiring worker leases), and exposes the same
-six model-callable tools across every SDK:
+`AsyncDelegationFleet`. Each launched task runs in the background. The default
+job store is in memory; pass a SQLite database path to retain job records
+across process restarts. The Rust runtime owns the six model-callable tool
+schemas and the job action/state transitions:
 
 | Tool | Purpose |
 | --- | --- |
@@ -312,7 +315,11 @@ six model-callable tools across every SDK:
 | `list_subagents` | Review known tasks |
 | `reconcile_subagent` | Record a verified outcome after interruption |
 
-If a worker disappears while a task is running, the task is marked interrupted. Reconcile it only after checking whether its external work took effect.
+If a process exits while one of its callbacks is still running, Rust marks that
+job interrupted when the durable store is reopened. Reconcile it only after
+checking whether its external work took effect. SQLite claims and leases are
+available for workers using the job-store APIs; `AsyncDelegationFleet` itself
+schedules callbacks in the current host process.
 
 
 <Tabs groupId="language">
@@ -321,19 +328,22 @@ If a worker disappears while a task is running, the task is marked interrupted. 
 ```python
 from ish import Agent, AsyncDelegationFleet
 
-researcher = Agent(
-    name="service_researcher",
-    model="gpt-4o-mini",
-    instructions="Check service status and return a brief report.",
-)
+async def research(prompt: str) -> str:
+    return f"Checked: {prompt} -> operational"
 
-fleet = AsyncDelegationFleet(subagents=[researcher])
-coordinator = Agent(
-    name="fleet_coordinator",
-    model="gpt-4o-mini",
-    instructions="Launch background checks and summarize results once completed.",
-    tools=fleet.get_tools(),
-)
+async with AsyncDelegationFleet(
+    subagents={"service_researcher": research},
+    persistence_path="async-jobs.sqlite",
+) as fleet:
+    coordinator = Agent(
+        name="fleet_coordinator",
+        model="gpt-4o-mini",
+        instructions="Launch background checks and summarize results once completed.",
+        tools=fleet.get_tools(),
+    )
+    result = await coordinator.run("Check billing-api in the background.")
+    print(result.content)
+    coordinator.close()
 ```
 
   </TabItem>
@@ -345,7 +355,7 @@ import { Agent, AsyncDelegationFleet, createClient } from "ish-harness";
 const client = createClient();
 const fleet = new AsyncDelegationFleet(client, {
   service_researcher: async (prompt) => `Checked: ${prompt} -> operational`,
-});
+}, "async-jobs.sqlite");
 
 const coordinator = new Agent({
   name: "fleet_coordinator",
@@ -353,6 +363,10 @@ const coordinator = new Agent({
   instructions: "Launch background checks and summarize results once completed.",
   tools: fleet.tools(),
 });
+const result = await coordinator.run("Check billing-api in the background.");
+console.log(result.content);
+await fleet.close();
+client.close();
 ```
 
   </TabItem>
@@ -381,25 +395,37 @@ fn build_fleet_coordinator(
   <TabItem value="go" label="Go">
 
 ```go
-fleet, err := ish.NewAsyncDelegationFleet(client, "")
-if err != nil {
-	panic(err)
-}
-defer fleet.Close()
+package main
 
-err = fleet.RegisterSubagent("service_researcher", func(ctx context.Context, prompt string) (string, error) {
-	return fmt.Sprintf("Checked: %s -> operational", prompt), nil
-})
-if err != nil {
-	panic(err)
-}
+import (
+	"context"
+	"fmt"
 
-coordinator := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName:    "fleet_coordinator",
-	Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	SystemPrompt: ish.StringPtr("Launch background checks and summarize results once completed."),
-	Tools:        fleet.GetTools(),
-})
+	ish "github.com/ish-harness/ish-harness/sdks/go"
+)
+
+func main() {
+	client, err := ish.NewClient()
+	if err != nil { panic(err) }
+	defer client.Close()
+	fleet, err := ish.NewAsyncDelegationFleet(client, "async-jobs.sqlite")
+	if err != nil { panic(err) }
+	defer fleet.Close()
+	if err := fleet.RegisterSubagent("service_researcher", func(ctx context.Context, prompt string) (string, error) {
+		return fmt.Sprintf("Checked: %s -> operational", prompt), nil
+	}); err != nil { panic(err) }
+	tools, err := fleet.GetTools()
+	if err != nil { panic(err) }
+	result, err := client.RunAgent(ish.AgentRunRequest{
+		AgentName: "fleet_coordinator",
+		Model: &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
+		SystemPrompt: ish.StringPtr("Launch background checks and summarize results once completed."),
+		UserPrompt: ish.StringPtr("Check billing-api in the background."),
+		Tools: tools,
+	})
+	if err != nil { panic(err) }
+	fmt.Println(result["content"])
+}
 ```
 
   </TabItem>
@@ -408,18 +434,21 @@ coordinator := ish.NewAgent(client, ish.AgentRunRequest{
 ```csharp
 using Ish.Harness;
 
-await using var fleet = new AsyncDelegationFleet(ish);
-fleet.RegisterSubagent("service_researcher", (prompt, _) =>
-    Task.FromResult($"Checked: {prompt} -> operational"));
+using var ish = new IshClient();
+using var fleet = new AsyncDelegationFleet(ish, "async-jobs.sqlite");
+fleet.RegisterSubagent("service_researcher", (_, prompt) =>
+    ValueTask.FromResult($"Checked: {prompt} -> operational"));
 
-var result = ish.Run(new AgentRunRequest
+var request = new AgentRunRequest
 {
     AgentName = "fleet_coordinator",
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     SystemPrompt = "Launch background checks and summarize results once completed.",
     UserPrompt = "Check billing-api and auth-api in the background.",
     Tools = fleet.GetTools(),
-});
+};
+var result = ish.Run(request);
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
   </TabItem>
@@ -428,9 +457,11 @@ var result = ish.Run(new AgentRunRequest
 ```java
 import io.github.ishharness.AsyncDelegationFleet;
 import io.github.ishharness.IshClient;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 
-try (var fleet = new AsyncDelegationFleet(ish)) {
+try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
+     var fleet = new AsyncDelegationFleet(ish, "async-jobs.sqlite")) {
   fleet.registerSubagent(
       "service_researcher",
       prompt -> CompletableFuture.completedFuture("Checked: " + prompt + " -> operational"));

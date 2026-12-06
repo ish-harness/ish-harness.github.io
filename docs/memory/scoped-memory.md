@@ -189,7 +189,8 @@ each entry's key and content. A scope argument limits results to that exact
 scope; results follow insertion order. Short queries work, but search does not
 rank by meaning or infer related terms. Store concise notes with useful keys,
 then search with words likely to appear in the note. For passage retrieval over
-larger documents, use [`DocumentIndex`](../context/blackboard) instead.
+a larger value stored in context, use the `ContextStore` document operations
+described in the [Blackboard guide](../context/blackboard).
 
 ---
 

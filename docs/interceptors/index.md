@@ -8,40 +8,31 @@ import TabItem from '@theme/TabItem';
 
 # Agent lifecycle
 
-Lifecycle hooks let an application observe or change an agent run before or after a model or tool call. They are useful for logging, limits, and application-specific checks. The Python hook method names `before_llm` and `after_llm` are compatibility names; event-based callbacks in all SDKs use `before_model` and `after_model`.
+Lifecycle callbacks let an application observe or update an agent run around a
+model or tool call. Rust decides when each lifecycle event occurs. Python
+registers a callback with `native_lifecycle`; TypeScript, Go, C#, and Java use
+their `lifecycle` callback option. These callbacks are host functions invoked
+by Rust, not a language-side interceptor registry.
 
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, BaseInterceptor, LifecycleContext
+from ish import Agent
 
 
-class CustomInterceptor(BaseInterceptor):
-    async def before(self, ctx: LifecycleContext) -> None:
-        """Called when the agent run begins."""
-
-    async def before_llm(self, ctx: LifecycleContext) -> None:
-        """Called before the model provider is invoked."""
-
-    async def after_llm(self, ctx: LifecycleContext) -> None:
-        """Called after the model provider returns messages or tool calls."""
-
-    async def before_tool(self, ctx: LifecycleContext) -> None:
-        """Called before a tool function executes. May mutate ctx.input_payload or raise."""
-
-    async def after_tool(self, ctx: LifecycleContext) -> None:
-        """Called after a tool function completes."""
-
-    async def on_error(self, ctx: LifecycleContext) -> None:
-        """Called if a model or tool invocation errors."""
+def observe(request: dict) -> None:
+    event = request["event"]
+    context = request["context"]
+    if event == "after_tool":
+        print("Tool completed:", context["entity_name"])
 
 
 agent = Agent(
     name="instrumented_assistant",
     model="gpt-4o-mini",
-    interceptors=[CustomInterceptor()],
+    native_lifecycle=observe,
 )
 ```
 
@@ -185,7 +176,51 @@ var request = new IshClient.AgentRequest(
 </TabItem>
 </Tabs>
 
-All six SDKs expose lifecycle hooks for model calls, tool calls, and agent runs. Hooks receive a shared event context. When hooks are enabled, the runtime runs relevant tool calls in sequence so policy and observer callbacks see a predictable order.
+All six SDKs expose lifecycle callbacks for model and tool events. The host
+callback runs first. Built-in metrics and OpenTelemetry sinks can also be
+composed on an agent request; Rust applies their filters and forwards eligible
+events to them after the host callback. The built-in sinks record `after_model`,
+`after_tool`, `model_error`, and `tool_error` events.
+
+### Compose Rust-managed observers
+
+Create a metrics or OpenTelemetry handle, then pass its handle and optional
+filters in `lifecycle_observers`. The same JSON fields are available on the
+Python `Agent` constructor and on the TypeScript, Go, C#, and Java agent request
+types (`lifecycle_observers` / `LifecycleObservers` / `lifecycleObservers`).
+Rust owns observer ordering, filtering, and event delivery. Keep the handles
+alive until the agent run has finished.
+
+```python
+from ish import Agent, Metrics, OTelInterceptor
+
+metrics = Metrics()
+traces = OTelInterceptor(export_to_memory=True)
+
+def observe(request: dict) -> None:
+    print(request["event"])
+
+agent = Agent(
+    name="observed_assistant",
+    model="gpt-4o-mini",
+    native_lifecycle=observe,
+    lifecycle_observers=[
+        {
+            "kind": "metrics",
+            "handle": metrics.handle,
+            "events": ["after_model", "after_tool"],
+            "entity_types": ["model", "tool"],
+        },
+        {"kind": "otel_exporter", "handle": traces.handle},
+    ],
+)
+
+# Close these handles after agent.run(...) completes.
+```
+
+Rust applications can implement one custom observer through
+`RunnerConfig.lifecycle_observer`. The built-in `lifecycle_observers` list is
+currently configured through the shared agent request used by the language SDKs.
 
 ## Where lifecycle hooks run
 
@@ -229,21 +264,14 @@ Each hook receives a shared event record with the information needed to inspect 
 
 ---
 
-## Choose a hook
+## What lifecycle callbacks can do
 
-### When to Use Interceptors
-
-- **Security & Content Moderation**: Inspecting prompts or tool arguments for dangerous commands (e.g. `rm -rf`, SQL injections, prompt injections) before tool execution.
-- **Latency & Cost Monitoring**: Measuring exact millisecond durations and token counts of LLM calls and tool operations.
-- **Rate Limiting & Governance**: Enforcing maximum model-call quotas or budgets before the agent runs away with expensive recursive calls.
-
-### Hooks, tool wrappers
-
-| Dimension                  | Ad-Hoc Tool Wrappers                             | Lifecycle Interceptors                                                                                                         |
-| :------------------------- | :----------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| **Separation of Concerns** | Security and telemetry mixed with business logic | Pure decoupling; tools remain clean domain code                                                                                |
-| **Lifecycle Granularity**  | Only intercepts tool calls                       | Intercepts runs, model calls, streaming chunks, tools, and errors (`before_model`/`before_llm`, `after_model`/`after_llm`, `before_tool`, `after_tool`) |
-| **Composability**          | Complex nested decorator pyramids                | Declarative pipeline via `interceptors=[...]` in Python or composed `lifecycle` observers across SDKs                          |
+Lifecycle events are selected and dispatched by the Rust runner. A host
+callback can observe the event or return an updated context where the callback
+contract permits mutation. Use Rust-backed guardrail and permission operations
+for their shared decisions. Metrics and OpenTelemetry sinks can be attached
+with `lifecycle_observers`; arbitrary application callbacks remain explicit
+host adapters.
 
 ---
 

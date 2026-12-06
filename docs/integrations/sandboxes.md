@@ -17,11 +17,50 @@ The per-language `LocalSandbox`, `KernelSandbox`, and `Sandbox` classes are
 wrappers over shared Rust filesystem and process operations. They expose familiar
 constructors and result types; they do not implement separate sandbox engines.
 
+Shell commands start with a reduced environment. ISH does not directly inherit
+arbitrary parent-process variables. It preserves ordinary process lookup,
+locale, and temporary-directory settings. MCP stdio children receive that same
+reduced inherited environment plus variables explicitly configured for the MCP
+server. A shell command that needs a non-secret variable can set it in the
+command (for example, `MODE=check tool`) or use an application-owned tool. The
+SDK does not expose a separate secure environment-injection parameter for shell
+commands. This reduces direct environment exposure, but it is not a complete
+secret boundary because a host shell can inspect other host resources. Do not
+run untrusted model-generated commands on a credentialed host; use a container
+or VM with minimal mounts for that case.
+
+Kernel-isolated commands have network access disabled by default. Pass
+`network: true` / `network=True` only when the task needs outbound access. This
+is a process-level toggle: opting in permits general outbound access. It does
+not apply a domain allowlist, and `checkDomain` / `check_network_domain` does
+not filter the command's traffic. Go and Java methods require an explicit
+network boolean; pass `false` to keep network access disabled.
+
+For page retrieval, the Rust `web.fetch_page` operation is a separate managed
+HTTP path. It resolves and pins each destination, rejects non-public addresses
+and reserved-use ranges by default, disables automatic redirects, and validates
+each redirect before following it. It bypasses environment-configured proxies
+so the validated address is the address the client connects to. It accepts any
+valid destination port; it does not enforce an application domain or port
+allowlist. Direct operation callers can explicitly set `allow_private_hosts`;
+the agent-facing tool does not expose that option. This protects against
+common server-side request forgery paths; it does not govern shell commands.
+
+:::warning[Enforce egress outside the process]
+If untrusted code needs network access restricted to approved services, run it
+inside a container or VM whose network policy blocks direct egress and permits
+only a controlled egress gateway. That gateway must resolve and validate the
+destination addresses and re-check every requested host. A proxy setting alone
+is insufficient if the process can connect directly around it.
+:::
+
 :::warning[Workspace roots do not isolate processes]
 The workspace root confines ISH's filesystem tools. It does not restrict an
-arbitrary shell command or other code running in your process. Use the kernel
-isolation helpers for commands that need an OS boundary, and keep exposed
-tools and permission rules scoped to the task.
+arbitrary shell command or other code running in your process. The kernel
+backend restricts writes to the workspace and temporary paths and disables
+network access by default, but currently permits reads from the host filesystem.
+Do not use it to run untrusted code when host files may contain secrets. Use a
+container or VM with a minimal mounted filesystem for that boundary.
 :::
 
 

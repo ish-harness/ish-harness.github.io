@@ -171,18 +171,12 @@ public class Main {
 
 ## Package status
 
-The `ish-harness` facade crate and `ish-core` runtime crate are being prepared
-for registry distribution. Their manifests and internal crate dependencies are
-configured for packaging, but Cargo's registry packaging check cannot complete
-until the internal crates are released first. No registry release has been made.
-The required order is `ish-data-plane`,
-`ish-storage`/`ish-context`/`ish-models`/`ish-caps`/`ish-eval`, `ish-workflows`,
-`ish-engine`, `ish-testkit`, `ish-core`, and finally `ish-harness`. Until then,
-run the checked-in example from a clone of the repository.
-
-The crates.io sparse index did not have an `ish-harness` or `ish-core` entry when checked for
-this update. Crate names are first-come, first-served, so check the name again
-immediately before any release using the [Cargo publishing guidance](https://doc.rust-lang.org/cargo/reference/publishing.html).
+The `ish-harness` facade and `ish-core` runtime crates are published on
+crates.io. The `ish` headless command described below is newer than the
+published crate release, so build it from the repository checkout until a
+release that includes the binary is available. For registry package details,
+see [`ish-harness` on crates.io](https://crates.io/crates/ish-harness) and
+[`ish-core` on crates.io](https://crates.io/crates/ish-core).
 
 ## Run an agent from the repository
 
@@ -197,6 +191,32 @@ cargo run -p ish-core --example basic_agent
 The example uses the `OpenAIModel` adapter, creates an `Agent`, and prints
 the final `AgentResult.content`. Its source is in the `ish-core` crate's
 examples directory and is compiled with that crate.
+
+## Run a headless Rust task
+
+The repository also builds a small Rust-only `ish` command for one-shot tasks.
+It is distinct from `ish-server`, which runs the Control Plane service. From a
+source checkout, set `OPENAI_API_KEY` and run:
+
+```bash
+cargo run --release -p ish-harness --bin ish -- run \
+  --model gpt-4o-mini --workspace . --mode readonly \
+  --task "Summarize the project's main components"
+```
+
+Use `--task-file PATH` or `--task-file -` for a file or standard input. The
+model can be set with `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL`, then
+overridden with `--model`. `OPENAI_BASE_URL` selects an OpenAI-compatible
+endpoint. For Azure-compatible deployments, set that endpoint and
+`AZURE_AI_API_KEY`. `readonly` is the default; it exposes read-only workspace
+tools. `--mode auto` additionally enables changes and host-shell execution.
+That shell runs with the workspace as its working directory but can still
+access host files; use a container or VM when OS-level isolation is required.
+The command runs one task and prints the final response. Use the Rust SDK when
+you need a custom loop, tools, streaming, approval callbacks, or persistence.
+The headless command has no interactive approval mode and currently builds
+from the source checkout; it is not yet included in the published crate
+release.
 
 ```rust
 use std::{env, io, sync::Arc};

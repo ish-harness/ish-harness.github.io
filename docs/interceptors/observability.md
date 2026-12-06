@@ -20,20 +20,22 @@ each timed item in that timeline is called a span by common monitoring tools.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, BaseInterceptor, LifecycleContext, MetricsInterceptor
-
-
-class PerformanceLogger(BaseInterceptor):
-    async def after_tool(self, ctx: LifecycleContext) -> None:
-        if ctx.duration_ms is not None:
-            print(f"Tool '{ctx.entity_name}' executed in {ctx.duration_ms:.2f} ms")
-
+from ish import Agent, MetricsInterceptor
 
 metrics = MetricsInterceptor()
+
+
+def record_lifecycle(request: dict) -> None:
+    metrics.on_lifecycle(request)
+    context = request["context"]
+    if request["event"] == "after_tool" and context.get("duration_ms") is not None:
+        print(f"Tool '{context['entity_name']}' executed in {context['duration_ms']:.2f} ms")
+
+
 agent = Agent(
     name="profiled_assistant",
     model="gpt-4o-mini",
-    interceptors=[metrics, PerformanceLogger()],
+    native_lifecycle=record_lifecycle,
 )
 
 # After running the agent:
@@ -218,33 +220,18 @@ All six SDKs provide a shared metrics collector alongside custom per-event timin
 
 ## Set model call limits
 
-To prevent infinite loops when an agent struggles with a tricky task, configure the built-in `max_turns` / `MaxTurns` limit on the agent runner or enforce a dynamic quota inside `before_llm` / `before_model`:
+Limit the number of agent turns with the Rust-owned `max_turns` option. This
+caps turns; it is not an exact count of provider requests when retries or other
+model behavior are involved.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, BaseInterceptor, LifecycleContext
-
-
-class ModelCallBudgetGuardrail(BaseInterceptor):
-    def __init__(self, max_calls: int = 5):
-        self.max_calls = max_calls
-        self.calls = 0
-
-    async def before_llm(self, ctx: LifecycleContext) -> None:
-        self.calls += 1
-        if self.calls > self.max_calls:
-            raise RuntimeError(
-                f"Execution aborted: exceeded model call budget of {self.max_calls}."
-            )
-
-
 agent = Agent(
     name="bounded_assistant",
     model="gpt-4o-mini",
     max_turns=5,
-    interceptors=[ModelCallBudgetGuardrail(max_calls=5)],
 )
 ```
 
@@ -456,7 +443,7 @@ async def main() -> None:
     agent = Agent(
         name="financial_analyst",
         model="gpt-4o",
-        interceptors=[interceptor],
+        native_lifecycle=interceptor.on_lifecycle,
     )
     result = await agent.run("Analyze Q4 performance and save key metrics.")
     print(result.content)

@@ -9,29 +9,29 @@ import TabItem from '@theme/TabItem';
 
 # Interceptors
 
-Lifecycle interceptors and callbacks observe or validate agent runs around
-model and tool invocations. Python exposes `BaseInterceptor` (with `before`,
-`before_llm`, `after_llm`, `before_tool`, `after_tool`, `on_error`, and
-`on_stream_chunk`), Rust exposes `LifecycleObserver`, and TypeScript, Go, C#, and
-Java expose a `lifecycle` callback receiving `{event, context, chunk}`.
+Lifecycle callbacks observe or update agent runs around model and tool
+invocations. The Rust runner selects lifecycle events. Python registers a
+`native_lifecycle` callback; TypeScript, Go, C#, and Java use a `lifecycle`
+callback receiving the event request. These callbacks are host adapters, not a
+Python-only interceptor registry.
 
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, BaseInterceptor, LifecycleContext
+from ish import Agent
 
 
-class AuditTools(BaseInterceptor):
-    async def before_tool(self, ctx: LifecycleContext) -> None:
-        print(f"Calling {ctx.entity_name}")
+def audit_tools(request: dict) -> None:
+    if request["event"] == "before_tool":
+        print("Calling", request["context"]["entity_name"])
 
 
 agent = Agent(
     name="audited_agent",
     model="gpt-4o-mini",
-    interceptors=[AuditTools()],
+    native_lifecycle=audit_tools,
 )
 ```
 
@@ -148,15 +148,15 @@ var request = new IshClient.AgentRequest("gpt-4o-mini", "Assist concisely.", "Ru
 
 
 
-## Shared built-in primitives
+## Rust-backed helpers
 
-Across SDKs, core guardrail and telemetry logic lives in Rust-backed primitives:
-
-- **Metrics**: `MetricsInterceptor` (Python, TypeScript, Go, C#, Java) and `MetricsAccumulator` (Rust)
-- **Guardrails**: `GuardrailChecker` (all 6 SDKs) plus `GuardrailInterceptor` (Python)
-- **Cycle detection**: `CycleDetector` (all 6 SDKs) plus `CycleDetectionInterceptor` (Python)
-- **OpenTelemetry**: `OTelInterceptor` and `OTelGenAIInterceptor` (Python, TypeScript, Go, C#, Java) and `build_otlp_span_json` (Rust)
-- **Python convenience adapters**: `PlanningInterceptor` and `ContextOffloadInterceptor` are Python-facing helpers over shared Rust-backed planning and context-offload behavior; the other SDKs expose those capabilities through their native agent/context APIs.
+Metrics, guardrail checks, cycle detection, and OpenTelemetry exporter
+operations are exposed through Rust-backed SDK helpers. Metrics and
+OpenTelemetry handles can be attached to the Rust lifecycle chain with the
+agent request's `lifecycle_observers` field, including event and entity filters.
+The optional host lifecycle callback runs before those built-in sinks. Other
+helpers, such as a guardrail checker or cycle detector, remain explicit calls
+unless mounted through an agent option documented for that capability.
 
 See [Lifecycle hooks](../interceptors), [Guardrails](../interceptors/guardrails),
 and [Observability](../interceptors/observability) for full examples across all

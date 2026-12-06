@@ -12,38 +12,35 @@ Guardrails are checks around model and tool calls. Configure them to inspect
 requests, restrict which tools can access files or execute commands, protect
 secret values, and validate tool results before they return to the model.
 
+:::warning[Text checks are not an execution boundary]
+`denied_commands` and `blocked_keywords` use case-insensitive substring checks
+after repeated whitespace is collapsed. They catch ordinary spelling and
+spacing differences; they do not parse shell syntax and can be bypassed with
+quoting, expansions, or other equivalent command forms. Use `PermissionsManager`
+to control exposed tools and a suitable OS/container boundary for untrusted
+commands.
+:::
+
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, BaseInterceptor, GuardrailInterceptor, LifecycleContext
-
-
-class SecurityGuardrail(BaseInterceptor):
-    def __init__(self, forbidden_keywords: list[str]):
-        self.forbidden_keywords = forbidden_keywords
-
-    async def before_tool(self, ctx: LifecycleContext) -> None:
-        payload = ctx.input_payload
-        if isinstance(payload, dict):
-            for param, val in payload.items():
-                if isinstance(val, str):
-                    for keyword in self.forbidden_keywords:
-                        if keyword.lower() in val.lower():
-                            raise ValueError(
-                                f"Action blocked by SecurityGuardrail: '{keyword}' is forbidden in {param}."
-                            )
+from ish import Agent
 
 
 agent = Agent(
     name="secured_agent",
     model="gpt-4o-mini",
     tools=[execute_query],
-    interceptors=[
-        GuardrailInterceptor(denied_commands=["rm -rf"], blocked_keywords=["DROP TABLE", "SHUTDOWN"]),
-        SecurityGuardrail(forbidden_keywords=["--"]),
-    ],
+    guardrails={
+        "tool_input": [
+            {
+                "denied_commands": ["rm -rf"],
+                "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
+            }
+        ]
+    },
 )
 ```
 
@@ -266,13 +263,10 @@ The runtime can inspect the user's request, tool arguments, tool results, and fi
 
 Use permission rules for filesystem and command access, data policies for sensitive values, and content guardrails for application-specific terms or patterns. The [permissions reference](../api-reference/permissions) lists available controls.
 
-## Custom Guardrails
+## Application-specific lifecycle checks
 
-To abort a dangerous action, raise an exception or return an error inside `before_tool` (either via a custom interceptor / lifecycle hook or the built-in `GuardrailInterceptor` / `GuardrailChecker`):
-
-
-
----
+For an application-specific check, use the host lifecycle callback. Rust invokes
+it at the documented stage; Python uses `native_lifecycle`:
 
 ## Argument Sanitization
 
@@ -282,18 +276,33 @@ Interceptors and lifecycle hooks can also normalize or sanitize tool arguments (
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import BaseInterceptor, LifecycleContext
+from ish import Agent
 
 
-class EmailSanitizerInterceptor(BaseInterceptor):
-    async def before_tool(self, ctx: LifecycleContext) -> None:
-        if (
-            ctx.entity_name == "send_email"
-            and isinstance(ctx.input_payload, dict)
-            and isinstance(ctx.input_payload.get("recipient"), str)
-        ):
-            # Force lowercase and trim whitespace
-            ctx.input_payload["recipient"] = ctx.input_payload["recipient"].strip().lower()
+def sanitize_email_arguments(request: dict) -> dict | None:
+    context = request["context"]
+    payload = context.get("input_payload")
+    if (
+        request["event"] == "before_tool"
+        and context.get("entity_name") == "send_email"
+        and isinstance(payload, dict)
+        and isinstance(payload.get("recipient"), str)
+    ):
+        return {
+            **context,
+            "input_payload": {
+                **payload,
+                "recipient": payload["recipient"].strip().lower(),
+            },
+        }
+    return None
+
+
+agent = Agent(
+    name="email_assistant",
+    model="gpt-4o-mini",
+    native_lifecycle=sanitize_email_arguments,
+)
 ```
 
 </TabItem>
@@ -430,37 +439,27 @@ request.lifecycle(req -> {
 
 ---
 
-## Filesystem Permissions (`PermissionsManager` / `PermissionsInterceptor`)
+## Filesystem permission decisions
 
-For filesystem operations, `ish` provides `PermissionsManager` and `PermissionRule` (with `PermissionsInterceptor` as a convenience wrapper in Python). The examples deny secret paths first, then allow reads and writes for all other paths relative to the sandbox root; the first matching rule decides the result:
+`PermissionsManager` evaluates a proposed operation against Rust-owned path
+rules. It is not automatically attached to an agent or sandbox. Your
+application must check the returned decision before executing a host-owned
+tool. The example denies secret paths, then allows reads and writes elsewhere:
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    Agent,
-    LocalSandbox,
-    PermissionRule,
-    PermissionsInterceptor,
-    PermissionsManager,
-    filesystem_tools,
-)
-
-sandbox = LocalSandbox("./workspace")
+from ish import PermissionRule, PermissionsManager
 
 rules = [
     PermissionRule(paths=[".env*", "secrets/**"], operations=["*"], mode="deny"),
     PermissionRule(paths=["**"], operations=["read", "write"], mode="allow"),
 ]
 permissions = PermissionsManager(rules=rules, default_mode="deny")
-
-agent = Agent(
-    name="sandboxed_bot",
-    model="gpt-4o-mini",
-    tools=filesystem_tools(sandbox),
-    interceptors=[PermissionsInterceptor(permissions)],
-)
+decision = permissions.explain_tool("read_file", "secrets/api-key")
+if not decision["allowed"]:
+    raise PermissionError(decision["reason"])
 ```
 
 </TabItem>

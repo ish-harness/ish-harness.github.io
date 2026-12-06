@@ -51,7 +51,7 @@ import {
 ```rust
 use ish_harness::caps::mcp::transports::NativeMcpClient;
 use ish_harness::data_plane::protocols::{A2AMessageLog, AcpSessionManager};
-use ish_harness::ish_invoke_json; // supports "agui.event.validate" / "agui.event.sse"
+use ish_harness::ish_invoke_json; // supports agui.event.* and agui.stream.* operations
 ```
 
 </TabItem>
@@ -63,7 +63,7 @@ import ish "github.com/ish-harness/ish-harness/sdks/go"
 // MCP: ish.StartMcpStdioTransport / ish.StartMcpHTTPTransport / ish.NewMcpServer / ish.NewMcpProtocol
 // A2A: ish.NewA2ARouter
 // ACP: ish.NewAcpServer
-// AG-UI: ish.ValidateAGUIEvent / ish.FormatAGUISSE
+// AG-UI: ish.ValidateAGUIEvent / ish.FormatAGUISSE / ish.NewAGUIStream
 ```
 
 </TabItem>
@@ -75,7 +75,7 @@ using Ish.Harness;
 // MCP: McpTransportClient, McpServer, McpProtocol
 // A2A: A2ARouter
 // ACP: ACPServer
-// AG-UI: AGUIStream, AGUIEvent
+// AG-UI: AGUIEvent, AGUIStream
 ```
 
 </TabItem>

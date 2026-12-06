@@ -267,26 +267,36 @@ multi-action `blackboard` tool:
 | Source code | Locating declarations and relevant code sections | Find the handler for an endpoint |
 | Plain text | Searching logs, notes, or unstructured documents | Find the entries around an error |
 
-The tools can inspect a document, search relevant passages, compare several queries, and read a selected section. Large documents are returned in bounded pieces; the full text stays in the store. See the [Context API reference](../api-reference/context) for operation options and limits.
+Use `DocumentIndex` when you have an immutable source string and want a
+standalone, reusable retrieval handle. Rust owns the index, retrieval actions,
+and handle lifetime; each SDK class forwards those calls. If the source already
+lives in a `ContextStore`, its `document_inspect`, `document_search`,
+`document_compare`, and `document_read` methods reuse an index keyed by that
+entry. Large documents are returned in bounded pieces; the full text stays in
+the store. See the [Context API reference](../api-reference/context) for
+operation options and limits.
 
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ContextStore, DocumentIndex, ProgressiveContext
+from ish import ContextStore, DocumentIndex
 
 source = '{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}'
 
-with DocumentIndex(source) as idx:
-    print(idx.inspect())
-    print(idx.search("ledger retry", limit=4))
-    print(idx.compare([("svc", "ledger"), ("err", "503")], limit_each=1))
-    print(idx.read(path="$.service.retries"))
+with DocumentIndex(source) as index:
+    print(index.inspect())
+    print(index.search("ledger retry", limit=4))
+    print(index.compare([("service", "ledger"), ("errors", "503")], limit_each=1))
+    print(index.read(path="$.service.retries"))
 
-prog = ProgressiveContext(initial_data={"config": source})
-print(prog.document_search("config", "ledger", limit=4))
-blackboard_tools = prog.get_tools(agent_name="auditor")
+with ContextStore() as context:
+    context.set("config", source)
+    print(context.document_inspect("config"))
+    print(context.document_search("config", "ledger retry", limit=4))
+    print(context.document_compare("config", [("service", "ledger"), ("errors", "503")]))
+    print(context.document_read("config", path="$.service.retries"))
 ```
 
 </TabItem>
@@ -294,37 +304,31 @@ blackboard_tools = prog.get_tools(agent_name="auditor")
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import {
-  ContextStore,
-  DocumentIndex,
-  IshClient,
-  ProgressiveContext,
-} from "ish-harness";
+import { ContextStore, DocumentIndex, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const source = '{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}';
 
-const idx = new DocumentIndex(client, source);
-console.log(idx.inspect());
-console.log(idx.search("ledger retry", 4));
-console.log(
-  idx.compare(
-    [
-      { label: "svc", query: "ledger" },
-      { label: "err", query: "503" },
-    ],
-    1,
-  ),
-);
-console.log(idx.read({ path: "$.service.retries" }));
-console.log(idx.stats());
-idx.close();
+const index = new DocumentIndex(client, source);
+console.log(index.inspect());
+console.log(index.search("ledger retry", 4));
+console.log(index.compare([
+  { label: "service", query: "ledger" },
+  { label: "errors", query: "503" },
+], 1));
+console.log(index.read({ path: "$.service.retries" }));
+console.log(index.stats());
+index.close();
 
-// Mount progressive blackboard tool over an existing ContextStore
 const store = new ContextStore(client);
 store.set("config", source);
-const prog = new ProgressiveContext(store, "config");
-const blackboardTools = prog.getTools("auditor");
+console.log(store.inspectDocument("config"));
+console.log(store.searchDocument("config", "ledger retry", 4));
+console.log(store.compareDocument("config", [
+  { label: "service", query: "ledger" },
+  { label: "errors", query: "503" },
+]));
+console.log(store.readDocument("config", { path: "$.service.retries" }));
 store.close();
 client.close();
 ```
@@ -338,22 +342,22 @@ use serde_json::json;
 
 let source = r#"{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}"#;
 
-// Standalone DocumentIndex
-let idx = DocumentIndex::new(source, None);
-println!("{}", idx.inspect());
-println!("{}", idx.search("ledger retry", 4));
-let queries = vec![
-    ("svc".to_string(), "ledger".to_string()),
-    ("err".to_string(), "503".to_string()),
-];
-println!("{}", idx.compare(&queries, 1));
-println!("{}", idx.read(1, None, Some("$.service.retries"), false)?);
-println!("{}", idx.stats_json());
+let index = DocumentIndex::new(source, None);
+println!("{}", index.inspect());
+println!("{}", index.search("ledger retry", 4));
+println!("{}", index.compare(&[("service".into(), "ledger".into()), ("errors".into(), "503".into())], 1));
+println!("{}", index.read(1, None, Some("$.service.retries"), false)?);
 
-// Or index keys stored inside ContextStore directly
 let store = ContextStore::new();
 store.set("config", json!(source), "host", "", None);
+println!("{}", store.document_inspect("config")?);
 println!("{}", store.document_search("config", "ledger", 4)?);
+let queries = vec![
+    ("service".to_string(), "ledger".to_string()),
+    ("errors".to_string(), "503".to_string()),
+];
+println!("{}", store.document_compare("config", &queries, 1)?);
+println!("{}", store.document_read("config", 1, None, Some("$.service.retries"), false)?);
 ```
 
   </TabItem>
@@ -363,9 +367,9 @@ println!("{}", store.document_search("config", "ledger", 4)?);
 package main
 
 import (
-	"fmt"
+    "fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+    ish "github.com/ish-harness/ish-harness/sdks/go"
 )
 
 func main() {
@@ -376,27 +380,24 @@ func main() {
 	defer client.Close()
 
 	source := `{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}`
-	idx, err := ish.NewDocumentIndex(client, source)
+	index, err := ish.NewDocumentIndex(client, source)
+	if err != nil { panic(err) }
+	fmt.Println(index.Inspect())
+	if value, err := index.Search("ledger retry", nil); err != nil { panic(err) } else { fmt.Println(value) }
+	if value, err := index.Compare([]ish.DocumentQuery{{Label: "service", Query: "ledger"}, {Label: "errors", Query: "503"}}, nil); err != nil { panic(err) } else { fmt.Println(value) }
+	if value, err := index.Read(ish.DocumentReadOptions{Path: "$.service.retries"}); err != nil { panic(err) } else { fmt.Println(value) }
+	if err := index.Close(); err != nil { panic(err) }
+
+	store, err := ish.NewContextStore(client, "")
 	if err != nil {
 		panic(err)
 	}
-	defer idx.Close()
-
-	fmt.Println(idx.Inspect())
-	fmt.Println(idx.Search("ledger retry", 4))
-	fmt.Println(idx.Compare([]ish.DocumentQuery{
-		{Label: "svc", Query: "ledger"},
-		{Label: "err", Query: "503"},
-	}, 1))
-	fmt.Println(idx.Read(1, nil, "$.service.retries", false))
-	fmt.Println(idx.Stats())
-
-	store, _ := ish.NewContextStore(client, "")
 	defer store.Close()
-	_, _ = store.Set("config", source)
-	prog, _ := ish.NewProgressiveContext(store, "config")
-	blackboardTools, _ := prog.GetTools("auditor")
-	_ = blackboardTools
+	if _, err := store.Set("config", source); err != nil { panic(err) }
+	if output, err := store.InspectDocument("config"); err != nil { panic(err) } else { fmt.Println(output) }
+	if output, err := store.SearchDocument("config", "ledger retry", 4); err != nil { panic(err) } else { fmt.Println(output) }
+	if output, err := store.CompareDocument("config", []ish.DocumentQuery{{Label: "service", Query: "ledger"}, {Label: "errors", Query: "503"}}, 1); err != nil { panic(err) } else { fmt.Println(output) }
+	if output, err := store.ReadDocument("config", 1, nil, "$.service.retries", false); err != nil { panic(err) } else { fmt.Println(output) }
 }
 ```
 
@@ -409,17 +410,18 @@ using Ish.Harness;
 using var client = new IshClient();
 const string source = """{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}""";
 
-using var idx = new DocumentIndex(client, source);
-Console.WriteLine(idx.Inspect());
-Console.WriteLine(idx.Search("ledger retry", 4));
-Console.WriteLine(idx.Compare([("svc", "ledger"), ("err", "503")], 1));
-Console.WriteLine(idx.Read(path: "$.service.retries"));
-Console.WriteLine(idx.Stats());
+using var index = new DocumentIndex(client, source);
+Console.WriteLine(index.Inspect());
+Console.WriteLine(index.Search("ledger retry", 4));
+Console.WriteLine(index.Compare([("service", "ledger"), ("errors", "503")], 1));
+Console.WriteLine(index.Read(path: "$.service.retries"));
 
 using var store = new ContextStore(client);
 store.Set("config", source);
-var prog = new ProgressiveContext(store, "config");
-var blackboardTools = prog.GetTools("auditor");
+Console.WriteLine(store.InspectDocument("config"));
+Console.WriteLine(store.SearchDocument("config", "ledger retry", 4));
+Console.WriteLine(store.CompareDocument("config", [("service", "ledger"), ("errors", "503")]));
+Console.WriteLine(store.ReadDocument("config", path: "$.service.retries"));
 ```
 
   </TabItem>
@@ -429,27 +431,29 @@ var blackboardTools = prog.GetTools("auditor");
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.DocumentIndex;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.ProgressiveContext;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
   String source = "{\"service\":{\"name\":\"ledger\",\"retries\":4},\"notes\":\"Retry on 503.\"}";
-  try (var idx = new DocumentIndex(client, source)) {
-    System.out.println(idx.inspect());
-    System.out.println(idx.search("ledger retry", 4));
-    System.out.println(idx.compare(
-        List.of(Map.of("label", "svc", "query", "ledger"), Map.of("label", "err", "query", "503")),
-        1));
-    System.out.println(idx.read(1, null, "$.service.retries", false));
-    System.out.println(idx.stats());
+  try (var index = new DocumentIndex(client, source)) {
+    System.out.println(index.inspect());
+    System.out.println(index.search("ledger retry", 4));
+    System.out.println(index.compare(List.of(
+        Map.of("label", "service", "query", "ledger"),
+        Map.of("label", "errors", "query", "503")), 1));
+    System.out.println(index.read(null, null, "$.service.retries", false));
+    System.out.println(index.stats());
   }
-
   try (var store = new ContextStore(client)) {
     store.set("config", source);
-    var prog = new ProgressiveContext(store, "config");
-    var blackboardTools = prog.getTools("auditor");
+    System.out.println(store.inspectDocument("config"));
+    System.out.println(store.searchDocument("config", "ledger retry", 4));
+    System.out.println(store.compareDocument("config", List.of(
+        Map.of("label", "service", "query", "ledger"),
+        Map.of("label", "errors", "query", "503"))));
+    System.out.println(store.readDocument("config", 1, null, "$.service.retries", false));
   }
 }
 ```
