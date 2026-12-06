@@ -1,6 +1,7 @@
 ---
 id: guardrails
 title: Guardrails
+description: "Add checks around model and tool calls to constrain agent behavior and handle unsafe requests."
 ---
 
 import Tabs from '@theme/Tabs';

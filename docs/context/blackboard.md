@@ -1,6 +1,7 @@
 ---
 id: blackboard
 title: Blackboard Document Retrieval
+description: "Use a shared context store for values and documents that an application, agent, and subagents need to access."
 sidebar_position: 2
 ---
 

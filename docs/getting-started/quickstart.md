@@ -1,5 +1,6 @@
 ---
 title: Quickstart
+description: "Run your first ISH agent and register a custom tool in Python, TypeScript, Rust, Go, C, or Java."
 sidebar_position: 1
 ---
 

@@ -1,6 +1,7 @@
 ---
 id: index
 title: Skills
+description: "Package reusable agent instructions, reference files, and optional tools as ISH skills."
 ---
 
 import Tabs from '@theme/Tabs';

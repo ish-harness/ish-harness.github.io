@@ -1,5 +1,6 @@
 ---
 title: Language SDKs
+description: "Install the ISH (Isolated State Harness) SDKs for Rust, Python, TypeScript, Go, C#, and Java, or build each binding from source."
 sidebar_position: 2
 ---
 

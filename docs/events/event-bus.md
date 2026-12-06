@@ -1,6 +1,7 @@
 ---
 id: event-bus
 title: EventBus
+description: "Use the ISH event bus to publish events, send agent messages, and check an inbox."
 sidebar_position: 2
 ---
 

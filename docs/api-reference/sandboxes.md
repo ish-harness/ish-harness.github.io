@@ -1,6 +1,7 @@
 ---
 id: sandboxes
 title: Sandbox Filesystem Tools
+description: "Reference for workspace file tools, process execution, kernel isolation, and sandbox options."
 slug: /api-reference/sandboxes
 ---
 

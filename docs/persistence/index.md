@@ -1,5 +1,6 @@
 ---
 title: Persistence
+description: "Choose which ISH run records and workflow state to preserve after a process exits."
 sidebar_position: 1
 ---
 

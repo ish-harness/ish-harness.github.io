@@ -1,6 +1,7 @@
 ---
 id: models
 title: Model Providers
+description: "Configure a model provider and connect it to an ISH agent."
 ---
 
 import Tabs from '@theme/Tabs';

@@ -1,6 +1,7 @@
 ---
 id: types
 title: Types, Errors Reference
+description: "Reference for shared ISH result, message, event, error, and configuration data types."
 slug: /api-reference/types
 ---
 

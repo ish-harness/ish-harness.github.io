@@ -1,6 +1,7 @@
 ---
 id: server
 title: HTTP Server
+description: "Run a host-native HTTP server for ISH agent sessions, approval responses, and streaming updates."
 ---
 
 import Tabs from '@theme/Tabs';

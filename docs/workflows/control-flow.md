@@ -1,6 +1,7 @@
 ---
 id: control-flow
 title: Workflow Control Flow
+description: "Build durable workflows with parallel branches, joins, conditional routing, map steps, bounded loops, and compensation."
 ---
 
 import Tabs from '@theme/Tabs';

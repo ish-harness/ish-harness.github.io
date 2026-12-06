@@ -1,6 +1,7 @@
 ---
 id: agent
 title: Agent API Overview
+description: "Reference for configuring and running ISH agents, handling results, streaming events, and managing agent resources."
 slug: /api-reference/agent
 ---
 

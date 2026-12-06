@@ -1,6 +1,7 @@
 ---
 id: index
 title: Context for Agents
+description: "Understand the difference between short-term dialogue, working context, and long-term agent memory in ISH."
 sidebar_position: 1
 ---
 

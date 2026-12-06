@@ -1,6 +1,7 @@
 ---
 id: sandboxes
 title: Sandboxes
+description: "Choose workspace file tools, host process execution, or kernel isolation for an ISH task."
 ---
 
 import Tabs from '@theme/Tabs';

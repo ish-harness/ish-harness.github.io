@@ -1,6 +1,7 @@
 ---
 id: acp
 title: Agent Client Protocol (ACP)
+description: "Connect editors and IDE extensions to agent sessions through the Agent Client Protocol."
 ---
 
 import Tabs from '@theme/Tabs';

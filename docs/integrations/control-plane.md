@@ -2,6 +2,7 @@
 id: control-plane
 slug: /integrations/control-plane
 title: Control Plane Server
+description: "Run ish-server, the optional ISH HTTP service for agent events and SQLite-backed operational inspection."
 ---
 
 import Tabs from '@theme/Tabs';

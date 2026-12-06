@@ -1,6 +1,7 @@
 ---
 id: mcp
 title: Model Context Protocol (MCP)
+description: "Connect agents to external tools, resources, and prompts through the Model Context Protocol."
 ---
 
 import Tabs from '@theme/Tabs';

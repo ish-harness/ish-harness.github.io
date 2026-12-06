@@ -1,6 +1,7 @@
 ---
 id: index
 title: Memory
+description: "Compare short-term dialogue, long-term agent memory, and working context in ISH."
 ---
 
 import Tabs from '@theme/Tabs';

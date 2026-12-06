@@ -1,6 +1,7 @@
 ---
 id: scratchpad-and-storage
 title: Scratchpad Storage
+description: "Choose where to keep shared facts, collaborative notes, large data values, and workspace files."
 ---
 
 import Tabs from '@theme/Tabs';

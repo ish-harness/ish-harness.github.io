@@ -1,6 +1,7 @@
 ---
 id: index
 title: Events
+description: "Learn how agents and applications exchange events and targeted messages through ISH."
 sidebar_position: 1
 ---
 

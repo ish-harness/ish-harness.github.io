@@ -1,6 +1,7 @@
 ---
 id: permissions
 title: Permission Policies
+description: "Reference for path permissions, data access rules, domain checks, and tool-call decisions."
 slug: /api-reference/permissions
 ---
 

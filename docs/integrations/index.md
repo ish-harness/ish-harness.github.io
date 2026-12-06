@@ -1,6 +1,7 @@
 ---
 id: index
 title: Integrations
+description: "Connect ISH agents to model providers, tools, sandboxes, storage, protocols, and optional servers."
 ---
 
 import Tabs from '@theme/Tabs';

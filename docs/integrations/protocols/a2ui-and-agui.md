@@ -1,5 +1,6 @@
 ---
 title: AG-UI Events
+description: "Format and stream AG-UI events from ISH applications."
 ---
 
 import Tabs from '@theme/Tabs';

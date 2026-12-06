@@ -1,6 +1,7 @@
 ---
 id: subagents
 title: Subagents
+description: "Delegate focused work to subagents with separate instructions and working context."
 ---
 
 import Tabs from '@theme/Tabs';

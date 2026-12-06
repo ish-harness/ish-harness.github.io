@@ -1,6 +1,7 @@
 ---
 id: a2a
 title: Agent-to-Agent Messaging
+description: "Connect agents with A2A messages and correlated request and response identifiers."
 ---
 
 import Tabs from '@theme/Tabs';
