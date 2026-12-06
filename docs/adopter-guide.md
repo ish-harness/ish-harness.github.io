@@ -13,7 +13,7 @@ application-defined steps whose saved results can be reused after a restart.
 ISH does not make a model more capable, provide a model, or remove the need to
 review actions that can change real systems. Its [SDKs](#glossary) expose the
 runtime through Python, TypeScript, Go, C#, Java, and Rust. The runtime is at
-version 0.1.1, and public SDK packages are available from their registries;
+version 0.1.2, and public SDK packages are available from their registries;
 registry versions can differ while releases are rolling out. `ish-code` is a
 separate Rust CLI with a source installer, while `ish-studio` is still
 forthcoming. Neither is required to use the agent library.
