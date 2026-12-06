@@ -36,12 +36,32 @@ select a compatible endpoint.
 
 ```sh
 export OPENAI_API_KEY="your-api-key"
-ish-code run "Summarize this workspace" --workspace . --model gpt-4o-mini --mode readonly
+ish-code run \
+  --task-file ./task.md \
+  --workspace ./workspace \
+  --model gpt-4o-mini \
+  --mode auto \
+  --output-format json \
+  --subagents \
+  --planner \
+  --max-turns 25 \
+  --db ./ish-run.sqlite
 ```
 
-`run` is the headless task command. It accepts a task as an argument or through
-`--task-file`; use `--task-file -` to read the task from standard input. Use
-`--output-format json` to write the serialized agent result to standard output.
+`run` accepts either an inline task (`ish-code run "..."`) or `--task-file`;
+use `--task-file -` to read from standard input. Do not pass both forms at once.
+The workspace defaults to the current directory. The model defaults to
+`ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini`; credentials
+come from `OPENAI_API_KEY` or `AZURE_AI_API_KEY`. Set `OPENAI_BASE_URL` for an
+OpenAI-compatible endpoint. Mode defaults to `auto`; subagents and planning are
+enabled by default; the turn limit defaults to 25. `--no-subagents` and
+`--no-planner` disable those features. Output defaults to text; `json` emits the
+serialized agent result. `--db` is optional and selects the SQLite persistence
+file.
+
+`auto` permits writes and host-shell execution without a prompt, so use a
+disposable workspace for untrusted tasks. Headless `ask` mode has no reviewer
+and declines gated mutations. `readonly` omits mutation and process tools.
 
 The `code` command provides the interactive coding workflow. In `ask` mode,
 interactive runs show proposed changes and commands for confirmation. A
