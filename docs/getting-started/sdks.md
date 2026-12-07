@@ -26,7 +26,7 @@ Run these commands from the runtime repository. On Linux, use
 `libish_core.so` in place of `libish_core.dylib`. On Windows, use
 `ish_core.dll` and set the environment variable in your shell.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```bash

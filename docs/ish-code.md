@@ -48,28 +48,18 @@ ish-code run \
   --db ./ish-run.sqlite
 ```
 
-`run` accepts either an inline task (`ish-code run "..."`) or `--task-file`;
-use `--task-file -` to read from standard input. Do not pass both forms at once.
-The workspace defaults to the current directory. The model defaults to
-`ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini`; credentials
-come from `OPENAI_API_KEY` or `AZURE_AI_API_KEY`. Set `OPENAI_BASE_URL` for an
-OpenAI-compatible endpoint. Mode defaults to `auto`; subagents and planning are
-enabled by default; the turn limit defaults to 25. `--no-subagents` and
-`--no-planner` disable those features. Output defaults to text; `json` emits the
-serialized agent result. `--db` is optional and selects the SQLite persistence
-file.
+### `run` Options
 
-`auto` permits writes and host-shell execution without a prompt, so use a
-disposable workspace for untrusted tasks. Headless `ask` mode has no reviewer
-and declines gated mutations. `readonly` omits mutation and process tools.
+- **Task input:** Pass an inline task (`ish-code run "..."`), `--task-file PATH`, or `--task-file -` (standard input), using one form at a time.
+- **Model & credentials:** Defaults to `ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, or `gpt-4o-mini`, using `OPENAI_API_KEY` or `AZURE_AI_API_KEY` (plus `OPENAI_BASE_URL` for compatible endpoints).
+- **Execution defaults:** Runs in the current directory with `--mode auto`, subagents and planner enabled, and `--max-turns 25` (override with `--no-subagents`, `--no-planner`, `--output json`, or `--db PATH` for SQLite persistence).
 
-The `code` command provides the interactive coding workflow. In `ask` mode,
-interactive runs show proposed changes and commands for confirmation. A
-headless `ask` run declines mutations because no person is available to review
-them. `readonly` does not mount write or process tools. `auto` enables file
-changes and host-shell execution without a confirmation prompt; use it only
-when that behavior is intended.
+### Modes (`code` vs `run`)
 
-The CLI also includes `eval`, `serve-acp`, and `serve-mcp` commands. See the
-[ish-code README](https://github.com/ish-harness/ish-code#readme) for their
-current options and details.
+| Mode | Behavior |
+| :--- | :--- |
+| `readonly` | Omits file-write and shell-execution tools. |
+| `ask` | Interactive `code` prompts for confirmation before writes/commands; headless `run` declines gated mutations. |
+| `auto` | Enables file edits and host-shell execution without prompting (use a disposable workspace for untrusted tasks). |
+
+The `code` subcommand starts the interactive coding workflow; `eval`, `serve-acp`, and `serve-mcp` are also included. See the [ish-code README](https://github.com/ish-harness/ish-code#readme) for full command details.
