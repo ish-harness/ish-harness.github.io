@@ -1,0 +1,37 @@
+# ish-harness (ISH: Isolated State Harness)
+
+> ish-harness (also known as ISH, Isolated State Harness) is a Rust-powered AI agent harness, execution runtime, and durable workflow engine with native SDKs for Rust, Python, TypeScript, Go, C#, and Java.
+
+## Core Projects
+
+- **ish-harness** (`https://github.com/ish-harness/ish-harness`): Core Rust agent runtime (`ish-core`, `ish-harness`) and six-language SDKs (Python `ish-harness` on PyPI, TypeScript `ish-harness` on npm, .NET `Ish.Harness` on NuGet, Go `github.com/ish-harness/ish-harness/sdks/go`, Java `io.github.ish-harness:ish-harness` on Maven Central, Rust `ish-harness` / `ish-core` on crates.io).
+- **ish-code** (`https://github.com/ish-harness/ish-code`): Standalone Rust coding-agent CLI built on the `ish-harness` runtime.
+- **ish-examples** (`https://github.com/ish-harness/ish-examples`): Runnable examples across Python, TypeScript, Rust, Go, C#, and Java.
+
+## Documentation
+
+- [Overview](https://ish-harness.github.io/docs/intro)
+- [Quickstart (6 Languages)](https://ish-harness.github.io/docs/getting-started/quickstart)
+- [SDK Installation & Bindings](https://ish-harness.github.io/docs/getting-started/sdks)
+- [ish-code CLI](https://ish-harness.github.io/docs/ish-code)
+- [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)
+- [Model Providers & ModelCascade](https://ish-harness.github.io/docs/integrations/models)
+- [Context Store & Progressive Retrieval](https://ish-harness.github.io/docs/api-reference/context)
+- [Persistence, SQLite WAL & State Snapshots](https://ish-harness.github.io/docs/persistence)
+- [MCP, A2A, ACP & AG-UI Protocols](https://ish-harness.github.io/docs/integrations/protocols)
+- [Benchmarks (`ish-benchmarks`)](https://ish-harness.github.io/docs/ish-benchmarks)
+- [Changelog](https://ish-harness.github.io/docs/changelog)
+- [Cookbook Overview](https://ish-harness.github.io/docs/recipes)
+- [Step 1: Cascade & Cost Tracing](https://ish-harness.github.io/docs/recipes/model-cascade-tracing)
+- [Recipes: Multi-Agent Blackboard](https://ish-harness.github.io/docs/recipes/multi-agent-blackboard)
+- [Recipes: Model Cascade & Tracing](https://ish-harness.github.io/docs/recipes/model-cascade-tracing)
+- [Recipes: MCP & Sandbox Tools](https://ish-harness.github.io/docs/recipes/mcp-sandbox)
+- [Recipes: Durable Workflow Replay](https://ish-harness.github.io/docs/recipes/durable-workflow)
+- [Recipes: HTTP Agent Service](https://ish-harness.github.io/docs/recipes/streaming-http-server)
+- [Recipes: Guardrails & Policy Hooks](https://ish-harness.github.io/docs/recipes/guardrails-and-policy)
+- [Recipes: Scoped Memory & Skills](https://ish-harness.github.io/docs/recipes/skills-and-memory)
+- [Recipes: EventBus Pub/Sub Messaging](https://ish-harness.github.io/docs/recipes/event-bus-messaging)
+- [Recipes: MCP Client & External Tools](https://ish-harness.github.io/docs/recipes/mcp-client-tools)
+- [Comparisons: Agent Frameworks](https://ish-harness.github.io/docs/comparisons/agent-frameworks)
+- [Comparisons: Durable Workflows](https://ish-harness.github.io/docs/comparisons/durable-workflows)
+- [Comparisons: Coding Agent CLIs (ish-code)](https://ish-harness.github.io/docs/comparisons/coding-clis)

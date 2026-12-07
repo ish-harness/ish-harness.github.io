@@ -195,7 +195,7 @@ function PolyglotQuickstart() {
         </div>
         <div className="row">
           <div className="col col--10 col--offset-1">
-            <Tabs groupId="language">
+            <Tabs groupId="language" queryString>
               <TabItem value="python" label="Python" default>
                 <CodeBlock language="python">{PYTHON_QUICKSTART}</CodeBlock>
               </TabItem>

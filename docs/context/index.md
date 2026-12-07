@@ -10,7 +10,13 @@ import TabItem from '@theme/TabItem';
 
 # Context for Agents
 
-ISH separates short-term dialogue, working context, and long-term agent memory. Dialogue is the user/assistant/tool history for a session; see [Short-Term Dialogue](../memory/conversation-history). `ContextStore` is working state shared by an agent, tools, or subagents. `MemoryStore` holds reusable knowledge the agent can recall across sessions and may save through its memory tools. `ContextStore` and `MemoryStore` are in memory by default; pass a persistence store and namespace to write their portable JSON entries to SQLite or a configured `StorageConnector`. Opaque host-language objects remain process-local.
+ISH separates short-term dialogue, working context, and long-term agent memory:
+
+- **Short-term dialogue:** The user/assistant/tool history for a single session (see [Short-Term Dialogue](../memory/conversation-history)).
+- **Working context (`ContextStore`):** Shared state for an agent, its tools, and subagents.
+- **Long-term memory (`MemoryStore`):** Reusable knowledge recalled and saved across sessions.
+
+Both `ContextStore` and `MemoryStore` are in-memory by default—pass a persistence store and namespace to persist portable JSON entries to SQLite or a configured `StorageConnector` (opaque host-language objects remain process-local).
 
 
 <Tabs groupId="language">

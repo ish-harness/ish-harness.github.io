@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: "Run your first ISH agent and register a custom tool in Python, TypeScript, Rust, Go, C, or Java."
+description: "Run your first ish-harness (ISH) agent and register a custom tool in Python, TypeScript, Rust, Go, C#, or Java."
 sidebar_position: 1
 ---
 
@@ -18,7 +18,7 @@ If you are deciding whether an agent or workflow fits your task, see the
 [plain-language adopter guide](../adopter-guide) first.
 
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
@@ -226,7 +226,7 @@ annotations; TypeScript, Go, C#, and Java register explicit JSON Schema tool
 descriptors alongside host callbacks. Rust applications provide tool code
 through the Rust tool interface.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python

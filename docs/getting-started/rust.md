@@ -205,19 +205,12 @@ cargo run --release -p ish-harness --bin ish -- run \
   --task "Summarize the project's main components"
 ```
 
-Use `--task-file PATH` or `--task-file -` for a file or standard input. The
-model can be set with `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL`, then
-overridden with `--model`. `OPENAI_BASE_URL` selects an OpenAI-compatible
-endpoint. For Azure-compatible deployments, set that endpoint and
-`AZURE_AI_API_KEY`. `readonly` is the default; it exposes read-only workspace
-tools. `--mode auto` additionally enables changes and host-shell execution.
-That shell runs with the workspace as its working directory but can still
-access host files; use a container or VM when OS-level isolation is required.
-The command runs one task and prints the final response. Use the Rust SDK when
-you need a custom loop, tools, streaming, approval callbacks, or persistence.
-The headless command has no interactive approval mode and currently builds
-from the source checkout; it is not yet included in the published crate
-release.
+- **Task input:** Pass `--task "..."`, `--task-file PATH`, or `--task-file -` (standard input).
+- **Model & endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or pair it with `AZURE_AI_API_KEY` for Azure-compatible deployments.
+- **Modes:**
+  - `readonly` *(default)*: Mounts read-only workspace tools.
+  - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory (still has host filesystem access; use a container or VM for OS-level isolation).
+- **Scope:** Runs one task and prints the final response, with no interactive approval mode. Currently builds from a source checkout (not included in the published crate release); use the Rust SDK when you need custom loops, tools, streaming, approval callbacks, or persistence.
 
 ```rust
 use std::{env, io, sync::Arc};

@@ -24,6 +24,8 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "primitives/tools", label: "Tools" },
         { type: "doc", id: "primitives/subagents", label: "Subagents" },
         { type: "doc", id: "skills/index", label: "Skills" },
+        { type: "doc", id: "skills/authoring-skills", label: "Authoring Skills" },
+        { type: "doc", id: "skills/agent-integration", label: "Skills in Agents" },
         { type: "doc", id: "integrations/index", label: "Integrations Summary" },
       ],
     },
@@ -84,6 +86,7 @@ const sidebars: SidebarsConfig = {
       label: "Operations",
       items: [
         { type: "doc", id: "integrations/server", label: "HTTP Server" },
+        { type: "doc", id: "integrations/sandboxes", label: "Sandboxes" },
         { type: "doc", id: "interceptors/observability", label: "Tracing" },
         { type: "doc", id: "integrations/control-plane", label: "Control Plane (Optional)" },
       ],
@@ -103,8 +106,37 @@ const sidebars: SidebarsConfig = {
       type: "category",
       label: "ISH Projects",
       items: [
+        { type: "doc", id: "projects", label: "Projects Overview" },
         { type: "doc", id: "ish-code", label: "ish-code" },
+        { type: "doc", id: "ish-examples", label: "ish-examples" },
+        { type: "doc", id: "ish-benchmarks", label: "ish-benchmarks" },
         { type: "doc", id: "ish-studio", label: "ish-studio (Coming soon)" },
+      ],
+    },
+    {
+      type: "category",
+      label: "Recipes",
+      items: [
+        { type: "doc", id: "recipes/index", label: "Overview" },
+        { type: "doc", id: "recipes/model-cascade-tracing", label: "1. Cascade & Cost Tracing" },
+        { type: "doc", id: "recipes/mcp-sandbox", label: "2. Workspace Sandbox" },
+        { type: "doc", id: "recipes/mcp-client-tools", label: "3. MCP External Tools" },
+        { type: "doc", id: "recipes/guardrails-and-policy", label: "4. Guardrails & Policy" },
+        { type: "doc", id: "recipes/human-in-the-loop", label: "5. Human-in-the-Loop" },
+        { type: "doc", id: "recipes/skills-and-memory", label: "6. Scoped Memory" },
+        { type: "doc", id: "recipes/multi-agent-blackboard", label: "7. Multi-Agent Blackboard" },
+        { type: "doc", id: "recipes/event-bus-messaging", label: "8. EventBus Messaging" },
+        { type: "doc", id: "recipes/durable-workflow", label: "9. Durable Workflow Replay" },
+        { type: "doc", id: "recipes/streaming-http-server", label: "10. HTTP Agent Service" },
+      ],
+    },
+    {
+      type: "category",
+      label: "Comparisons",
+      items: [
+        { type: "doc", id: "comparisons/agent-frameworks", label: "vs Agent Frameworks" },
+        { type: "doc", id: "comparisons/durable-workflows", label: "vs Durable Workflows" },
+        { type: "doc", id: "comparisons/coding-clis", label: "ish-code vs Coding CLIs" },
       ],
     },
     {
@@ -123,6 +155,7 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "api-reference/types", label: "Types" },
       ],
     },
+    { type: "doc", id: "changelog", label: "Changelog" },
   ],
 };
 

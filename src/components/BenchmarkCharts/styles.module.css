@@ -1,0 +1,97 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin: 1.5rem 0 2rem;
+}
+
+@media (max-width: 768px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  padding: 1.25rem;
+  border: 1px solid var(--docs-border-color);
+  border-radius: 12px;
+  background: var(--docs-card-bg);
+}
+
+.cardTitle {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ifm-heading-color);
+}
+
+.cardSubtitle {
+  margin: 0 0 1rem;
+  font-size: 0.8rem;
+  color: var(--ifm-font-color-base);
+}
+
+.group {
+  margin-bottom: 1rem;
+}
+
+.group:last-child {
+  margin-bottom: 0;
+}
+
+.groupLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ifm-heading-color);
+  margin-bottom: 0.35rem;
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: 112px 1fr 72px;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+}
+
+.frameworkLabel {
+  font-size: 0.76rem;
+  color: var(--ifm-font-color-base);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.frameworkLabelIsh {
+  font-weight: 700;
+  color: var(--ifm-heading-color);
+}
+
+.track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--docs-tabs-bg);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #64748b;
+}
+
+.fillIsh {
+  background: linear-gradient(90deg, #4f46e5, #818cf8);
+}
+
+.value {
+  font-size: 0.75rem;
+  font-family: var(--ifm-font-family-monospace);
+  text-align: right;
+  color: var(--ifm-font-color-base);
+}
+
+.valueIsh {
+  font-weight: 700;
+  color: var(--ifm-heading-color);
+}

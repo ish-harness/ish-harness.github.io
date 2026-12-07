@@ -6,17 +6,11 @@ sidebar_position: 1
 
 # Start Building with ISH
 
-ISH (Isolated State Harness) is a library for building [agents](#glossary),
-programs that ask a model what to do and can call [tools](#glossary), named
-functions you provide. It also supports [durable workflows](#glossary),
-application-defined steps whose saved results can be reused after a restart.
-ISH does not make a model more capable, provide a model, or remove the need to
-review actions that can change real systems. Its [SDKs](#glossary) expose the
-runtime through Python, TypeScript, Go, C#, Java, and Rust. The runtime is at
-version 0.1.2, and public SDK packages are available from their registries;
-registry versions can differ while releases are rolling out. `ish-code` is a
-separate Rust CLI with a source installer, while `ish-studio` is still
-forthcoming. Neither is required to use the agent library.
+**ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
+
+- **Six-language SDKs:** Exposes one Rust runtime (`0.1.2`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
+- **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
 ## Safety before trying production tools
 
