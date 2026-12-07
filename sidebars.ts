@@ -103,7 +103,7 @@ const sidebars: SidebarsConfig = {
       type: "category",
       label: "ISH Projects",
       items: [
-        { type: "doc", id: "ish-code", label: "ish-code (Coming soon)" },
+        { type: "doc", id: "ish-code", label: "ish-code" },
         { type: "doc", id: "ish-studio", label: "ish-studio (Coming soon)" },
       ],
     },
