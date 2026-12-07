@@ -152,6 +152,7 @@ const config: Config = {
   themeConfig: {
     image: 'img/ish-logo-social.png',
     metadata: [
+      { name: 'google-site-verification', content: 'dNSKHy-JgXRZdY8WoV1GkVTL-nQChAjxwIkvPoJm4VA' },
       { property: 'og:site_name', content: 'ish-harness — ISH (Isolated State Harness)' },
       { name: 'description', content: 'ish-harness (Isolated State Harness) is a Rust-powered AI agent harness, runtime, and durable workflow engine with SDKs for Rust, Python, TypeScript, Go, C#, and Java, plus the ish-code CLI.' },
       { name: 'twitter:card', content: 'summary' },
