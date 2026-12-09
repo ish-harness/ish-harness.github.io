@@ -44,9 +44,11 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const options: AgentOptions = {
+  name: "log_reader",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Inspect logs and report the relevant findings.",
   context_offload: {
@@ -58,7 +60,10 @@ const agent = new Agent({
   virtualize_threshold: 600,
   tombstone_observations: true,
   tombstone_threshold: 150,
-});
+};
+const result = await agent.run("Review the latest logs.", options);
+console.log(result.content);
+agent.close();
 ```
 
   </TabItem>
@@ -92,20 +97,21 @@ let agent = Agent::builder(Arc::new(model))
   <TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRunRequest{
-	Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	SystemPrompt: ish.StringPtr("Inspect logs and report the relevant findings."),
-	UserPrompt:   ish.StringPtr("Review the latest logs."),
-	ContextOffload: ish.ContextOffloadOptions{
-		MaxBytes:     ish.IntPtr(32_000),
-		OffloadDir:   ".offload",
-		PreviewChars: ish.IntPtr(800),
+result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+	Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	SystemPrompt: new("Inspect logs and report the relevant findings."),
+	UserPrompt:   new("Review the latest logs."),
+	// ContextOffload takes the Rust schema's keys.
+	ContextOffload: map[string]any{
+		"max_bytes":     32_000,
+		"offload_dir":   ".offload",
+		"preview_chars": 800,
 	},
-	AutoVirtualize:        ish.BoolPtr(true),
-	VirtualizeThreshold:   ish.IntPtr(600),
-	TombstoneObservations: ish.BoolPtr(true),
-	TombstoneThreshold:    ish.IntPtr(150),
-})
+	AutoVirtualize:        new(true),
+	VirtualizeThreshold:   new(int64(600)),
+	TombstoneObservations: new(true),
+	TombstoneThreshold:    new(int64(150)),
+}})
 ```
 
   </TabItem>
@@ -117,7 +123,7 @@ using Ish.Harness;
 using var client = new IshClient();
 var result = client.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name: "gpt-4o-mini" },
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     SystemPrompt = "Inspect logs and report the relevant findings.",
     UserPrompt = "Review the latest logs.",
     ContextOffload = new ContextOffloadOptions
@@ -131,6 +137,7 @@ var result = client.Run(new AgentRunRequest
     TombstoneObservations = true,
     TombstoneThreshold = 150,
 });
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
   </TabItem>
@@ -138,9 +145,8 @@ var result = client.Run(new AgentRunRequest
 
 ```java
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
+try (var client = IshClient.load();
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Inspect logs and report the relevant findings.",
@@ -159,7 +165,6 @@ try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
   </TabItem>
 </Tabs>
 
-
 ```mermaid
 flowchart LR
     Tool["Tool result"] --> Protect["Mask secrets and check output"]
@@ -174,7 +179,9 @@ flowchart LR
 
 ## How large tool results are handled
 
-A tool can return far more text than the model needs to continue. Configure one or more of these stages to keep prompts focused while preserving access to the full result.
+A tool can return far more text than the model needs to continue. Configure
+one or more of these stages to keep prompts focused while preserving access to
+the full result.
 
 ### Save a result as a file
 

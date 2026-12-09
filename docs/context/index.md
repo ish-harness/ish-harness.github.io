@@ -18,7 +18,6 @@ ISH separates short-term dialogue, working context, and long-term agent memory:
 
 Both `ContextStore` and `MemoryStore` are in-memory by default—pass a persistence store and namespace to persist portable JSON entries to SQLite or a configured `StorageConnector` (opaque host-language objects remain process-local).
 
-
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
@@ -28,7 +27,6 @@ from ish import ContextStore
 context = ContextStore()
 rev = context.set("case_status", "under_review", author="coordinator")
 print(context.get("case_status"), "rev:", rev)
-context.close()
 ```
 
   </TabItem>
@@ -68,28 +66,28 @@ package main
 import (
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	store, err := ish.NewContextStore(client, "")
+	store, err := ish.NewContextStore(client, ish.ContextCreateRequest{}, nil)
 	if err != nil {
 		panic(err)
 	}
 	defer store.Close()
 
-	rev, err := store.SetWithRevision("case_status", "under_review", nil, "coordinator", "", nil)
+	rev, err := store.Set(ish.ContextSetRequest{Key: "case_status", Value: "under_review", Author: new("coordinator")})
 	if err != nil {
 		panic(err)
 	}
-	if entry, ok, err := store.Get("case_status"); err == nil && ok {
-		fmt.Printf("%v (rev %d)\n", entry["value"], rev)
+	if entry, err := store.Get(ish.ContextGetRequest{Key: "case_status"}); err == nil && entry != nil {
+		fmt.Printf("%v (rev %d)\n", entry.Value, rev)
 	}
 }
 ```
@@ -101,24 +99,27 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var context = new ContextStore(client);
-var rev = context.SetWithRevision("case_status", "under_review", null, author: "coordinator");
-var entry = context.Get("case_status");
-Console.WriteLine($"{entry?.GetProperty("value").GetString()} (rev {rev})");
+using var context = new ContextStore(client, new ContextCreateRequest(), null);
+var rev = context.Set(new ContextSetRequest { Key = "case_status", Value = "under_review", Author = "coordinator" });
+var entry = context.Get(new ContextGetRequest { Key = "case_status" });
+Console.WriteLine($"{entry?.Value} (rev {rev})");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.ContextGetRequest;
+import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var context = new ContextStore(client)) {
-  long rev = context.setWithRevision("case_status", "under_review", "coordinator", "", null, null);
-  System.out.println(context.get("case_status").path("value").asText() + " (rev " + rev + ")");
+try (var client = IshClient.load();
+     var context = new ContextStore(client.ops())) {
+  long rev = context.set(ContextSetRequest.builder()
+      .key("case_status").value("under_review").author("coordinator").build());
+  var entry = context.get(ContextGetRequest.builder().key("case_status").build());
+  System.out.println(entry.value() + " (rev " + rev + ")");
 }
 ```
 
@@ -133,9 +134,10 @@ shared persistence engine. With SQLite, those entries are stored in the
 `app_records` table under the `context_entries` collection in the database file
 opened by `SQLiteLogger` / `PersistenceStore`. With a `StorageConnector`, they
 are written to the connector's configured database or record service under the
-same logical collection. `storage_dir` is still only the rooted file area; it
-does not select the state database. Opaque host objects remain local to the
-process.
+same logical collection.
+
+`storage_dir` is still only the rooted file area; it does not select the state
+database. Python host objects that are not JSON remain local to the process.
 
 For example, in Python, this persists portable context values in
 `./data/agent-state.sqlite3`. Reopen that same file and use the same namespace
@@ -145,6 +147,7 @@ after a restart to restore them:
 import asyncio
 from ish import ContextStore, SQLiteLogger
 
+
 async def main():
     store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
     await store.initialize()
@@ -152,8 +155,8 @@ async def main():
     try:
         context.set("case_status", {"state": "under_review"})
     finally:
-        context.close()
         await store.close()
+
 
 asyncio.run(main())
 ```
@@ -166,9 +169,9 @@ it only configures the rooted file area.
 | --- | --- |
 | Python | `ContextStore(persistence=store, namespace="tenant-42")` |
 | TypeScript | `new ContextStore(client, "./artifacts", { persistence: store, namespace: "tenant-42" })` |
-| Go | `NewContextStoreWithPersistence(client, "./artifacts", store, "tenant-42")` |
-| C# | `new ContextStore(client, store, "tenant-42", storageDirectory: "./artifacts")` |
-| Java | `new ContextStore(client, store, "tenant-42", "./artifacts")` |
+| Go | `ish.NewContextStore(client, ish.ContextCreateRequest{StorageDir: new("./artifacts"), Namespace: new("tenant-42")}, store)` |
+| C# | `new ContextStore(client, new ContextCreateRequest { StorageDir = "./artifacts", Namespace = "tenant-42" }, store)` |
+| Java | `new ContextStore(client.ops(), ContextCreateRequest.builder().storageDir("./artifacts").namespace("tenant-42").build(), store)` |
 | Rust core | `SqliteWalLogger` exposes app-record methods; the shared `context.create` operation accepts `persistence_handle` and `namespace` for the Rust-owned store. |
 
 The namespace is an application-level isolation boundary. Recreate the store
@@ -189,8 +192,11 @@ The runtime stores shared values and large artifacts, then retrieves the
 requested content when a tool needs it.
 
 :::note[The Control Plane is optional]
-Context storage runs inside the SDK process. It does not require the separate
-[Control Plane service](../integrations/control-plane).
+Context storage runs inside the SDK process and does not need a control plane.
+If you want one, every SDK can start the in-process `ControlPlaneServer`
+(provided by ish-core's default `server` feature, without a TLS stack). The
+standalone `ish-server` binary is also optional. Both serve plain HTTP. See
+[Control Plane](../integrations/control-plane).
 :::
 
 ## Follow a value through a run
@@ -248,9 +254,18 @@ the prompt explicitly.
 
 ## Data sharing across agents
 
-A parent and child can exchange information in several ways. Attach a `ContextStore` when both should read or update the same named working values. Delegate with a task prompt when the child should return a focused report. Pass a context reference when the payload is large. Use EventBus messages to notify an agent that context changed or work is ready; use a durable mailbox when queued messages must survive a restart. Messages can carry context, but they do not become shared state automatically. These channels are different: an event announces or delivers a message, while Blackboard holds shared mutable state that agents can query and update.
+A parent and child can exchange information in several ways:
 
+- Attach a `ContextStore` when both should read or update the same named
+  working values.
+- Delegate with a task prompt when the child should return a focused report.
+- Pass a context reference when the payload is large.
+- Use EventBus messages to notify an agent that context changed or work is
+  ready; use a durable mailbox when queued messages must survive a restart.
 
+Messages can carry context, but they do not become shared state automatically.
+An event announces or delivers a message, while Blackboard holds shared mutable
+state that agents can query and update.
 
 ## Continue exploring context and memory
 

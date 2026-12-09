@@ -27,6 +27,7 @@ prior dialogue before sending the next request:
 import asyncio
 from ish import Agent, SQLiteLogger
 
+
 async def main():
     store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
     await store.initialize()
@@ -38,6 +39,7 @@ async def main():
     )
     print(answer.content)
     await store.close()
+
 
 asyncio.run(main())
 ```
@@ -51,10 +53,10 @@ the connector decides which database and tables or key space hold the records.
 | --- | --- |
 | Python | `agent.run(prompt, session_id="project-chat-7")` |
 | TypeScript | `AgentOptions.session_id` |
-| Go | `AgentRunRequest.SessionId` |
+| Go | `AgentRunRequest.SessionId` (a `*string`: `SessionId: new("project-chat-7")`) |
 | C# | `AgentRunRequest.SessionId` |
 | Java | `AgentRequest.sessionId(...)` |
-| Rust | `AgentRunRequest.session_id` |
+| Rust | The `session_id` argument of `CoreRunner::run_with_session_history` (`agent.runner()`) |
 
 For database setup and durable write modes, see [SQLite WAL](../persistence/sqlite-wal).
 For a database you already operate, see [Custom Storage Connectors](../persistence/enterprise-sql).
