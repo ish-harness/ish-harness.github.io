@@ -11,10 +11,11 @@ import TabItem from '@theme/TabItem';
 # Agent API overview
 
 Agent APIs configure a model, instructions, tools, and optional runtime
-controls, then execute a prompt and return an `AgentResult` or JSON payload.
-Signatures and option builders differ by language; see the
-[SDK references](./overview) for complete package details.
+controls. They run a prompt and return the agent result: a typed result in
+Python, TypeScript, Rust, and Go, and a JSON payload in C# and Java.
 
+Signatures and option builders differ by language. See the
+[SDK references](./overview) for complete package details.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -45,18 +46,19 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
 async function main(): Promise<void> {
-  const agent = new Agent({
+  const agent = new Agent();
+  const options: AgentOptions = {
     name: "assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Answer clearly and briefly.",
     max_turns: 8,
-  });
+  };
 
   try {
-    const result = await agent.run("Summarize the request.");
+    const result = await agent.run("Summarize the request.", options);
     console.log(result.content);
   } finally {
     agent.close();
@@ -65,6 +67,9 @@ async function main(): Promise<void> {
 
 main().catch(console.error);
 ```
+
+The TypeScript `Agent` constructor takes no arguments. Pass the agent options
+to each `run` or `stream` call.
 
   </TabItem>
   <TabItem value="rust" label="Rust">
@@ -104,28 +109,30 @@ import (
 	"context"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Answer clearly and briefly."),
-		MaxTurns:     ish.IntPtr(8),
+	agent := ish.NewAgent(client)
+	result, err := agent.Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName:    new("assistant"),
+			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			SystemPrompt: new("Answer clearly and briefly."),
+			UserPrompt:   new("Summarize the request."),
+			MaxTurns:     new(int64(8)),
+		},
 	})
-
-	result, err := agent.Run(context.Background(), "Summarize the request.")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -136,8 +143,8 @@ func main() {
 using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-var result = client.Run(new AgentRunRequest
+using var ish = new IshClient();
+var result = ish.Run(new AgentRunRequest
 {
     AgentName = "assistant",
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
@@ -152,22 +159,18 @@ Console.WriteLine(result.GetProperty("content").GetString());
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public class AgentOverview {
   public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer clearly and briefly.",
-              "Summarize the request.")
-          .provider("openai_chat")
-          .agentName("assistant")
-          .maxTurns(8);
-
-      JsonNode result = client.runAgent(request);
+    try (IshClient client = IshClient.load();
+        IshClient.AgentRequest request =
+            new IshClient.AgentRequest(
+                    "gpt-4o-mini", "Answer clearly and briefly.", "Summarize the request.")
+                .provider("openai_chat")
+                .agentName("assistant")
+                .maxTurns(8)) {
+      var result = client.runAgent(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -184,20 +187,33 @@ user prompt. Configure the provider credentials required by the selected model
 before starting a run. Add tools and runtime options only when the application
 needs them.
 
-## Tools, options
+## Tools and options
 
 Tools are callable capabilities exposed to the model. Their descriptions and
 input schemas are sent with model requests, and tool outputs are returned to the
-execution loop. See [Tools](../primitives/tools) for Python's `@tool` decorator,
-Rust's `ToolBackend`, and JSON Schema descriptors across TypeScript, Go, C#, and
-Java.
+execution loop.
 
-Additional options may configure context, subagents, skills, budgets,
+See [Tools](../primitives/tools) for Python's `@tool` decorator, Rust's
+`ToolBackend`, and JSON Schema descriptors in TypeScript, Go, C#, and Java.
+
+Additional options configure context, subagents, skills, budgets,
 permissions, persistence, lifecycle hooks, and streaming. Consult each SDK's
-README and types for exact option names, defaults, and behavior, and see
+README and types for exact option names, defaults, and behavior. See
 [SDK conformance](../getting-started/sdks) for cross-language coverage.
 
 ## Reusable agent setup
 
-All six SDKs expose a reusable `Agent` abstraction alongside their underlying client/runner APIs (`ish.NewAgent` in Go, `Ish.Harness.Agent` in C#, and `io.github.ishharness.Agent` in Java). The five host-language SDKs also expose a typed `RemoteAgent` helper for invoking an ISH HTTP endpoint; Rust callers can invoke the shared `remote_agent.run` operation directly.
+All six SDKs expose a reusable agent abstraction alongside the lower-level
+client or runner APIs:
 
+| Language | Reusable agent | Remote ISH endpoint |
+| --- | --- | --- |
+| Python | `Agent` | `RemoteAgent` |
+| TypeScript | `Agent` (options passed to `run` / `stream`) | `RemoteAgent` |
+| Rust | `Agent::builder(...)` | the `remote_agent.run` operation |
+| Go | `ish.NewAgent(client)` | `client.RemoteAgentRun(ish.RemoteAgentRunRequest{...})` |
+| C# | `new Agent(ish, request)` | `ish.RemoteAgentRun(new RemoteAgentRunRequest { ... })` |
+| Java | `new Agent(client, request)` | `client.ops().remoteAgentRun(RemoteAgentRunRequest.builder()...build())` |
+
+Go, C#, and Java have no `RemoteAgent` class. They call the shared
+`remote_agent.run` operation through its typed method.

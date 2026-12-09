@@ -10,13 +10,21 @@ import TabItem from '@theme/TabItem';
 
 # Model Providers
 
-All six SDKs route model calls through the shared Rust runtime, supporting
-OpenAI-compatible APIs (`openai_chat`, `openai_responses`), Anthropic
-(`anthropic`), Google Gemini (`gemini`), ordered `ModelCascade` fallbacks, and
-offline test backends (`MockModel` in Python/Rust or host-language callbacks in
-TypeScript, Go, C#, and Java). Keep provider keys in environment variables or
-secure runtime configuration rather than source code.
+All six SDKs route model calls through the shared Rust runtime. Supported
+providers are:
 
+- OpenAI-compatible APIs (`openai_chat`, `openai_responses`);
+- Anthropic (`anthropic`);
+- Google Gemini (`gemini`);
+- ordered `ModelCascade` fallbacks.
+
+For offline tests, use a host model callback (every SDK except Rust) or
+`MockModel` (Rust). Keep provider keys in environment variables or secure
+runtime configuration rather than source code.
+
+## Provider cascades (`ModelCascade`)
+
+A cascade lists providers in fallback order. The Rust runtime evaluates it:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -38,14 +46,15 @@ agent = Agent(name="assistant", model=cascade)
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ModelCascade } from "ish-harness";
+import { ModelCascade, type AgentOptions } from "ish-harness";
 
 const cascade = new ModelCascade([
   { provider: "openai_chat", name: "gpt-4o-mini" },
   { provider: "anthropic", name: "claude-sonnet-4-6" },
 ]);
 
-const agent = new Agent({ name: "assistant", model: cascade });
+// Pass these options to agent.run(prompt, options).
+const options: AgentOptions = { name: "assistant", model: cascade };
 ```
 
   </TabItem>
@@ -73,18 +82,23 @@ let agent = Agent::builder(cascade).name("assistant").build()?;
   <TabItem value="go" label="Go">
 
 ```go
-cascade, err := ish.NewModelCascade([]ish.AgentModel{
-	{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	{Provider: "anthropic", Name: "claude-sonnet-4-6"},
+cascade, err := client.NewModelCascade([]ish.AgentRunRequestModel{
+	{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	{Provider: new(ish.AgentRunRequestModelProviderAnthropic), Name: new("claude-sonnet-4-6")},
 })
 if err != nil {
 	panic(err)
 }
+model, err := cascade.Model()
+if err != nil {
+	panic(err)
+}
 
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName: "assistant",
-	Model:     cascade.ToAgentModel(),
-})
+result, err := ish.NewAgent(client).Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+	AgentName:  new("assistant"),
+	Model:      model,
+	UserPrompt: new("Hello"),
+}})
 ```
 
   </TabItem>
@@ -111,16 +125,23 @@ var request = new AgentRunRequest
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.AgentRunRequestModelProvidersItem;
+import io.github.ishharness.AgentRunRequestModelProvidersItemProvider;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
-import io.github.ishharness.ModelProviderOptions;
 import java.util.List;
 
-var cascade = ModelCascade.fromOptions(List.of(
-    new ModelProviderOptions("openai_chat", "gpt-4o-mini"),
-    new ModelProviderOptions("anthropic", "claude-sonnet-4-6")));
+var cascade = ModelCascade.fromOptions(client, List.of(
+    AgentRunRequestModelProvidersItem.builder()
+        .provider(AgentRunRequestModelProvidersItemProvider.OPENAI_CHAT)
+        .model("gpt-4o-mini")
+        .build(),
+    AgentRunRequestModelProvidersItem.builder()
+        .provider(AgentRunRequestModelProvidersItemProvider.ANTHROPIC)
+        .model("claude-sonnet-4-6")
+        .build()));
 
-var request = new IshClient.AgentRequest("gpt-4o-mini", "Be concise.", "Hello")
+var request = new IshClient.AgentRequest("Hello")
     .agentName("assistant")
     .modelCascade(cascade);
 ```
@@ -128,28 +149,36 @@ var request = new IshClient.AgentRequest("gpt-4o-mini", "Be concise.", "Hello")
   </TabItem>
 </Tabs>
 
-## Provider cascades (`ModelCascade`)
-
-Configure ordered provider fallbacks evaluated by the Rust runtime:
-
-
-
-A cascade configures fallback ordering according to failure classification and
-retry policy; it does not guarantee uninterrupted provider availability.
+A cascade sets the fallback order. Failure classification and the retry policy
+decide when the runtime moves to the next provider. A cascade does not
+guarantee uninterrupted provider availability.
 
 ## Offline model tests
 
-Use `MockModel` or `ReplayModel` (Python), `MockModel` (Rust), or an in-process
-host model callback (TypeScript, Go, C#, and Java) to run unit tests without
-network requests:
+Run unit tests without network requests by giving the agent an in-process
+model:
+
+| Language | Offline model |
+| --- | --- |
+| Python | `HostModelProvider(generate)` passed as `model=` |
+| TypeScript | an object with a `generate(request)` method passed as `model` |
+| Rust | `MockModel` |
+| Go | the `Model` callback on `ish.AgentRequest` |
+| C# | the `ModelCallback` delegate on `AgentRunRequest` |
+| Java | `AgentRequest.modelProvider(...)` |
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ReplayModel
+import asyncio
+from ish import Agent, HostModelProvider
 
-model = ReplayModel(fixtures=[{"content": "fixture response"}])
+model = HostModelProvider(lambda request: {"content": "fixture response"})
+agent = Agent(name="tester", model=model)
+result = asyncio.run(agent.run("Check pipeline"))
+print(result.content)  # fixture response
+agent.close()
 ```
 
   </TabItem>
@@ -158,12 +187,15 @@ model = ReplayModel(fixtures=[{"content": "fixture response"}])
 ```typescript
 import { Agent } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const result = await agent.run("Check pipeline", {
   name: "tester",
   model: {
     generate: () => ({ content: "fixture response" }),
   },
 });
+console.log(result.content); // fixture response
+agent.close();
 ```
 
   </TabItem>
@@ -196,12 +228,16 @@ let agent = Agent::builder(Arc::new(MockModel::new(vec![response]))).build()?;
   <TabItem value="go" label="Go">
 
 ```go
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName: "tester",
-	HostModel: func(ctx context.Context, req map[string]any) (map[string]any, error) {
+res, err := client.Run(context.Background(), ish.AgentRequest{
+	Request: ish.AgentRunRequest{AgentName: new("tester"), UserPrompt: new("Check pipeline")},
+	Model: func(ctx context.Context, req map[string]any) (map[string]any, error) {
 		return map[string]any{"content": "fixture response"}, nil
 	},
 })
+if err != nil {
+	panic(err)
+}
+fmt.Println(res.Content)
 ```
 
   </TabItem>
@@ -214,7 +250,7 @@ var request = new AgentRunRequest
 {
     AgentName = "tester",
     UserPrompt = "Check pipeline",
-    HostModel = _ => new { content = "fixture response" },
+    ModelCallback = (_, _) => ValueTask.FromResult<object?>(new { content = "fixture response" }),
 };
 ```
 
@@ -225,9 +261,9 @@ var request = new AgentRunRequest
 import io.github.ishharness.IshClient;
 import java.util.Map;
 
-var request = new IshClient.AgentRequest("mock", "", "Check pipeline")
+var request = new IshClient.AgentRequest("Check pipeline")
     .agentName("tester")
-    .hostModel(req -> Map.of("content", "fixture response"));
+    .modelProvider(req -> Map.of("content", "fixture response"));
 ```
 
   </TabItem>
@@ -238,5 +274,13 @@ See [Model integrations](../integrations/models) for structured decisions
 
 ## DecisionsClient
 
-All SDKs expose a typed `DecisionsClient` over Rust's `model.decide`. Questions are tagged JSON objects: `{type: "predicate", name, instructions}`, `{type: "choice", name, instructions, choices: string[]}`, or `{type: "score", name, instructions, levels: string[]}`. Do not use the former `single_select` / `options` shape. See [the integration examples](../integrations/models#decisions-api-modeldecide) for all six language snippets.
+All SDKs expose a typed `DecisionsClient` over Rust's `model.decide`. Questions
+are tagged JSON objects:
 
+- `{type: "predicate", name, instructions}`
+- `{type: "choice", name, instructions, choices: string[]}`
+- `{type: "score", name, instructions, levels: string[]}`
+
+Do not use the former `single_select` / `options` shape. See
+[the integration examples](../integrations/models#decisions-api-modeldecide)
+for all six language snippets.

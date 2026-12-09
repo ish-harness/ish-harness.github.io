@@ -10,18 +10,23 @@ import TabItem from '@theme/TabItem';
 
 # Context API
 
-`ContextStore` is the shared state API for namespaced JSON values, searchable
-documents, and files confined to a configured directory. The SDKs expose
-shared Rust-backed operations for this portable context state. Their method
-names, signatures, return shapes, and host-object adapters differ, so this
-overview does not claim complete parity across SDKs. Python also keeps `Context`
-as an older name for `ContextStore`. Non-JSON host objects can be held by the
-host SDK, but those objects stay in that process and are not written to the
-database. See
-[Context storage](../context) for the database-backed constructor and
+`ContextStore` is the shared state API for:
+
+- namespaced JSON values with optimistic concurrency;
+- searchable documents;
+- files confined to a configured directory.
+
+Every SDK calls the same Rust-backed operations for this state. Method names,
+signatures, and return shapes differ by language, so this overview does not
+claim complete parity across SDKs. Python also keeps `Context` as an older name
+for `ContextStore`.
+
+See [Context storage](../context) for the database-backed constructor and
 [SQLite WAL](../persistence/sqlite-wal) for the tables used when persistence is
 enabled.
 
+Each example writes `"case_status"` as `"under_review"`, attributed to
+`"coordinator"`, and reads it back:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -42,8 +47,11 @@ import { ContextStore, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const context = new ContextStore(client);
-context.set("case_status", "under_review", { author: "coordinator" });
-console.log(context.get("case_status")?.value);
+const rev = context.set("case_status", "under_review", { author: "coordinator" });
+console.log(context.get("case_status")?.value, rev);
+
+context.close();
+client.close();
 ```
 
   </TabItem>
@@ -63,16 +71,19 @@ println!("{} (rev {})", entry.value, entry.revision);
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.NewContextStore(client, "")
+store, err := ish.NewContextStore(client, ish.ContextCreateRequest{}, nil)
 if err != nil {
 	panic(err)
 }
 defer store.Close()
 
-_, err = store.SetWithRevision("case_status", "under_review", nil, "coordinator", "", nil)
-entry, ok, err := store.Get("case_status")
-if ok {
-	fmt.Println(entry["value"])
+rev, err := store.Set(ish.ContextSetRequest{Key: "case_status", Value: "under_review", Author: new("coordinator")})
+if err != nil {
+	panic(err)
+}
+entry, err := store.Get(ish.ContextGetRequest{Key: "case_status"})
+if err == nil && entry != nil {
+	fmt.Printf("%v (rev %d)\n", entry.Value, rev)
 }
 ```
 
@@ -82,25 +93,32 @@ if ok {
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var context = new ContextStore(client);
-context.Set("case_status", "under_review", author: "coordinator");
-var entry = context.Get("case_status");
-Console.WriteLine(entry?.GetProperty("value").GetString());
+using var ish = new IshClient();
+using var context = new ContextStore(ish, new ContextCreateRequest(), null);
+long rev = context.Set(new ContextSetRequest { Key = "case_status", Value = "under_review", Author = "coordinator" });
+var entry = context.Get(new ContextGetRequest { Key = "case_status" });
+Console.WriteLine($"{entry?.Value} (rev {rev})");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.ContextCreateRequest;
+import io.github.ishharness.ContextGetRequest;
+import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var context = new ContextStore(client)) {
-  context.set("case_status", "under_review", "coordinator", "", null);
-  System.out.println(context.get("case_status").path("value").asText());
+try (var client = IshClient.load();
+     var context = new ContextStore(client.ops(), ContextCreateRequest.builder().build(), null)) {
+  long rev = context.set(ContextSetRequest.builder()
+      .key("case_status")
+      .value("under_review")
+      .author("coordinator")
+      .build());
+  var entry = context.get(ContextGetRequest.builder().key("case_status").build());
+  System.out.println(entry.value() + " (rev " + rev + ")");
 }
 ```
 
@@ -111,23 +129,24 @@ try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
 flowchart LR
     App["SDK application"] --> Core["Shared Rust ContextStore"]
     Core --> Values["JSON values and documents"]
+    Core --> Files["Rooted files"]
     Core --> Tools["Context tools"]
-    Host["Host-local objects"] -. "remain in host memory" .-> HostStore["Host object table"]
 ```
 
-Each example below writes `"case_status"` as `"under_review"`, attributed to
-`"coordinator"`, and reads it back.
-Python's `get(key)` returns the decoded value directly (metadata and `revision`
-are exposed via `list_entries()`), whereas TypeScript, Rust, Go, C#, and Java
-return the full `ContextEntry` record containing `value`, `revision`, `author`,
-`description`, and `timestamp`.
+`set` returns the new revision. What `get` returns depends on the language:
 
+- **Python** returns the decoded value directly. Metadata and `revision` are
+  exposed through `list_entries()`.
+- **TypeScript and Rust** return the `ContextEntry` record (`value`,
+  `revision`, `author`, `description`, `timestamp`).
+- **Go, C#, and Java** take a `ContextGetRequest` and return the typed
+  `ContextGetResponseEntry` with the same fields. Go and C# return `nil` /
+  `null` when the key is absent.
 
-
-For Java and Go, set `ISH_NATIVE_LIBRARY` to the native library path described
-in the [SDK overview](../getting-started/sdks) (or let Go discover
-`target/release/` automatically). C# and TypeScript resolve the native library
-according to their package configuration.
+The Go, C#, and Java facades take request objects. In Java, pass
+`client.ops()` to the facade constructor. Each SDK finds the bundled or
+configured native library on its own; set `ISH_NATIVE_LIBRARY` to override it,
+as described in the [SDK overview](../getting-started/sdks).
 
 ## Common operations
 
@@ -147,25 +166,25 @@ the six SDKs. Method casing, signatures, and result types are language-specific:
 
 ## Portability
 
-Use JSON-compatible payloads on `set` when state must cross FFI boundaries,
-pass between agent languages, persist to WAL snapshots, or be read by Rust-side
-model tools (`10 MiB` maximum serialized payload per key).
+Store JSON-compatible payloads with `set`. Values cross the C ABI, pass between
+agent languages, persist to WAL snapshots, and are read by Rust-side model
+tools. Each key holds at most `10 MiB` of serialized JSON.
 
-- **Process-Local Host Objects (All 5 Host SDKs)**: Python (`set_host_value` /
-  `get_host_value`), TypeScript and Java (`setHostValue` / `getHostValue`),
-  and Go and C# (`SetHostValue` / `GetHostValue`) also support storing arbitrary
-  in-process host objects (such as live database handles, sockets, or closures)
-  that never cross FFI into Rust and are kept separately from JSON keys. For
-  standalone opaque object references by handle ID, all five host SDKs provide
-  `HostObjectTable` (`DataTables.HostObjectTable` in Java; in Python
-  `ObjectTable` is an alias for `HostObjectTable`, whereas Rust, TypeScript,
-  Go, C#, and Java expose a separate Rust-backed byte `ObjectTable` with a
-  `64 MiB` FIFO cache).
-- **Content-Addressed Binary & Multi-Writer State**: Use
-  [`BlobTable`](../context/scratchpad-and-storage) for large or binary payloads
-  referenced by `$BLOB:<sha256>` handles (`64 MiB` byte-bounded FIFO cache)
-  and [`LwwScratchpad`](../context/scratchpad-and-storage) when independent
-  writers need `(timestamp, node_id)` CRDT convergence instead of strict OCC.
+There is no host-object side channel on `ContextStore`: every value is JSON
+held by Rust. For other kinds of state, use the dedicated stores:
+
+- **Large or binary payloads.** [`BlobTable`](../context/scratchpad-and-storage)
+  stores content-addressed bytes referenced by `$BLOB:<sha256>` handles. It is
+  `BlobTable` in Python, TypeScript, and Rust, and the `data.blob.create` handle
+  (`DataBlobCreateHandle` / `dataBlobCreateHandle`) in Go, C#, and Java.
+- **Opaque byte objects by reference.** The Rust-backed `ObjectTable`
+  (TypeScript and Rust) is the `data.object.create` handle (`DataObjectCreateHandle` /
+  `dataObjectCreateHandle`) in Go, C#, and Java.
+- **Multi-writer state.** Use a last-writer-wins scratchpad when independent
+  writers need `(timestamp, node_id)` convergence instead of strict revision
+  checks: `SharedScratchpad` in Python, `LwwScratchpad` in TypeScript and
+  Rust, and `ScratchpadCreateHandle` / `scratchpadCreateHandle` in Go, C#, and
+  Java.
 
 See [context architecture](../context), [Blackboard and progressive retrieval](../context/blackboard),
 [scratchpad and storage](../context/scratchpad-and-storage), and

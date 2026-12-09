@@ -10,26 +10,35 @@ import TabItem from '@theme/TabItem';
 
 # Sandbox Filesystem Tools
 
-All six SDKs expose workspace filesystem tools (`LocalSandbox` / `Sandbox`),
-OS-level process isolation helpers (`KernelSandbox` / `executeKernelProcess`),
-and bounded WASI WebAssembly execution (`runWasiModule` / `run_wasi_module`).
-These primitives have different isolation properties: `LocalSandbox` / `Sandbox`
-canonicalizes file operations relative to a workspace root, whereas kernel
-isolation refuses command execution unless an OS isolation backend (`sandbox-exec`
-or `bwrap`) is available.
+Every SDK exposes three sandbox capabilities:
+
+| Capability | Python | TypeScript | Rust | Go / C# / Java |
+| --- | --- | --- | --- | --- |
+| Workspace filesystem tools | `LocalSandbox`, `filesystem_tools` | `Sandbox.agentTools()` | `LocalSandbox` with `AgentBuilder::sandbox` | `Sandbox.AgentTools` / `agentTools()` |
+| OS-level process isolation | `KernelSandbox` | `Sandbox.executeKernelProcess` | `LocalSandbox::execute_kernel_process` | `Sandbox.ExecuteProcess` / `executeProcess` with kernel isolation |
+| Bounded WASI WebAssembly | `run_wasi_module` | `Sandbox.runWasiModule` | `ish_harness::sandbox_wasm` | `Sandbox.RunWasiModule` / `runWasiModule` |
+
+These primitives have different isolation properties:
+
+- The workspace sandbox canonicalizes file operations relative to a workspace
+  root.
+- Kernel isolation refuses command execution unless an OS isolation backend
+  (`sandbox-exec` or `bwrap`) is available.
 
 For WASI execution, omitting the profile uses Rust's default profile with
 `required_isolation: "runtime"`. The SDK adapters pass an explicitly supplied
 profile through and do not create the default themselves.
 
+## Workspace filesystem tools
+
+Expose root-relative file operations to an agent:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, LocalSandbox, filesystem_tools
+from ish import Agent, filesystem_tools
 
-sandbox = LocalSandbox(root_dir="./my-repo")
 agent = Agent(
     name="repository_helper",
     model="gpt-4o-mini",
@@ -41,16 +50,17 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, Sandbox } from "ish-harness";
+import { IshClient, Sandbox, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
 const sandbox = new Sandbox(client, "./my-repo");
 
-const agent = new Agent({
+// Pass these options to agent.run(prompt, options).
+const options: AgentOptions = {
   name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: sandbox.agentTools(),
-});
+};
 ```
 
   </TabItem>
@@ -81,23 +91,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
   <TabItem value="go" label="Go">
 
 ```go
-sandbox, err := ish.NewSandbox(client, "./my-repo")
+sandbox, err := ish.NewSandbox(client, ish.SandboxCreateRequest{RootDir: new("./my-repo")})
 if err != nil {
 	panic(err)
 }
 defer sandbox.Close()
 
-tools, err := sandbox.AgentTools()
+descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
+raw, _ := json.Marshal(descriptors)
+var tools []ish.AgentRunRequestToolsItem
+if err := json.Unmarshal(raw, &tools); err != nil {
+	panic(err)
+}
 
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName: "repository_helper",
-	Model:     &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	Tools:     tools,
-})
+result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	AgentName:  new("repository_helper"),
+	Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	UserPrompt: new("List files in the repository."),
+	Tools:      tools,
+}})
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Content)
 ```
+
+`Sandbox.AgentTools` returns tool descriptors, not `[]ish.AgentTool`. Convert
+them to `[]ish.AgentRunRequestToolsItem` and put them on `Request.Tools`; Rust
+runs each tool's operation against the sandbox.
 
   </TabItem>
   <TabItem value="csharp" label="C#">
@@ -105,49 +129,43 @@ agent := ish.NewAgent(client, ish.AgentRunRequest{
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var sandbox = new Sandbox(client, "./my-repo");
+using var ish = new IshClient();
+using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./my-repo" });
 
-var result = client.Run(new AgentRunRequest
+var result = ish.Run(new AgentRunRequest
 {
     AgentName = "repository_helper",
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     UserPrompt = "List files in the repository.",
-    Tools = sandbox.AgentTools(),
+    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
 });
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.IshJson;
 import io.github.ishharness.Sandbox;
+import io.github.ishharness.SandboxCreateRequest;
 
-try (var sandbox = new Sandbox(client, "./my-repo")) {
-  var request =
-      new IshClient.AgentRequest("gpt-4o-mini", "Inspect repository files.", "List files.")
-          .provider("openai_chat")
-          .agentName("repository_helper");
-  for (JsonNode tool : sandbox.agentTools()) {
-    request.operationTool(tool);
+try (var client = IshClient.load();
+     var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./my-repo").build());
+     var request = new IshClient.AgentRequest("gpt-4o-mini", "Inspect repository files.", "List files.")
+         .provider("openai_chat")
+         .agentName("repository_helper")) {
+  for (var tool : sandbox.agentTools()) {
+    request.operationTool(IshJson.MAPPER.valueToTree(tool));
   }
-  JsonNode result = client.runAgent(request);
+  var result = client.runAgent(request);
   System.out.println(result.path("content").asText());
 }
 ```
 
   </TabItem>
 </Tabs>
-
-## Workspace filesystem tools
-
-Expose root-relative file operations to an agent using `filesystem_tools`
-(Python), `AgentBuilder::sandbox` with `LocalSandbox` (Rust), or
-`Sandbox.agentTools()` (TypeScript, Go, C#, and Java):
-
-
 
 The filesystem tool catalog includes `read_file`, `write_file`, `edit_file`,
 `delete`, `ls`, `glob`, and `grep` operations. Review the exposed paths and
@@ -162,15 +180,19 @@ and tool exposure scoped to the task.
 
 ## Kernel-backed process isolation
 
-Execute commands with the available OS sandbox backend (`KernelSandbox` in
-Python or `execute_kernel_process` / `executeKernelProcess` on `LocalSandbox` /
-`Sandbox`). The current backend restricts writes and defaults to no network,
-but permits reads from the host filesystem; it is not a secret-isolation
-boundary. Passing `network: true` enables general network access for that
-command; it does not apply a hostname allowlist. `checkDomain` is only a
-separate decision helper. For untrusted code that needs restricted egress, use
-a container or VM network policy that blocks direct access and routes traffic
-through a controlled egress gateway. Use a minimal filesystem as well.
+Execute commands with the available OS sandbox backend: `KernelSandbox` in
+Python, `executeKernelProcess` in TypeScript, `execute_kernel_process` in Rust,
+and `ExecuteProcess` / `executeProcess` with `KernelIsolation` set in Go, C#,
+and Java.
+
+- The current backend restricts writes and defaults to no network, but permits
+  reads from the host filesystem. It is not a secret-isolation boundary.
+- Passing `network: true` enables general network access for that command. It
+  does not apply a hostname allowlist; the domain check is only a separate
+  decision helper.
+- For untrusted code that needs restricted egress, use a container or VM
+  network policy that blocks direct access and routes traffic through a
+  controlled egress gateway. Use a minimal filesystem as well.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -228,13 +250,18 @@ println!("{}", exec.stdout);
   <TabItem value="go" label="Go">
 
 ```go
-sandbox, err := ish.NewSandbox(client, "./workspace")
+sandbox, err := ish.NewSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 if err != nil {
 	panic(err)
 }
 defer sandbox.Close()
 
-execRes, err := sandbox.ExecuteKernelProcess("ls -la", 30*time.Second, nil, nil, false, false)
+execRes, err := sandbox.ExecuteProcess(ish.SandboxProcessExecuteRequest{
+	Command:         "ls -la",
+	TimeoutMs:       new(int64(30_000)),
+	Network:         new(false),
+	KernelIsolation: new(true),
+})
 if err != nil {
 	panic(err)
 }
@@ -247,9 +274,15 @@ fmt.Println(execRes.Stdout)
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var sandbox = new Sandbox(client, "./workspace");
-var exec = sandbox.ExecuteKernelProcess("ls -la", TimeSpan.FromSeconds(30), network: false);
+using var ish = new IshClient();
+using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./workspace" });
+var exec = sandbox.ExecuteProcess(new SandboxProcessExecuteRequest
+{
+    Command = "ls -la",
+    TimeoutDuration = TimeSpan.FromSeconds(30),
+    Network = false,
+    KernelIsolation = true,
+});
 Console.WriteLine(exec.Stdout);
 ```
 
@@ -258,9 +291,16 @@ Console.WriteLine(exec.Stdout);
 
 ```java
 import io.github.ishharness.Sandbox;
+import io.github.ishharness.SandboxCreateRequest;
+import io.github.ishharness.SandboxProcessExecuteRequest;
 
-try (var sandbox = new Sandbox(client, "./workspace")) {
-  var exec = sandbox.executeKernelProcess("ls -la", 30_000L, null, null, false);
+try (var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build())) {
+  var exec = sandbox.executeProcess(SandboxProcessExecuteRequest.builder()
+      .command("ls -la")
+      .timeoutMs(30_000L)
+      .network(false)
+      .kernelIsolation(true)
+      .build());
   System.out.println(exec.stdout());
 }
 ```
@@ -275,5 +315,10 @@ module execution and capability assessment.
 
 ## `sandbox.eval_expression` (`eval_code`)
 
-The shared deterministic evaluator is available through each SDK's sandbox helpers. It accepts a `code` string and returns an `output` string. The Rust implementation owns parsing, the safe expression subset, and error behavior; this is not an arbitrary-language execution environment.
+The shared deterministic evaluator is available through each SDK's sandbox
+helpers (`eval_code` in Python, `evaluateExpression` / `EvaluateExpression` on
+the sandbox elsewhere). It accepts a `code` string and returns an `output`
+string.
 
+The Rust implementation owns parsing, the safe expression subset, and error
+behavior. This is not an arbitrary-language execution environment.
