@@ -29,7 +29,7 @@ The separate Rust-only `ish` task runner accepts `--model` and runs one task fro
 
 | Operation | Request | Response |
 | --- | --- | --- |
-| `control_plane.start` | `host?`, `port?`, `workspace?`, `database_path?`, `ui_dir?`, `admin_api_key?` | `handle`, `host`, `port`, `address`, `url`, `database_path`, `workspace` |
+| `control_plane.start` | `host?`, `port?`, `workspace?`, `database_path?`, `ui_dir?`, `admin_api_key?` | `handle`, `host`, `port`, `address`, `url`, `database_path`, `workspace`, `admin_api_key?` |
 | `control_plane.status` | `handle` | `handle`, `host`, `port`, `address`, `url`, `running`, `uptime_seconds` |
 | `control_plane.stop` | `handle`, `timeout_ms?` | `stopped`, `drained` |
 
@@ -37,11 +37,12 @@ Unset start options use Rust's defaults:
 
 - `host` is `127.0.0.1`, and `port` 0 binds a free port.
 - `workspace` is the current directory, and `database_path` is `ish-control-plane.sqlite3` inside it. Relative paths resolve against the workspace.
-- `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. The key must contain at least 32 non-whitespace characters; a missing or shorter key fails with code `invalid_argument`.
+- `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. A key you supply must contain at least 32 non-whitespace characters; a shorter one fails with code `invalid_argument`.
+- With neither set, Rust generates a random 64-character key and returns it as `admin_api_key` in the start response. Every SDK exposes it on the server object: `server.admin_api_key` (Python), `server.adminApiKey` (TypeScript), `server.AdminApiKey` (Go, C#), `server.adminApiKey()` (Java). A key you supply is never echoed back.
 
 `stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). Stopping an unknown or already stopped handle returns `stopped: false`. Calling `status` on such a handle fails with code `invalid_argument`.
 
-The examples below assume `ISH_ADMIN_API_KEY` is set to a key of at least 32 characters.
+The examples below run as written: with no key set, the server generates one. Send it as the `X-Ish-Key` header on admin API requests.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
