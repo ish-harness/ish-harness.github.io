@@ -11,12 +11,33 @@ import TabItem from '@theme/TabItem';
 
 This guide runs a first agent and registers a custom tool against OpenAI in all
 six supported languages: **Python**, **TypeScript**, **Rust**, **Go**, **C#**,
-and **Java**. See [Language SDKs](./sdks) for full repository build steps and
-runtime prerequisites.
+and **Java**. See [Language SDKs](./sdks) for install commands, source builds,
+and runtime prerequisites.
 
 If you are deciding whether an agent or workflow fits your task, see the
 [plain-language adopter guide](../adopter-guide) first.
 
+## Prerequisites
+
+Set an OpenAI API key in your environment before running any example:
+
+```bash
+export OPENAI_API_KEY="your-api-key"
+```
+
+| Language | Requirement |
+| --- | --- |
+| Python | Python 3.11+ and `ish-harness` 0.1.3. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.1.3. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
+| Rust | Rust 1.97+ and the `ish-harness` crate. |
+| Go | Go 1.26+ with cgo, and `ISH_NATIVE_LIBRARY` pointing at a built `libish_core`. |
+| C# | .NET 10+. The NuGet package bundles the native library for common platforms. |
+| Java | JDK 25+. The jar bundles the native library for common platforms. |
+
+## Run an agent
+
+Each example configures an agent with `gpt-4o-mini`, passes a short system
+instruction, runs one prompt, and prints the final text response.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
@@ -53,16 +74,16 @@ if __name__ == "__main__":
 import { Agent } from "ish-harness";
 
 async function main(): Promise<void> {
-  const agent = new Agent({
-    name: "assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Answer clearly and briefly.",
-    max_turns: 8,
-  });
-
+  const agent = new Agent();
   try {
     const result = await agent.run(
       "What is the difference between a list and a tuple in Python?",
+      {
+        name: "assistant",
+        model: { provider: "openai_chat", name: "gpt-4o-mini" },
+        instructions: "Answer clearly and briefly.",
+        max_turns: 8,
+      },
     );
     console.log(result.content);
   } finally {
@@ -114,31 +135,33 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Answer clearly and briefly."),
-		MaxTurns:     ish.IntPtr(8),
+	agent := ish.NewAgent(client)
+	result, err := agent.Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName: new("assistant"),
+			Model: &ish.AgentRunRequestModel{
+				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
+				Name:     new("gpt-4o-mini"),
+			},
+			SystemPrompt: new("Answer clearly and briefly."),
+			UserPrompt:   new("What is the difference between a list and a tuple in Python?"),
+			MaxTurns:     new(int64(8)),
+		},
 	})
-
-	result, err := agent.Run(
-		context.Background(),
-		"What is the difference between a list and a tuple in Python?",
-	)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -167,11 +190,10 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public final class Quickstart {
   public static void main(String[] args) {
-    try (IshClient ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+    try (IshClient ish = IshClient.load()) {
       var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
               "Answer clearly and briefly.",
@@ -190,41 +212,24 @@ public final class Quickstart {
   </TabItem>
 </Tabs>
 
-## Prerequisites
-
-Set an OpenAI API key in your environment before running any example:
-
-```bash
-export OPENAI_API_KEY="your-api-key"
-```
-
-- **Python:** Python 3.11+; use the [source-checkout steps](./sdks) until the PyPI package is published.
-- **TypeScript:** Node.js 22+ with the native `ish_node.node` addon built
-- **Rust:** Rust 1.97+ (`ish-harness` workspace/path crate)
-- **Go:** Go 1.26+ with the matching native library built (`ISH_NATIVE_LIBRARY` or `target/release`)
-- **C#:** .NET 10+ with `libish_core` built (`ISH_NATIVE_LIBRARY` or on library search path)
-- **Java:** JDK 25+ with the matching native library configured (`ISH_NATIVE_LIBRARY`)
-
-## Run an agent
-
-Each example configures an agent with `gpt-4o-mini`, passes a short system
-instruction, runs one prompt, and prints the final text response from the
-returned `AgentResult`.
-
-
-
-The Rust runtime executes the model loop and returns the `AgentResult` payload
-whose `content` field contains the final assistant response. Provider names,
+The Rust runtime executes the model loop and returns a result whose `content`
+field contains the final assistant response. Go returns a typed
+`*ish.AgentRunResponse`; C# and Java return the result as JSON. Provider names,
 model options, and credentials are described in
 [Model integrations](../integrations/models).
 
 ## Add a tool
 
-Tools expose application operations to the model. Python provides the
-host-specific `@tool` decorator to infer a JSON Schema from function type
-annotations; TypeScript, Go, C#, and Java register explicit JSON Schema tool
-descriptors alongside host callbacks. Rust applications provide tool code
-through the Rust tool interface.
+Tools expose application operations to the model. How you describe a tool's
+parameters depends on the language:
+
+- **Python:** pass a plain function, or decorate it with `@tool` to set
+  options. The Rust core infers the tool name, description, and JSON Schema
+  from the signature and docstring through the `tool.schema_from_signature`
+  operation.
+- **TypeScript, Go, C#, and Java:** register an explicit JSON Schema next to
+  the host callback.
+- **Rust:** implement the `ToolBackend` trait.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
@@ -263,29 +268,32 @@ asyncio.run(main())
 ```typescript
 import { Agent } from "ish-harness";
 
-const agent = new Agent({
-  name: "order_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: "Use the order lookup tool when relevant.",
-  tools: [
-    {
-      name: "lookup_order",
-      description: "Look up the current status of an order.",
-      parameters: {
-        type: "object",
-        properties: { order_id: { type: "string" } },
-        required: ["order_id"],
+const agent = new Agent();
+try {
+  const result = await agent.run("Where is order A-104?", {
+    name: "order_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: "Use the order lookup tool when relevant.",
+    tools: [
+      {
+        name: "lookup_order",
+        description: "Look up the current status of an order.",
+        parameters: {
+          type: "object",
+          properties: { order_id: { type: "string" } },
+          required: ["order_id"],
+        },
+        execute: async (args) => {
+          const { order_id } = args as { order_id: string };
+          return `Order ${order_id} is being prepared.`;
+        },
       },
-      execute: async (args) => {
-        const { order_id } = args as { order_id: string };
-        return `Order ${order_id} is being prepared.`;
-      },
-    },
-  ],
-});
-
-const result = await agent.run("Where is order A-104?");
-console.log(result.content);
+    ],
+  });
+  console.log(result.content);
+} finally {
+  agent.close();
+}
 ```
 
   </TabItem>
@@ -359,43 +367,50 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "order_assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Use the order lookup tool when relevant."),
-		Tools: []ish.AgentTool{
-			{
-				Name:        "lookup_order",
-				Description: "Look up the current status of an order.",
-				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"order_id": map[string]any{"type": "string"},
-					},
-					"required": []string{"order_id"},
+	lookupOrder := ish.AgentTool{
+		Descriptor: ish.AgentRunRequestToolsItem{
+			Name:        "lookup_order",
+			Description: new("Look up the current status of an order."),
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"order_id": map[string]any{"type": "string"},
 				},
-				Execute: func(ctx context.Context, args map[string]any) (any, error) {
-					return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-				},
+				"required": []string{"order_id"},
 			},
 		},
-	})
+		Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+		},
+	}
 
-	result, err := agent.Run(context.Background(), "Where is order A-104?")
+	agent := ish.NewAgent(client)
+	result, err := agent.Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName: new("order_assistant"),
+			Model: &ish.AgentRunRequestModel{
+				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
+				Name:     new("gpt-4o-mini"),
+			},
+			SystemPrompt: new("Use the order lookup tool when relevant."),
+			UserPrompt:   new("Where is order A-104?"),
+		},
+		Tools: []ish.AgentTool{lookupOrder},
+	})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -442,14 +457,13 @@ Console.WriteLine(result.GetProperty("content").GetString());
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public final class OrderAssistant {
   public static void main(String[] args) throws Exception {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
 
-    try (IshClient ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+    try (IshClient ish = IshClient.load()) {
       var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
               "Use the order lookup tool when relevant.",
@@ -471,6 +485,28 @@ public final class OrderAssistant {
 
   </TabItem>
 </Tabs>
+
+TypeScript can apply the same inference rules as Python. Describe the function
+and call `toolSchemaFromSignature`; explicit values you pass win:
+
+```typescript
+import { createClient, toolSchemaFromSignature } from "ish-harness";
+
+const client = createClient();
+try {
+  const schema = toolSchemaFromSignature(client, {
+    name: "lookup_order",
+    doc: "Look up the current status of an order.",
+    parameters: [{ name: "order_id", annotation: { type: "str" } }],
+  });
+  console.log(JSON.stringify(schema));
+} finally {
+  client.close();
+}
+```
+
+This prints the name, the description, and a `parameters_schema` that marks
+`order_id` as a required string.
 
 See [Tools](../primitives/tools) for schemas, return values, and execution
 controls.

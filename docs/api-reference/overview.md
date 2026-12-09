@@ -11,11 +11,16 @@ import TabItem from '@theme/TabItem';
 # Native interface (advanced)
 
 ISH has a Rust crate (`ish-harness`, re-exporting `ish-core`) and SDKs for
-Python, TypeScript, Go, C#, and Java, plus a stable C ABI (`ish.h`). The SDKs
-provide the same portable runtime capabilities through language-specific types
-and callback conventions. Some conveniences are host-language adapters; the
-conformance catalog documents which shared behaviors are directly exercised.
+Python, TypeScript, Go, C#, and Java. All five non-Rust SDKs are generated from
+the Rust core's published specs and call the same stable C ABI
+(`sdks/c/include/ish.h`). The C ABI is also usable directly from C.
 
+Each SDK exposes the same runtime operations through language-specific types
+and callback conventions. The conformance catalog documents which shared
+behaviors are directly exercised.
+
+The examples below ask the runtime for the ABI version and the published
+schema of the `agent.run` operation. None of them needs a model provider.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -34,9 +39,9 @@ import { IshClient } from "ish-harness";
 
 const client = new IshClient();
 try {
-  console.log("ABI:", client.abiVersion);
-  const schema = client.schema("agent.run");
-  console.log(schema);
+  const { major, minor } = client.abiVersion;
+  console.log(`ABI ${major}.${minor}`);
+  console.log(client.schema("agent.run"));
 } finally {
   client.close();
 }
@@ -48,10 +53,9 @@ try {
 ```rust
 use ish_harness::ish_invoke_json;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let schema = ish_invoke_json("abi.schema", r#"{"operation":"agent.run"}"#)?;
+fn main() {
+    let schema = ish_invoke_json("abi.schema", r#"{"operation":"agent.run"}"#);
     println!("{schema}");
-    Ok(())
 }
 ```
 
@@ -62,23 +66,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	schema, err := client.Schema("agent.run")
+	schema, err := client.AbiSchema(ish.AbiSchemaRequest{Operation: new("agent.run")})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(schema)
+	out, err := json.Marshal(schema.Schema)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("ABI", schema.AbiVersion)
+	fmt.Println(string(out))
 }
 ```
 
@@ -86,12 +96,13 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
+using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-var schema = client.Schema("agent.run");
-Console.WriteLine(schema);
+using var ish = new IshClient();
+var schema = ish.AbiSchema(new AbiSchemaRequest { Operation = "agent.run" });
+Console.WriteLine($"ABI {schema.AbiVersion}");
+Console.WriteLine(JsonSerializer.Serialize(schema.Schema));
 ```
 
   </TabItem>
@@ -99,13 +110,11 @@ Console.WriteLine(schema);
 
 ```java
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public class SchemaCheck {
   public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var schema = client.schema("agent.run");
-      System.out.println(schema);
+    try (IshClient ish = IshClient.load()) {
+      System.out.println(ish.schema("agent.run"));
     }
   }
 }
@@ -136,12 +145,14 @@ int main(void) {
 
 ## Calling the shared runtime
 
-All SDKs and C ABI consumers connect to the same Rust runtime operation catalog
-(inspectable via `abi.schema` and validated via `abi.validate`):
+All SDKs and C ABI consumers connect to the same Rust runtime operation
+catalog. Inspect it with `abi.schema` and validate payloads with
+`abi.validate`. Every operation also has a typed method in each SDK, for
+example `AbiSchema` in Go and C# or `ops().abiSchema` in Java.
 
-Use the language-specific API references for typed SDK entry points and host adapters.
-
-
+Most application code should use the typed SDK methods. The raw C interface and
+operation catalog are optional details for people building bindings or
+debugging integrations.
 
 ## Reference sources
 
@@ -154,11 +165,6 @@ Use the README for the SDK you are using as the primary API reference:
 - [C#](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 - [C ABI](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/README.md)
-
-The example uses Python's public helper. The C ABI publishes the same operation
-schemas for low-level native integrations. Most application code should use
-the typed SDK methods; the raw C interface and operation catalog are optional
-details for people building bindings or debugging integrations.
 
 ## API families
 
@@ -174,12 +180,17 @@ details for people building bindings or debugging integrations.
 
 ## Conformance scope
 
-The declared matrix contains 150 shared cases across Rust, Python, TypeScript,
-Go, C#, and Java (900 case-and-SDK evaluations). ABI 1.100 declares 372
-operations and 219 published operation schemas. The regenerated inventories
-contain 5,847 SDK API items and 2,333 Rust API items, all mapped with zero
-unmapped items.
+- **ABI:** version 1.113, with 431 registered operations and 431 published
+  request schemas.
+- **Differential suite:** 162 shared cases across Rust, Python, TypeScript,
+  Go, C#, and Java (959 comparisons).
+- **API inventories:** 2,438 Rust declarations and 2,396 Python and TypeScript
+  declarations, all mapped with zero unmapped items.
+
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest
-tampering, and post-close rejection; unified durable workflow control flow is covered across all six SDKs. This matrix supports claims about its declared contracts, not
-every possible input or external runtime environment.
+tampering, and post-close rejection. Unified durable workflow control flow is
+covered across all six SDKs.
+
+This matrix supports claims about its declared contracts, not every possible
+input or external runtime environment.

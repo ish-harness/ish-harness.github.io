@@ -10,7 +10,7 @@ application built on the `ish-harness` runtime. It adds coding-oriented
 workspace tools and command-line workflows; it is not required to use the
 language SDKs and is not the `ish-server` Control Plane service.
 
-The current `ish-code` crate version is 0.1.2, matching `ish-harness` 0.1.2.
+The current `ish-code` crate version is 0.1.3, matching `ish-harness` 0.1.3.
 The installer builds both public source repositories locally rather than
 downloading a prebuilt binary. It supports macOS and Linux and requires Git and
 Rust 1.97 or newer.
@@ -52,7 +52,7 @@ ish-code run \
 
 - **Task input:** Pass an inline task (`ish-code run "..."`), `--task-file PATH`, or `--task-file -` (standard input), using one form at a time.
 - **Model & credentials:** Defaults to `ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, or `gpt-4o-mini`, using `OPENAI_API_KEY` or `AZURE_AI_API_KEY` (plus `OPENAI_BASE_URL` for compatible endpoints).
-- **Execution defaults:** Runs in the current directory with `--mode auto`, subagents and planner enabled, and `--max-turns 25` (override with `--no-subagents`, `--no-planner`, `--output json`, or `--db PATH` for SQLite persistence).
+- **Execution defaults:** Runs in the current directory with `--mode auto`, subagents and planner enabled, and `--max-turns 25` (override with `--no-subagents`, `--no-planner`, `--output-format json`, or `--db PATH` for SQLite persistence).
 
 ### Modes (`code` vs `run`)
 
