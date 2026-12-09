@@ -39,9 +39,10 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const options: AgentOptions = {
   name: "math_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when it helps answer.",
@@ -55,10 +56,11 @@ const agent = new Agent({
         required: ["value"],
       },
       read_only: true,
-      execute: async (args) => Number((args as { value: number }).value) * 2,
+      execute: async (args) => (args as { value: number }).value * 2,
     },
   ],
-});
+};
+// Pass the options on each call: agent.run("Double 21.", options)
 ```
 
   </TabItem>
@@ -115,28 +117,34 @@ fn build_agent(model: Arc<OpenAIModel>) -> Result<Agent, String> {
   <TabItem value="go" label="Go">
 
 ```go
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName:    "math_agent",
-	Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	SystemPrompt: ish.StringPtr("Use the supplied tool when it helps answer."),
-	Tools: []ish.AgentTool{
-		{
+agent := ish.NewAgent(client)
+res, err := agent.Run(ctx, ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		AgentName:    new("math_agent"),
+		Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		SystemPrompt: new("Use the supplied tool when it helps answer."),
+		UserPrompt:   new("Double 21."),
+	},
+	Tools: []ish.AgentTool{{
+		Descriptor: ish.AgentRunRequestToolsItem{
 			Name:        "double",
-			Description: "Double an integer.",
-			ReadOnly:    ish.BoolPtr(true),
+			Description: new("Double an integer."),
+			ReadOnly:    new(true),
 			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"value": map[string]any{"type": "integer"},
-				},
-				"required": []string{"value"},
-			},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
-				v, _ := args["value"].(float64)
-				return int64(v) * 2, nil
+				"type":       "object",
+				"properties": map[string]any{"value": map[string]any{"type": "integer"}},
+				"required":   []string{"value"},
 			},
 		},
-	},
+		// Numbers arrive as json.Number, not float64.
+		Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			v, err := args["value"].(json.Number).Int64()
+			if err != nil {
+				return nil, err
+			}
+			return v * 2, nil
+		},
+	}},
 })
 ```
 
@@ -190,17 +198,75 @@ var request = new IshClient.AgentRequest(
         "double",
         "Double an integer.",
         schema,
-        args -> args.path("value").asInt() * 2,
+        args -> args.path("value").asLong() * 2,
         new IshClient.AgentToolOptions().readOnly(true));
 ```
 
   </TabItem>
 </Tabs>
 
+## Infer a tool from a function
 
-Python's `@tool` can infer a tool's name, description, and JSON Schema from type
-annotations and a docstring. TypeScript, Go, C#, and Java normally declare the
-JSON Schema explicitly. The SDKs use the same Rust execution and policy rules.
+In Python, a plain function or an `@tool` function becomes a tool. The SDK
+reads the function's name, docstring, and signature; Rust's
+`tool.schema_from_signature` operation turns them into the tool's name,
+description, and JSON Schema:
+
+- **Name**: the function name.
+- **Description**: the docstring, or `tool: <name>` when there is none.
+- **Schema**: one property per parameter. Parameters without a default are
+  required; other defaults become the property's `default`.
+- **Secrets**: a parameter whose name contains `token`, `secret`, `key`,
+  `password`, `auth`, or `credential` is marked `x-ish-secret-input`.
+
+Explicit `name=`, `description=`, and `parameters_schema=` always win.
+
+TypeScript types are not available at run time, so TypeScript exports the same
+operation as `toolSchemaFromSignature(client, fn, explicit?)`. It takes the
+function facts (name, doc, and parameters with type descriptors and defaults)
+and returns `name`, `description`, and `parameters_schema`. Go, C#, and Java
+declare the JSON Schema explicitly, as in the example above. Every SDK uses the
+same Rust execution and policy rules.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import tool
+
+
+def get_weather(city: str, days: int = 3) -> str:
+    """Get weather for a city."""
+    return f"{city}: sunny for {days} days"
+
+
+weather = tool(get_weather)  # or decorate the function with @tool
+print(weather.name)               # get_weather
+print(weather.description)        # Get weather for a city.
+print(weather.parameters_schema)  # city is required; days defaults to 3
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { createClient, toolSchemaFromSignature } from "ish-harness";
+
+const client = createClient();
+const schema = toolSchemaFromSignature(client, {
+  name: "get_weather",
+  doc: "Get weather for a city.",
+  parameters: [
+    { name: "city", annotation: { type: "str" } },
+    { name: "days", annotation: { type: "int" }, has_default: true, default: 3 },
+  ],
+});
+console.log(schema.name, schema.description, JSON.stringify(schema.parameters_schema));
+client.close();
+```
+
+  </TabItem>
+</Tabs>
 
 ## How tool calls are checked
 

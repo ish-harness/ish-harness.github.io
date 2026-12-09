@@ -10,11 +10,22 @@ import TabItem from '@theme/TabItem';
 
 # EventBus
 
-Messaging is part of ISH's context and coordination layer: it lets agents exchange events and targeted messages. It differs from shared working state. `EventBus` delivers notifications inside a running application; `ContextStore` holds named values agents can read or update; `SqliteMailbox` queues messages that must survive a process restart. A notification can point an agent to shared context, but the context record remains in `ContextStore` and is not copied or synchronized by the event system.
+Messaging is part of ISH's context and coordination layer: it lets agents
+exchange events and targeted messages. It differs from shared working state:
 
+- The event bus delivers notifications inside a running application.
+- `ContextStore` holds named values agents can read or update.
+- The durable (SQLite) mailbox queues messages that must survive a process
+  restart.
+
+A notification can point an agent to shared context, but the context record
+remains in `ContextStore` and is not copied or synchronized by the event
+system. Python, TypeScript, and Rust call the bus `EventBus`; Go, C#, and Java
+create an events handle and poll through the client. See
+[Messaging](./index.md) for the names in each SDK.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
 from ish import EventBus
@@ -26,8 +37,8 @@ page = bus.poll(subscription)
 print(page)
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
 import { EventBus, IshClient } from "ish-harness";
@@ -44,8 +55,8 @@ bus.close();
 client.close();
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::EventBus;
@@ -59,64 +70,81 @@ while let Ok(payload) = rx.try_recv() {
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.NewEventBus(client, nil, 0)
+bus, _, err := client.EventsCreateHandle(ish.EventsCreateRequest{})
 if err != nil {
 	panic(err)
 }
 defer bus.Close()
 
-subscription, err := bus.Subscribe(ish.StringPtr("build.*"))
+subscription, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
 if err != nil {
 	panic(err)
 }
 
-_, err = bus.Publish("build.api", map[string]any{"status": "complete"}, ish.StringPtr("builder"))
-page, err := bus.Poll(subscription, nil)
-fmt.Println(page)
+_, err = bus.Publish(ish.EventsPublishRequest{
+	Topic:   new("build.api"),
+	Payload: map[string]any{"status": "complete"},
+	Source:  new("builder"),
+})
+if err != nil {
+	panic(err)
+}
+page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: subscription.Subscription})
+if err != nil {
+	panic(err)
+}
+fmt.Println(page.Messages)
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var bus = new EventBus(client);
+using var ish = new IshClient();
+using var bus = ish.EventsCreateHandle(new EventsCreateRequest());
 
-var subscription = bus.Subscribe("build.*");
-using var payload = JsonDocument.Parse("{\"status\":\"complete\"}");
-bus.Publish("build.api", payload.RootElement, source: "builder");
+var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
+bus.Publish(new EventsPublishRequest
+{
+    Topic = "build.api",
+    Payload = new { status = "complete" },
+    Source = "builder",
+});
 
-var page = bus.Poll(subscription);
-Console.WriteLine(page);
+var page = ish.EventsPoll(new EventsPollRequest { Subscription = subscription.Subscription });
+Console.WriteLine(string.Join(", ", page.Messages));
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
+import io.github.ishharness.EventsPollRequest;
+import io.github.ishharness.EventsPublishRequest;
+import io.github.ishharness.EventsSubscribeRequest;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import java.util.Map;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var bus = new EventBus(client)) {
-    String subscription = bus.subscribe("build.*");
-    var payload = new ObjectMapper().createObjectNode().put("status", "complete");
-    bus.publish("build.api", payload, "builder");
-    var page = bus.poll(subscription);
-    System.out.println(page);
+try (var ish = IshClient.load();
+     var bus = ish.ops().eventsCreateHandle()) {
+  var subscription = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
+  bus.publish(EventsPublishRequest.builder()
+      .topic("build.api")
+      .payload(Map.of("status", "complete"))
+      .source("builder")
+      .build());
+  var page = ish.ops().eventsPoll(EventsPollRequest.builder().subscription(subscription.subscription()).build());
+  System.out.println(page.messages());
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## Event delivery
@@ -140,7 +168,8 @@ flowchart LR
 - **Selectable `TopicGrammar`**:
   - `Fnmatch` (default): Uses `permissions::fnmatch_simple` supporting glob `*` and `?` across the full topic string.
   - `Mqtt`: Splits topic and pattern on `.` segments (`mqtt_match`), treating `+` or `*` as a single-segment wildcard and `#` or `**` as a trailing multi-segment wildcard (`#` / `**` only match at the final segment of the pattern).
-Each subscriber has a bounded in-memory queue. If it falls behind, the poll result reports missed events so the consumer can catch up or reload state.
+
+Each subscriber has a bounded in-memory queue. If it falls behind, the poll result reports missed events in `lagged` so the consumer can catch up or reload state.
 
 ### Event IDs, unread cursors
 
@@ -149,29 +178,25 @@ Each subscriber has a bounded in-memory queue. If it falls behind, the poll resu
 
 ## Targeted inbox messages
 
-Publishing to `inbox.<recipient>` (`send_to` in Python) makes the message
-retrievable from that process's inbox through `poll_inbox` / `inbox`. This is
-not restart-safe; use `SqliteMailbox` when queued delivery must survive a
-process exit:
+Publishing to `inbox.<recipient>` makes the message retrievable from that
+process's inbox for the recipient: `poll_inbox` in Python and Rust, `inbox` in
+TypeScript and Java, and `Inbox` in Go and C#. This is not restart-safe; use the
+durable mailbox when queued delivery must survive a process exit.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
 from ish import EventBus
 
-async def main() -> None:
-    bus = EventBus()
-    await bus.send_to("worker", {"task": "lint"}, sender="coordinator")
-    unread = bus.poll_inbox("worker", unread_only=True)
-    print(unread)
-
-asyncio.run(main())
+bus = EventBus()
+bus.publish_sync("inbox.worker", {"task": "lint"}, source="coordinator")
+unread = bus.poll_inbox("worker", unread_only=True)
+print([(event.topic, event.payload) for event in unread])
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
 import { EventBus, IshClient } from "ish-harness";
@@ -187,8 +212,8 @@ bus.close();
 client.close();
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::EventBus;
@@ -199,65 +224,87 @@ let unread = bus.poll_inbox("worker", true);
 println!("Unread inbox messages: {}", unread.len());
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-_, err := bus.Publish("inbox.worker", map[string]any{"task": "lint"}, ish.StringPtr("coordinator"))
+_, err := bus.Publish(ish.EventsPublishRequest{
+	Topic:   new("inbox.worker"),
+	Payload: map[string]any{"task": "lint"},
+	Source:  new("coordinator"),
+})
 if err != nil {
 	panic(err)
 }
 
-unreadOnly := true
-messages, err := bus.Inbox("worker", &unreadOnly, nil)
-fmt.Println(messages)
+unread, err := bus.Inbox(ish.EventsInboxRequest{Agent: new("worker"), UnreadOnly: new(true)})
+if err != nil {
+	panic(err)
+}
+fmt.Println(unread.Events)
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+bus.Publish(new EventsPublishRequest
+{
+    Topic = "inbox.worker",
+    Payload = new { task = "lint" },
+    Source = "coordinator",
+});
 
-using var msg = JsonDocument.Parse("{\"task\":\"lint\"}");
-bus.Publish("inbox.worker", msg.RootElement, source: "coordinator");
-
-var unread = bus.Inbox("worker", unreadOnly: true);
-Console.WriteLine(unread);
+var unread = bus.Inbox(new EventsInboxRequest { Agent = "worker", UnreadOnly = true });
+foreach (var message in unread.Events)
+{
+    Console.WriteLine($"{message.Topic}: {message.Payload}");
+}
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-var msg = new ObjectMapper().createObjectNode().put("task", "lint");
-bus.publish("inbox.worker", msg, "coordinator");
+bus.publish(EventsPublishRequest.builder()
+    .topic("inbox.worker")
+    .payload(Map.of("task", "lint"))
+    .source("coordinator")
+    .build());
 
-var unread = bus.inbox("worker", true);
-System.out.println(unread);
+var unread = bus.inbox(EventsInboxRequest.builder().agent("worker").unreadOnly(true).build());
+System.out.println(unread.events());
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
-## Host callbacks
+## Wait for events
 
-Register process-local subscribers when handling events inline. Rust owns callback registration order, topic matching, and deduplication; each SDK keeps only the user callback reference and invokes the callbacks returned by Rust. Unsubscribe hooks detach the Rust registration and release the host reference. Callback failures are recorded in the bounded Rust diagnostics buffer, with the stable handler label `handler` across SDKs:
+The SDKs deliver subscriptions by polling, not through callbacks. Python, Go,
+C#, and Java can pass a wait time (`wait_ms` / `WaitMs` / `waitMs`) so the poll
+blocks until a matching event arrives or the time runs out. TypeScript's `poll`
+returns immediately. In Rust, a subscription is a channel receiver.
+Unsubscribe when you no longer need the subscription.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
 from ish import EventBus
 
 bus = EventBus()
-unsubscribe = bus.subscribe("build.*", lambda ev: print("Event:", ev.topic, ev.payload))
+subscription = bus.subscribe("build.*")
 bus.publish_sync("build.ui", {"ok": True}, source="ci")
-unsubscribe()
+# Wait up to one second for matching events.
+page = bus.poll(subscription, wait_ms=1000)
+for raw in page["messages"]:
+    print("Event:", raw)
+bus.unsubscribe(subscription)
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
 import { EventBus, IshClient } from "ish-harness";
@@ -265,18 +312,19 @@ import { EventBus, IshClient } from "ish-harness";
 const client = new IshClient();
 const bus = new EventBus(client);
 
-const unsubscribe = bus.subscribe("build.*", (event) => {
-  console.log("Event:", event.topic, event.payload);
-});
+const sub = bus.subscribe("build.*");
 bus.publish("build.ui", { ok: true }, "ci");
-unsubscribe();
+for (const raw of bus.poll(sub).messages) {
+  console.log("Event:", raw);
+}
+bus.unsubscribe(sub);
 
 bus.close();
 client.close();
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::EventBus;
@@ -291,50 +339,65 @@ if let Ok(payload) = rx.try_recv() {
 bus.unsubscribe(subscriber_id);
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-unsubscribe, err := bus.SubscribeCallback(ish.StringPtr("build.*"), func(ev ish.EventBusEvent) error {
-	fmt.Println("Event:", ev.Topic, ev.Payload)
-	return nil
-})
+sub, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
 if err != nil {
 	panic(err)
 }
-defer unsubscribe()
+defer client.EventsUnsubscribe(ish.EventsUnsubscribeRequest{Subscription: sub.Subscription})
 
-_, err = bus.Publish("build.ui", map[string]any{"ok": true}, nil)
-```
-
-</TabItem>
-<TabItem value="csharp" label="C#">
-
-```csharp
-using System.Text.Json;
-
-using var registration = bus.Subscribe("build.*", ev =>
-{
-    Console.WriteLine($"Event: {ev.Topic} {ev.Payload}");
-});
-
-using var payload = JsonDocument.Parse("{\"ok\":true}");
-bus.Publish("build.ui", payload.RootElement, source: "ci");
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-try (var registration = bus.subscribe("build.*", ev -> {
-    System.out.println("Event: " + ev.topic() + " " + ev.payload());
-})) {
-    var payload = new ObjectMapper().createObjectNode().put("ok", true);
-    bus.publish("build.ui", payload, "ci");
+_, err = bus.Publish(ish.EventsPublishRequest{Topic: new("build.ui"), Payload: map[string]any{"ok": true}, Source: new("ci")})
+if err != nil {
+	panic(err)
+}
+// Wait up to one second for matching events.
+page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: sub.Subscription, WaitMs: new(int64(1000))})
+if err != nil {
+	panic(err)
+}
+for _, raw := range page.Messages {
+	fmt.Println("Event:", raw)
 }
 ```
 
-</TabItem>
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+var sub = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
+bus.Publish(new EventsPublishRequest { Topic = "build.ui", Payload = new { ok = true }, Source = "ci" });
+
+// Wait up to one second for matching events.
+var page = ish.EventsPoll(new EventsPollRequest { Subscription = sub.Subscription, WaitMs = 1000 });
+foreach (var raw in page.Messages)
+{
+    Console.WriteLine($"Event: {raw}");
+}
+ish.EventsUnsubscribe(new EventsUnsubscribeRequest { Subscription = sub.Subscription });
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+var sub = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
+bus.publish(EventsPublishRequest.builder().topic("build.ui").payload(Map.of("ok", true)).source("ci").build());
+
+// Wait up to one second for matching events.
+var page = ish.ops().eventsPoll(EventsPollRequest.builder()
+    .subscription(sub.subscription())
+    .waitMs(1000L)
+    .build());
+for (String raw : page.messages()) {
+  System.out.println("Event: " + raw);
+}
+ish.ops().eventsUnsubscribe(EventsUnsubscribeRequest.builder().subscription(sub.subscription()).build());
+```
+
+  </TabItem>
 </Tabs>
 
 ## Bounded mailbox behavior
@@ -367,4 +430,11 @@ Unlike generic drop-oldest queues, `BoundedMailbox` differentiates overflow beha
 
 ## Agent tools
 
-In Python, `bus.get_tools(agent_name=...)` returns tools for publishing events and sending inbox messages (plus an inbox-checking tool when `agent_name` is provided). Event payloads across all SDKs must be finite JSON values, and `EventBus` host callbacks are process-local rather than a durable delivery guarantee.
+Python's `bus.get_tools(agent_name=...)` and TypeScript's
+`bus.getTools(agentName)` return tools for publishing events and sending inbox
+messages, plus an inbox-checking tool when an agent name is provided. Go, C#,
+and Java get the same descriptors from the `events.agent_tools` operation
+(`EventsAgentTools` / `eventsAgentTools`).
+
+Event payloads in every SDK must be finite JSON values. Event bus delivery is
+process-local, not a durable delivery guarantee.
