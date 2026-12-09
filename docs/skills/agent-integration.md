@@ -11,6 +11,9 @@ import TabItem from '@theme/TabItem';
 
 Attaching a `SkillCatalog` lets the agent discover instructions on demand and enables tools only when their required skill is active.
 
+Python and TypeScript pass the catalog object. Go, C#, and Java set the
+catalog's handle and `MaxActiveSkills` on the agent request; Rust then adds the
+skill tools and catalog prompt to the run.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -49,14 +52,13 @@ const client = new IshClient();
 const catalog = new SkillCatalog(client);
 catalog.addSearchPath("./.agents/skills");
 
-const agent = new Agent({
+const agent = new Agent();
+const result = await agent.run("Review our deployment checklist and verify prerequisites.", {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Help with the user's task. Use an available skill when relevant.",
   skill_catalog: catalog,
   max_active_skills: 5,
 });
-
-const result = await agent.run("Review our deployment checklist and verify prerequisites.");
 console.log(result.content);
 
 agent.close();
@@ -97,7 +99,7 @@ println!("{}", result.content);
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.NewClient("")
+client, err := ish.Open("")
 if err != nil {
 	panic(err)
 }
@@ -109,24 +111,23 @@ if err != nil {
 }
 defer catalog.Close()
 
-if _, err := catalog.AddSearchPath("./.agents/skills"); err != nil {
+if _, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./.agents/skills")}); err != nil {
 	panic(err)
 }
 
-req, err := catalog.AttachToAgent(ish.AgentRunRequest{
-	Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	SystemPrompt: ish.StringPtr("Help with the user's task. Use an available skill when relevant."),
-	UserPrompt:   ish.StringPtr("Review our deployment checklist and verify prerequisites."),
-}, ish.IntPtr(5))
+result, err := client.Run(context.Background(), ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		Model:              &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		SystemPrompt:       new("Help with the user's task. Use an available skill when relevant."),
+		UserPrompt:         new("Review our deployment checklist and verify prerequisites."),
+		SkillCatalogHandle: &catalog.Handle,
+		MaxActiveSkills:    new(int64(5)),
+	},
+})
 if err != nil {
 	panic(err)
 }
-
-result, err := client.RunAgent(req)
-if err != nil {
-	panic(err)
-}
-fmt.Println(result["content"])
+fmt.Println(result.Content)
 ```
 
 </TabItem>
@@ -137,14 +138,16 @@ using Ish.Harness;
 
 using var client = new IshClient();
 using var catalog = new SkillCatalog(client);
-catalog.AddSearchPath("./.agents/skills");
+catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./.agents/skills" });
 
-using var request = catalog.AttachToAgent(new AgentRunRequest
+using var request = new AgentRunRequest
 {
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     SystemPrompt = "Help with the user's task. Use an available skill when relevant.",
     UserPrompt = "Review our deployment checklist and verify prerequisites.",
-}, maxActive: 5);
+    SkillCatalogHandle = catalog.Handle,
+    MaxActiveSkills = 5,
+};
 
 var result = client.Run(request);
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -156,17 +159,17 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import io.github.ishharness.IshClient;
 import io.github.ishharness.SkillCatalog;
-import java.nio.file.Path;
+import io.github.ishharness.SkillsAddSearchPathRequest;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var catalog = new SkillCatalog(client);
+try (var client = IshClient.load();
+     var catalog = new SkillCatalog(client.ops());
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Help with the user's task. Use an available skill when relevant.",
              "Review our deployment checklist and verify prerequisites.")
          .provider("openai_chat")) {
-    catalog.addSearchPath("./.agents/skills");
-    catalog.attachTools(request, 5);
+    catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./.agents/skills").build());
+    request.skillCatalogHandle(catalog.handle()).maxActiveSkills(5);
     var result = client.runAgent(request);
     System.out.println(result.path("content").asText());
 }
