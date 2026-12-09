@@ -9,8 +9,23 @@ import TabItem from '@theme/TabItem';
 
 # Agent Client Protocol (ACP)
 
-ACP lets editors and IDE extensions start and control agent sessions over newline-delimited JSON-RPC over stdio.
+ACP lets editors and IDE extensions start and control agent sessions with newline-delimited JSON-RPC over stdio.
 
+## Handle ACP messages
+
+`ACPServer` keeps Rust's shared ACP session state (`AcpSessionManager`) and calls your prompt runner for each `session/prompt` request. Rust parses the JSON-RPC message, tracks session status, and builds the response.
+
+The prompt runner differs by language:
+
+| SDK | Runner |
+| --- | --- |
+| Python | An object with an async `run(prompt)` method, such as an `Agent`. |
+| TypeScript | `(prompt) => string \| Promise<string>`. |
+| Go | `func(ctx, prompt, sessionID string) (string, error)`. |
+| C# | `(prompt, sessionId, cancellationToken) => string`; use `ACPServer.Async` for an async runner. |
+| Java | `(prompt, sessionId) -> String`; use `ACPServer.Runner.async(...)` for an async runner. |
+
+In Rust, `AcpSessionManager` handles initialization, session status, and prompt dispatch directly, and returns the prompt for your code to run.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -52,11 +67,14 @@ asyncio.run(main())
 import { ACPServer, Agent, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const agent = new Agent({
-  name: "ide_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+const agent = new Agent();
+const server = new ACPServer(client, async (prompt) => {
+  const result = await agent.run(prompt, {
+    name: "ide_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  });
+  return result.content;
 });
-const server = new ACPServer(client, async (prompt) => (await agent.run(prompt)).content);
 
 try {
   await server.handleMessage(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
@@ -119,30 +137,24 @@ import (
 	"encoding/json"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
+	client, err := ish.Open("")
+	if err != nil { panic(err) }
 	defer client.Close()
 
-	server, err := ish.NewAcpServer(client, func(ctx context.Context, prompt string) (string, error) {
+	server, err := ish.NewACPServer(client, func(ctx context.Context, prompt, sessionID string) (string, error) {
 		return "handled: " + prompt, nil
 	})
-	if err != nil {
-		panic(err)
-	}
+	if err != nil { panic(err) }
 	defer server.Close()
 
 	ctx := context.Background()
-	_, _ = server.HandleMessage(ctx, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
-	created, err := server.HandleMessage(ctx, `{"jsonrpc":"2.0","id":2,"method":"session/create"}`)
-	if err != nil {
-		panic(err)
-	}
+	if _, err := server.HandleRPC(ctx, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`); err != nil { panic(err) }
+	created, err := server.HandleRPC(ctx, `{"jsonrpc":"2.0","id":2,"method":"session/create"}`)
+	if err != nil { panic(err) }
 	sessionID := created["result"].(map[string]any)["sessionId"].(string)
 
 	promptReq, _ := json.Marshal(map[string]any{
@@ -151,11 +163,13 @@ func main() {
 		"method":  "session/prompt",
 		"params":  map[string]any{"sessionId": sessionID, "prompt": "Check build status"},
 	})
-	prompted, err := server.HandleMessage(ctx, string(promptReq))
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(prompted["result"], server.SessionStatus(sessionID))
+	prompted, err := server.HandleRPC(ctx, string(promptReq))
+	if err != nil { panic(err) }
+	fmt.Println(prompted["result"].(map[string]any)["response"])
+
+	status, err := server.SessionStatus(ish.AcpSessionStatusRequest{SessionId: &sessionID})
+	if err != nil { panic(err) }
+	fmt.Println("Status:", *status.Status)
 }
 ```
 
@@ -165,25 +179,24 @@ func main() {
 ```csharp
 using System;
 using System.Text.Json;
-using System.Threading.Tasks;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var server = new ACPServer(client, prompt => Task.FromResult($"handled: {prompt}"));
+using var server = new ACPServer(client, (prompt, sessionId, _) => $"handled: {prompt}");
 
-await server.HandleMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""");
-var created = await server.HandleMessageAsync("""{"jsonrpc":"2.0","id":2,"method":"session/create"}""");
-var sessionId = created.GetProperty("result").GetProperty("sessionId").GetString()!;
+server.HandleRPC("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""");
+var created = server.HandleRPC("""{"jsonrpc":"2.0","id":2,"method":"session/create"}""");
+var sessionId = created!.Value.GetProperty("result").GetProperty("sessionId").GetString()!;
 
 var promptReq = JsonSerializer.Serialize(new
 {
     jsonrpc = "2.0",
     id = 3,
     method = "session/prompt",
-    @params = new { sessionId, prompt = "Check build status" }
+    @params = new { sessionId, prompt = "Check build status" },
 });
-var prompted = await server.HandleMessageAsync(promptReq);
-Console.WriteLine(prompted.GetProperty("result").GetProperty("response").GetString());
+var prompted = server.HandleRPC(promptReq);
+Console.WriteLine(prompted!.Value.GetProperty("result").GetProperty("response").GetString());
 Console.WriteLine($"Status: {server.SessionStatus(sessionId)}");
 ```
 
@@ -191,38 +204,24 @@ Console.WriteLine($"Status: {server.SessionStatus(sessionId)}");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.AgentProtocols;
+import io.github.ishharness.ACPServer;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
-import java.util.concurrent.CompletableFuture;
+import java.util.Map;
 
 public class AcpExample {
   public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-        var server =
-            new AgentProtocols.ACPServer(
-                client, prompt -> CompletableFuture.completedFuture("handled: " + prompt))) {
-      server
-          .handleMessage("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}")
-          .toCompletableFuture()
-          .join();
-      JsonNode created =
-          server
-              .handleMessage("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}")
-              .toCompletableFuture()
-              .join();
-      String sessionId = created.path("result").path("sessionId").asText();
+    try (var ish = IshClient.load();
+        var server = new ACPServer(ish.ops(), (prompt, sessionId) -> "handled: " + prompt)) {
+      server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
+      var created = server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}");
+      var sessionId = (String) ((Map<?, ?>) created.get("result")).get("sessionId");
 
-      JsonNode prompted =
-          server
-              .handleMessage(
-                  "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\""
-                      + sessionId
-                      + "\",\"prompt\":\"Check build status\"}}")
-              .toCompletableFuture()
-              .join();
-      System.out.println(prompted.path("result").path("response").asText());
+      var prompted =
+          server.handleRPC(
+              "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\""
+                  + sessionId
+                  + "\",\"prompt\":\"Check build status\"}}");
+      System.out.println(((Map<?, ?>) prompted.get("result")).get("response"));
       System.out.println("Status: " + server.sessionStatus(sessionId));
     }
   }
@@ -232,8 +231,6 @@ public class AcpExample {
 </TabItem>
 </Tabs>
 
-## Handle ACP messages programmatically
-
-In Python, TypeScript, Go, C#, and Java, `ACPServer` wraps Rust's shared ACP session state (`AcpSessionManager`) around your agent prompt callback. In Rust, `AcpSessionManager` manages JSON-RPC session initialization, status tracking, and prompt dispatch directly:
+For more protocol integrations, see the [protocol overview](./).
 
 

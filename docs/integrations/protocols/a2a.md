@@ -9,8 +9,15 @@ import TabItem from '@theme/TabItem';
 
 # Agent-to-Agent (A2A) Messaging
 
-A2A lets agents exchange correlated JSON messages. Configure message and byte limits to bound queued work.
+A2A lets agents exchange correlated JSON messages. Rust owns the message log, routing, and size limits; your SDK registers the endpoint handlers that answer messages.
 
+- Configure `max_messages` and `max_bytes` to bound the history the router keeps.
+- A message has a `sender`, a `recipient`, an `action` (`query`, `delegate`, `handoff`, `response`, or `event`), a JSON `payload`, and a `correlation_id` that links a request to its response.
+- Sending a message to a registered endpoint runs its handler and returns the handler's result. An unknown recipient or a full history comes back as the response status.
+
+## Register a handler and send a message
+
+Register a named peer endpoint on `A2ARouter`, then create and send a message to it. The Rust example uses `A2AMessageLog` directly to create and record correlated messages; the SDK routers add host endpoint handlers on top of it.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -26,7 +33,7 @@ async def main() -> None:
         return {"status": "approved", "pr": message.payload["pr"]}
 
     router.register_endpoint("reviewer", handle_review)
-    response = await router.request("planner", "reviewer", "review_pr", {"pr": 42})
+    response = await router.request("planner", "reviewer", "delegate", {"pr": 42})
     print("Response:", response)
     print("History count:", len(router.get_history()))
 
@@ -48,9 +55,10 @@ try {
     pr: (message.payload as { pr: number }).pr,
   }));
 
-  const response = await router.request("planner", "reviewer", "review_pr", { pr: 42 });
+  const message = router.createMessage("planner", "reviewer", "delegate", { pr: 42 });
+  const response = await router.send(message);
   console.log("Response:", response);
-  console.log("History:", router.history());
+  console.log("History count:", router.history().length);
 } finally {
   router.close();
   client.close();
@@ -70,7 +78,7 @@ fn main() {
     let msg = log.create_message(
         "planner",
         "reviewer",
-        "review_pr",
+        "delegate",
         json!({ "pr": 42 }),
         Some("corr-pr-42"),
     );
@@ -91,34 +99,41 @@ import (
 	"context"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
+	client, err := ish.Open("")
+	if err != nil { panic(err) }
 	defer client.Close()
 
-	maxMsgs := 100
-	router, err := ish.NewA2ARouter(client, &maxMsgs, nil)
-	if err != nil {
-		panic(err)
-	}
+	router, err := ish.NewA2ARouter(client, ish.A2aCreateRequest{
+		MaxMessages: new(int64(100)),
+		MaxBytes:    new(int64(1024 * 1024)),
+	})
+	if err != nil { panic(err) }
 	defer router.Close()
 
-	_ = router.RegisterEndpoint("reviewer", func(ctx context.Context, msg map[string]any) (any, error) {
+	err = router.RegisterEndpoint("reviewer", func(ctx context.Context, msg map[string]any) (any, error) {
 		payload, _ := msg["payload"].(map[string]any)
 		return map[string]any{"status": "approved", "pr": payload["pr"]}, nil
 	})
+	if err != nil { panic(err) }
 
-	response, err := router.Request(context.Background(), "planner", "reviewer", "review_pr", map[string]any{"pr": 42})
-	if err != nil {
-		panic(err)
-	}
-	history, _ := router.History("", nil)
-	fmt.Println("Response:", response, "History:", len(history))
+	message, err := router.CreateMessage(ish.A2aMessageCreateRequest{
+		Sender:    new("planner"),
+		Recipient: new("reviewer"),
+		Action:    new("delegate"),
+		Payload:   map[string]any{"pr": 42},
+	})
+	if err != nil { panic(err) }
+	response, err := router.Send(context.Background(), message)
+	if err != nil { panic(err) }
+
+	history, err := router.History(ish.A2aHistoryRequest{})
+	if err != nil { panic(err) }
+	fmt.Println("Response:", response.Status, response.Result)
+	fmt.Println("History count:", len(history.Messages))
 }
 ```
 
@@ -127,20 +142,19 @@ func main() {
 
 ```csharp
 using System;
-using System.Threading.Tasks;
 using Ish.Harness;
 
 using var client = new IshClient();
 using var router = new A2ARouter(client, maxMessages: 100, maxBytes: 1024 * 1024);
 
-router.RegisterEndpoint("reviewer", msg =>
+router.RegisterEndpoint("reviewer", (msg, _) =>
 {
     var pr = msg.GetProperty("payload").GetProperty("pr").GetInt32();
-    return ValueTask.FromResult<object?>(new { status = "approved", pr });
+    return new { status = "approved", pr };
 });
 
-var response = await router.RequestAsync("planner", "reviewer", "review_pr", new { pr = 42 });
-Console.WriteLine($"Response: {response}");
+var response = router.Request("planner", "reviewer", "delegate", new { pr = 42 });
+Console.WriteLine($"Response: {response.Status} {response.Result}");
 Console.WriteLine($"History count: {router.History().Count}");
 ```
 
@@ -148,31 +162,41 @@ Console.WriteLine($"History count: {router.History().Count}");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.AgentProtocols;
+import io.github.ishharness.A2ARouter;
+import io.github.ishharness.A2aCreateRequest;
+import io.github.ishharness.A2aMessageCreateRequest;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 public class A2aExample {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-        var router = new AgentProtocols.A2ARouter(client, 100)) {
+    try (var ish = IshClient.load();
+        var router =
+            new A2ARouter(
+                ish.ops(), A2aCreateRequest.builder().maxMessages(100L).maxBytes(1024L * 1024).build())) {
       router.registerEndpoint(
           "reviewer",
-          msg -> {
-            int pr = msg.path("payload").path("pr").asInt();
-            return CompletableFuture.completedFuture(
-                mapper.createObjectNode().put("status", "approved").put("pr", pr));
+          message -> {
+            var payload = (Map<?, ?>) message.get("payload");
+            return Map.of("status", "approved", "pr", payload.get("pr"));
           });
 
-      JsonNode response =
-          router.request("planner", "reviewer", "review_pr", Map.of("pr", 42)).join();
-      System.out.println("Response: " + response);
-      System.out.println("History count: " + router.history(null, null).size());
+      var created =
+          router.createMessage(
+              A2aMessageCreateRequest.builder()
+                  .sender("planner")
+                  .recipient("reviewer")
+                  .action("delegate")
+                  .payload(Map.of("pr", 42))
+                  .build());
+      Map<String, Object> message =
+          mapper.convertValue(created.message(), new TypeReference<Map<String, Object>>() {});
+      var response = router.send(message);
+      System.out.println("Response: " + response.status() + " " + response.result());
+      System.out.println("History count: " + router.history().messages().size());
     }
   }
 }
@@ -181,8 +205,6 @@ public class A2aExample {
 </TabItem>
 </Tabs>
 
-## Register a message handler
-
-Register named peer endpoints on `A2ARouter` (or `A2AMessageLog` in Rust) and dispatch correlated requests:
+For more protocol integrations, see the [protocol overview](./).
 
 
