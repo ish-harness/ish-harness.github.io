@@ -10,11 +10,21 @@ import TabItem from '@theme/TabItem';
 
 # Workflow Primitives
 
-Tools and durable workflow steps are shared runtime concepts exposed with
-language-idiomatic bindings. Python provides `@tool`, `@step`, and `@workflow`
-decorators; TypeScript, Go, C#, and Java configure `AgentTool` descriptors and
-`DurableWorkflow`; Rust uses `ToolBackend` and `run_durable_step`.
+Tools and durable workflow steps are shared runtime concepts with
+language-idiomatic bindings:
 
+| Language | Tools | Durable steps |
+| --- | --- | --- |
+| Python | `@tool` decorator, or a plain function | `@step` functions in a `DurableWorkflow` |
+| TypeScript | `ToolDefinition` objects | `DurableWorkflow.runHostStep` |
+| Rust | `ToolBackend` implementations | `run_durable_step` (`ish-workflows` crate) |
+| Go | `ish.AgentTool` | `client.WorkflowCallbackStepRunHandler` |
+| C# | `AgentTool` | `ish.WorkflowCallbackStepRunHandler` |
+| Java | `AgentRequest.tool(...)` | `ops().workflowCallbackStepRunHandler` |
+
+## Tool definitions
+
+This tool requires human approval before it runs:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -86,8 +96,8 @@ impl ToolBackend for UpdateAccountTool {
         }))
     }
 
-    fn requires_approval(&self) -> bool {
-        true
+    fn requires_approval(&self) -> Result<bool, String> {
+        Ok(true)
     }
 
     fn read_only(&self) -> bool {
@@ -109,23 +119,22 @@ impl ToolBackend for UpdateAccountTool {
 
 ```go
 updateAccountTool := ish.AgentTool{
-	Name:             "update_account",
-	Description:      "Update an account status after approval.",
-	RequiresApproval: ish.BoolPtr(true),
-	ReadOnly:         ish.BoolPtr(false),
-	Parameters: map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"account_id": map[string]any{"type": "string"},
-			"status":     map[string]any{"type": "string"},
+	Descriptor: ish.AgentRunRequestToolsItem{
+		Name:             "update_account",
+		Description:      new("Update an account status after approval."),
+		RequiresApproval: new(true),
+		ReadOnly:         new(false),
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"account_id": map[string]any{"type": "string"},
+				"status":     map[string]any{"type": "string"},
+			},
+			"required": []string{"account_id", "status"},
 		},
-		"required": []string{"account_id", "status"},
 	},
 	Execute: func(ctx context.Context, args map[string]any) (any, error) {
-		return map[string]any{
-			"account_id": args["account_id"],
-			"status":     args["status"],
-		}, nil
+		return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
 	},
 }
 ```
@@ -171,7 +180,7 @@ request.tool(
     "update_account",
     "Update an account status after approval.",
     schema,
-    args -> Map.of(
+    (IshClient.ToolHandler) args -> Map.of(
         "account_id", args.path("account_id").asText(),
         "status", args.path("status").asText()),
     new IshClient.AgentToolOptions().requiresApproval(true).readOnly(false));
@@ -180,40 +189,61 @@ request.tool(
   </TabItem>
 </Tabs>
 
-## Tool definitions
+### Schema inference
 
-In Python, `@tool` infers the tool name, description, and JSON Schema from type
-annotations and docstrings. Other languages pass explicit JSON Schema
-definitions or Rust `ToolBackend` implementations with the same safety and
-scheduling metadata (`requires_approval`, `read_only`, `return_direct`,
-`secret_inputs`, `unfoldable`, `mutates`, `parallel_safe`):
+In Python, a plain function passed as a tool, `tool(fn)`, or a bare `@tool`
+gets its name, description, and JSON Schema inferred. Python reads the facts
+off the function (name, docstring, parameter annotations, and defaults). Rust
+applies the rules through the shared `tool.schema_from_signature` operation.
+Explicit `name=`, `description=`, and `parameters_schema=` always win.
 
+TypeScript exports the same rules as
+`toolSchemaFromSignature(client, fn, explicit?)`, which turns function facts
+into a tool name, description, and parameters schema.
 
+Go, C#, Java, and Rust tools pass an explicit JSON Schema or implement
+`ToolBackend`. Every language carries the same safety and scheduling metadata:
+`requires_approval`, `read_only`, `return_direct`, `secret_inputs`,
+`unfoldable`, `mutates`, and `parallel_safe`.
 
 ## Durable workflow steps
 
-Steps accept `retries`, `backoff_seconds`, and `backoff_factor` evaluated by the
-shared Rust `RetryPolicy`. Retry callbacks may run more than once, so keep
-external side effects idempotent:
+Steps accept `retries`, `backoff_seconds`, and `backoff_factor`, evaluated by
+the shared Rust `RetryPolicy`. A retried callback may run more than once, so
+keep external side effects idempotent.
+
+Each example runs the `validate_record` step of the `record_check` workflow
+with two retries:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SQLiteLogger, step, workflow
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+import asyncio
+from ish import DurableWorkflow, SQLiteLogger, step
 
 
 @step(retries=2, backoff_seconds=0.5)
-async def validate_record(record_id: str) -> dict[str, str]:
-    return {"record_id": record_id, "status": "valid"}
+async def validate_record(state: dict) -> dict:
+    return {**state, "status": "valid"}
 
 
-@workflow(name="record_check", persistence=logger)
-async def record_check(record_id: str) -> dict[str, str]:
-    return await validate_record(record_id)
+async def main() -> None:
+    logger = SQLiteLogger(db_path="./data/workflow.db")
+    record_check = DurableWorkflow([validate_record], name="record_check", persistence=logger)
+    try:
+        result = await record_check.run({"record_id": "rec-1"}, workflow_id="record_check-rec-1")
+        print(result)  # {'record_id': 'rec-1', 'status': 'valid'}
+    finally:
+        await record_check.close()
+        await logger.close()
+
+
+asyncio.run(main())
 ```
+
+The `@workflow` decorator is different: it wraps a function as an
+agent-callable primitive, not a durable workflow.
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
@@ -231,7 +261,7 @@ const result = await wf.runHostStep(
     const { record_id } = input as { record_id: string };
     return { record_id, status: "valid" };
   },
-  { retries: 2, backoffSeconds: 0.5 },
+  { stepKey: "validate-rec-1", retries: 2, backoffSeconds: 0.5 },
 );
 console.log(result);
 
@@ -244,8 +274,8 @@ client.close();
 
 ```rust
 use async_trait::async_trait;
-use ish_harness::persistence::SqliteWalLogger;
-use ish_harness::workflows::{run_durable_step, StepFn};
+use ish_harness::{SqliteWalLogger, StepFn};
+use ish_workflows::run_durable_step; // add the ish-workflows crate
 use serde_json::{json, Value};
 
 struct ValidateRecord;
@@ -264,10 +294,10 @@ let result = run_durable_step(
     "validate_record",
     "validate-rec-1",
     json!({ "record_id": "rec-1" }),
-    false,
-    2,
-    0.5,
-    2.0,
+    false, // requires_approval
+    2,     // retries
+    0.5,   // backoff_seconds
+    2.0,   // backoff_factor
     &ValidateRecord,
 )
 .await?;
@@ -277,63 +307,83 @@ let result = run_durable_step(
   <TabItem value="go" label="Go">
 
 ```go
-wf, err := ish.NewDurableWorkflow(client, "record_check", "./data/workflow.db")
+store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/workflow.db")})
 if err != nil {
 	panic(err)
 }
-defer wf.Close()
+defer store.Close()
 
-result, err := wf.RunHostStep(
-	ctx,
-	"validate_record",
-	map[string]any{"record_id": "rec-1"},
-	func(_ context.Context, input any) (any, error) {
-		m := input.(map[string]any)
-		return map[string]any{"record_id": m["record_id"], "status": "valid"}, nil
-	},
-	ish.HostDurableStepOptions{Retries: 2, BackoffSeconds: 0.5},
-)
+result, err := client.WorkflowCallbackStepRunHandler(ctx, ish.WorkflowCallbackStepRunRequest{
+	Handle:         store.Handle,
+	WorkflowId:     "record_check",
+	StepName:       "validate_record",
+	StepKey:        "validate-rec-1",
+	Input:          map[string]any{"record_id": "rec-1"},
+	Retries:        new(int64(2)),
+	BackoffSeconds: new(0.5),
+}, func(_ context.Context, input any) (any, error) {
+	m := input.(map[string]any)
+	return map[string]any{"record_id": m["record_id"], "status": "valid"}, nil
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Output)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "record_check", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"record_id":"rec-1"}""");
+using var ish = new IshClient();
+using var store = new PersistenceStore(ish, new PersistenceCreateRequest { Path = "./data/workflow.db" });
 
-var result = await wf.RunHostStepAsync(
-    "validate_record",
-    inputDoc.RootElement,
-    (input, _) => ValueTask.FromResult<object?>(new
+var result = ish.WorkflowCallbackStepRunHandler(
+    new WorkflowCallbackStepRunRequest
+    {
+        Handle = store.Handle,
+        WorkflowId = "record_check",
+        StepName = "validate_record",
+        StepKey = "validate-rec-1",
+        Input = new { record_id = "rec-1" },
+        Retries = 2,
+        BackoffSeconds = 0.5,
+    },
+    input => new
     {
         record_id = input.GetProperty("record_id").GetString(),
         status = "valid",
-    }),
-    new HostDurableStepOptions(Retries: 2, BackoffSeconds: 0.5));
+    });
+Console.WriteLine(result.Output);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableWorkflow;
+import io.github.ishharness.IshClient;
+import io.github.ishharness.PersistenceCreateRequest;
+import io.github.ishharness.PersistenceStore;
+import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
-try (var wf = new DurableWorkflow(client, "record_check", "./data/workflow.db")) {
-    var input = new ObjectMapper().createObjectNode().put("record_id", "rec-1");
-    var opts = new DurableWorkflow.HostStepOptions(null, null, false, 2, 0.5, 2.0);
-    var result = wf.runHostStepSync(
-        "validate_record",
-        input,
-        in -> Map.of("record_id", in.path("record_id").asText(), "status", "valid"),
-        opts);
-    System.out.println(result);
+try (var client = IshClient.load();
+     var store = new PersistenceStore(client.ops(),
+         PersistenceCreateRequest.builder().path("./data/workflow.db").build())) {
+  var request = WorkflowCallbackStepRunRequest.builder()
+      .handle(store.handle())
+      .workflowId("record_check")
+      .stepName("validate_record")
+      .stepKey("validate-rec-1")
+      .input(Map.of("record_id", "rec-1"))
+      .retries(2L)
+      .backoffSeconds(0.5)
+      .build();
+  var result = client.ops().workflowCallbackStepRunHandler(request, input ->
+      Map.of("record_id", input.path("record_id").asText(), "status", "valid"));
+  System.out.println(result.output());
 }
 ```
 

@@ -15,12 +15,12 @@ conditionally updating, and deleting records. ISH applies the same persistence
 rules regardless of which database stores those records. ISH does not bundle a
 driver for PostgreSQL, SQL Server, Redis, or another external database.
 
-
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ConnectorPersistence
+from ish import Agent, ConnectorPersistence
+
 
 class Store:
     def get(self, collection, key): ...
@@ -30,65 +30,108 @@ class Store:
     def delete(self, collection, key): ...
 
 store = ConnectorPersistence(Store())
-agent = Agent(model=model, persistence=store)
+agent = Agent(model="gpt-4o-mini", persistence=store)
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
+import { Agent, IshClient, PersistenceStore, type StorageConnector } from "ish-harness";
+
+declare const connector: StorageConnector; // for example, PostgresConnector below
+
+const client = new IshClient();
 const store = PersistenceStore.fromConnector(client, connector, {
   mode: "DiskSync", capacity: 1024, overflowPolicy: "Reject",
 });
-const agent = new Agent({ model, persistence_handle: store.handle });
+const agent = new Agent();
+const result = await agent.run("Summarize today's deployment checklist.", {
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  persistence_handle: store.handle,
+});
+console.log(result.content);
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
+use std::sync::Arc;
+use ish_harness::persistence::{InMemoryStorageConnector, OverflowPolicy, SqliteWalLogger, WalMode};
+
+// Replace InMemoryStorageConnector with your own StorageConnector implementation.
+let connector = InMemoryStorageConnector::new();
 let wal = SqliteWalLogger::from_connector(
-    std::sync::Arc::new(connector), WalMode::DiskSync, 1024, OverflowPolicy::Reject,
+    Arc::new(connector), WalMode::DiskSync, 1024, OverflowPolicy::Reject,
 );
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.NewConnectorPersistenceStore(client, connector, "DiskSync", 1024, "Reject")
-if err != nil { return err }
+// connector implements ish.StorageConnector: Get, Put, PutIf, Scan, and Delete.
+store, err := client.OpenStorageConnector(ctx, ish.PersistenceOpenConnectorRequest{
+	Mode:           new(ish.PersistenceOpenConnectorRequestModeDiskSync),
+	Capacity:       new(int64(1024)),
+	OverflowPolicy: new(ish.PersistenceOpenConnectorRequestOverflowPolicyReject),
+}, connector)
+if err != nil {
+	return err
+}
 defer store.Close()
+// Pass &store.Handle as AgentRunRequest.PersistenceHandle.
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using var store = PersistenceStore.FromConnector(
-    client, connector, "DiskSync", 1024, "Reject");
+// connector implements IStorageConnector: Get, Put, PutIf, Scan, and Delete.
+using var store = client.OpenStorageConnector(new PersistenceOpenConnectorRequest
+{
+    Mode = PersistenceOpenConnectorRequestMode.DiskSync,
+    Capacity = 1024,
+    OverflowPolicy = PersistenceOpenConnectorRequestOverflowPolicy.Reject,
+}, connector);
+// Pass store.Handle as AgentRunRequest.PersistenceHandle.
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-try (var store = PersistenceStore.fromConnector(
-        client, connector, "DiskSync", 1024, "Reject")) {
+// connector implements IStorageConnector: get, put, putIf, scan, and delete.
+try (var store = client.ops().openStorageConnector(PersistenceOpenConnectorRequest.builder()
+        .mode(PersistenceOpenConnectorRequestMode.DISKSYNC)
+        .capacity(1024L)
+        .overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy.REJECT)
+        .build(), connector)) {
     // Pass store.handle() to agents or durable workflows.
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## Connector contract
 
-Implement `get`, `put`, `put_if`, `query`, and `delete` for the logical collections used by the runtime. Records are JSON objects and keys are opaque strings. `put_if` must be atomic:
+Implement five operations for the logical collections used by the runtime.
+Records are JSON objects and keys are opaque strings.
+
+| SDK | Operations |
+| --- | --- |
+| Python, TypeScript, Rust | `get`, `put`, `put_if` (`putIf`), `query`, `delete` |
+| Go, C#, Java | `Get`, `Put`, `PutIf`, `Scan`, `Delete` (Java: lower-case names). Rust applies query filters, ordering, and limits to what `Scan` returns. |
+
+`put_if` must be atomic:
 
 - With no expected version, insert only if the key is absent. Return `false` if another record already uses the key.
 - With an expected version, replace the record only if its current version matches. Advance the version as part of the same update and return `false` if another writer changed it first.
-- `query` applies exact field filters, optional field ordering, direction, and limit. Preserve deterministic ordering when values compare equally by using the key as a tie-breaker.
+- `query` applies exact field filters, optional field ordering, direction, and
+  limit. Preserve deterministic ordering when values compare equally by using
+  the key as a tie-breaker. (`Scan` returns every record in the collection.)
 
 Use a transaction or the database's compare-and-set primitive. Do not implement `put_if` as a separate read followed by a write.
 
@@ -98,9 +141,11 @@ The SDK constructors create a persistence handle. Agents, durable workflows,
 approval snapshots, and saved run progress then use the connector through the
 same persistence rules as SQLite.
 
-
-
-The connector must be safe for concurrent calls. TypeScript connectors may return a value synchronously or a `Promise` during asynchronous agent and workflow execution. Close the persistence store when its users are finished; this releases the native callback registration and invokes the host cleanup hook once.
+The connector must be safe for concurrent calls. TypeScript connectors may
+return a value synchronously or a `Promise` during asynchronous agent and
+workflow execution. Close the persistence store when its users are finished;
+this releases the native callback registration and invokes the host cleanup
+hook once.
 
 ## PostgreSQL with `pg`
 
@@ -118,6 +163,7 @@ CREATE TABLE ish_records (
 
 ```typescript
 import type { Pool } from "pg";
+import type { StorageConnector, StorageInteger, StorageJsonObject } from "ish-harness";
 
 class PostgresConnector implements StorageConnector {
   constructor(private pool: Pool) {}
@@ -127,13 +173,13 @@ class PostgresConnector implements StorageConnector {
       [collection, key]);
     return r.rows[0]?.record ?? null;
   }
-  async put(collection: string, key: string, record: JsonObject) {
+  async put(collection: string, key: string, record: StorageJsonObject) {
     await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
       VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
       ON CONFLICT(collection,record_key) DO UPDATE SET
       revision=EXCLUDED.revision, record=EXCLUDED.record`, [collection,key,record]);
   }
-  async putIf(collection: string, key: string, record: JsonObject, expected?: number) {
+  async putIf(collection: string, key: string, record: StorageJsonObject, expected?: StorageInteger) {
     if (expected === undefined) {
       const r = await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
         VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
@@ -144,7 +190,7 @@ class PostgresConnector implements StorageConnector {
       WHERE collection=$1 AND record_key=$2 AND revision=$3`, [collection,key,expected,record]);
     return r.rowCount === 1;
   }
-  async query(collection: string, filters: JsonObject, orderBy?: string, descending=false, limit?: number) {
+  async query(collection: string, filters: StorageJsonObject, orderBy?: string, descending = false, limit?: StorageInteger) {
     const params: unknown[] = [collection];
     const predicates = Object.entries(filters).map(([path, value]) => {
       params.push(path, JSON.stringify(value));
@@ -166,7 +212,7 @@ class PostgresConnector implements StorageConnector {
       sql += ` LIMIT $${params.length}`;
     }
     const r = await this.pool.query(sql, params);
-    return r.rows.map((row) => row.record);
+    return r.rows.map((row: { record: StorageJsonObject }) => row.record);
   }
   async delete(collection: string, key: string) {
     const r = await this.pool.query("DELETE FROM ish_records WHERE collection=$1 AND record_key=$2", [collection,key]);
@@ -214,9 +260,12 @@ return 1
 
 For insertion, use `SET key json NX` and map a nil reply to `false`. Implement `query` with a collection index (for example, a Redis Set of record keys) rather than scanning unrelated keys. Ensure writes to the record and collection index are transactional, such as with Lua or `MULTI/EXEC` and watched keys.
 
-## Backward compatibility
+## Choosing SQLite or a connector
 
-Python's `SQLPersistence` remains a `sqlite:` DSN convenience wrapper around the shared SQLite WAL logger. It does not select PostgreSQL or MySQL drivers. Use `StorageConnector` when an existing external database or connection pool should own persistence records.
+The built-in SQLite backend (`SQLiteLogger` in Python, `PersistenceStore` in
+the other SDKs) does not select PostgreSQL or MySQL drivers. Use a
+`StorageConnector` when an existing external database or connection pool should
+own persistence records.
 
 See [SQLite storage](./sqlite-wal) for local durability settings and
 [Approval snapshots](./state-snapshots) for pausing and safely resuming a run.

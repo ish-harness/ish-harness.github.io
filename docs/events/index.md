@@ -10,11 +10,33 @@ import TabItem from '@theme/TabItem';
 
 # Messaging
 
-Messaging is a delivery channel agents can use to exchange context. Use EventBus to notify live subscribers or send an agent an inbox message; use a mailbox when work needs queueing, and choose SQLite-backed delivery when it must survive a process restart. Unlike [ContextStore](../context), messaging delivers events instead of exposing shared named values that agents can query or update. For example, update a shared deployment record in `ContextStore`, then publish an event telling the reviewer agent to re-check it.
+Messaging is a delivery channel agents can use to exchange context:
 
+- Use the **event bus** to notify live subscribers or send an agent an inbox
+  message.
+- Use a **mailbox** when work needs queueing.
+- Use **SQLite-backed delivery** when queued messages must survive a process
+  restart.
+
+Unlike [ContextStore](../context), messaging delivers events instead of
+exposing shared named values that agents can query or update. For example,
+update a shared deployment record in `ContextStore`, then publish an event
+telling the reviewer agent to re-check it.
+
+The names differ by SDK:
+
+| SDK | Event bus | Bounded mailbox | Durable mailbox |
+| --- | --- | --- | --- |
+| Python, TypeScript | `EventBus` | `BoundedMailbox` | `DurableMailbox` |
+| Rust | `EventBus` | `BoundedMailbox` | `SqliteMailbox` |
+| Go, C# | `EventsCreateHandle` | `EventsMailboxCreateHandle` | `EventsDurableMailboxOpenHandle` |
+| Java | `ops().eventsCreateHandle` | `ops().eventsMailboxCreateHandle` | `ops().eventsDurableMailboxOpenHandle` |
+
+In Go, C#, and Java, polling a subscription is a client operation
+(`EventsPoll` / `eventsPoll`), not a method on the events handle.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
 from ish import EventBus
@@ -26,8 +48,8 @@ page = bus.poll(sub)
 print(page["messages"])
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
 import { EventBus, IshClient } from "ish-harness";
@@ -44,8 +66,8 @@ bus.close();
 client.close();
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::EventBus;
@@ -59,8 +81,8 @@ if let Ok(msg) = rx.try_recv() {
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
 package main
@@ -68,84 +90,87 @@ package main
 import (
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	bus, err := ish.NewEventBus(client, nil, 0)
+	bus, _, err := client.EventsCreateHandle(ish.EventsCreateRequest{})
 	if err != nil {
 		panic(err)
 	}
 	defer bus.Close()
 
-	sub, err := bus.Subscribe(ish.StringPtr("build.*"))
+	sub, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
 	if err != nil {
 		panic(err)
 	}
-	if _, err = bus.Publish("build.api", map[string]any{"status": "complete"}, ish.StringPtr("builder")); err != nil {
+	if _, err := bus.Publish(ish.EventsPublishRequest{
+		Topic:   new("build.api"),
+		Payload: map[string]any{"status": "complete"},
+		Source:  new("builder"),
+	}); err != nil {
 		panic(err)
 	}
-	page, err := bus.Poll(sub, nil)
+	page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: sub.Subscription})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(page)
+	fmt.Println(page.Messages) // JSON payload strings
 }
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var bus = new EventBus(client);
+using var ish = new IshClient();
+using var bus = ish.EventsCreateHandle(new EventsCreateRequest());
 
-var sub = bus.Subscribe("build.*");
-using var payload = JsonDocument.Parse("{\"status\":\"complete\"}");
-bus.Publish("build.api", payload.RootElement, source: "builder");
+var sub = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
+bus.Publish(new EventsPublishRequest
+{
+    Topic = "build.api",
+    Payload = new { status = "complete" },
+    Source = "builder",
+});
 
-var page = bus.Poll(sub);
-Console.WriteLine(page);
+var page = ish.EventsPoll(new EventsPollRequest { Subscription = sub.Subscription });
+Console.WriteLine(string.Join(", ", page.Messages));
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
+import io.github.ishharness.EventsPollRequest;
+import io.github.ishharness.EventsPublishRequest;
+import io.github.ishharness.EventsSubscribeRequest;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import java.util.Map;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var bus = new EventBus(client)) {
-    String sub = bus.subscribe("build.*");
-    var payload = new ObjectMapper().createObjectNode().put("status", "complete");
-    bus.publish("build.api", payload, "builder");
-    var page = bus.poll(sub);
-    System.out.println(page);
+try (var ish = IshClient.load();
+     var bus = ish.ops().eventsCreateHandle()) {
+  var sub = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
+  bus.publish(EventsPublishRequest.builder()
+      .topic("build.api")
+      .payload(Map.of("status", "complete"))
+      .source("builder")
+      .build());
+  var page = ish.ops().eventsPoll(EventsPollRequest.builder().subscription(sub.subscription()).build());
+  System.out.println(page.messages());
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
-
-| Need | Use | Default lifetime |
-| --- | --- | --- |
-| Notify subscribers or message an agent in the running process | `EventBus` | Process memory; subscribers can miss delivery while disconnected |
-| Queue messages with a size limit | `BoundedMailbox` | Process memory; applies the configured overflow policy |
-| Keep queued messages across restarts | `SqliteMailbox` / `DurableMailbox` | SQLite database when configured |
-
-EventBus delivers notifications and targeted inbox messages; it does not hold shared mutable state. Use [ContextStore](../context) for shared facts and documents. Choose the SQLite mailbox only for queued messages that need to survive restart.
 
 ## How event delivery works
 
@@ -162,10 +187,13 @@ flowchart LR
 
 | Need | Choose | Delivery and recovery | Best for |
 | --- | --- | --- | --- |
-| Notify listeners in one process | `EventBus` | In-memory; subscribers can miss events while disconnected | Live updates and coordination |
-| Queue work with a size limit | `BoundedMailbox` | Applies the configured overflow policy | Backpressure in a running service |
-| Resume queued messages after restart | `SqliteMailbox` / `DurableMailbox` | Persists messages and claim state in SQLite | Durable background work |
+| Notify listeners in one process | Event bus | In-memory; subscribers can miss events while disconnected | Live updates and coordination |
+| Queue work with a size limit | Bounded mailbox | Applies the configured overflow policy | Backpressure in a running service |
+| Resume queued messages after restart | Durable (SQLite) mailbox | Persists messages and claim state in SQLite | Durable background work |
 
-An event communicates that something happened or asks another agent to act. It is not a shared key-value document: use `ContextStore` for state that agents need to read and update. EventBus subscriptions and inboxes are process-local; `SqliteMailbox` persists queued messages and claim state across restarts.
+An event communicates that something happened or asks another agent to act.
+It is not a shared key-value document: use `ContextStore` for state that agents
+need to read and update. Event bus subscriptions and inboxes are process-local;
+the durable mailbox persists queued messages and claim state across restarts.
 
 See [Messaging Details](./event-bus) for publishing, subscriptions, agent inboxes, bounded queues, and durable delivery.

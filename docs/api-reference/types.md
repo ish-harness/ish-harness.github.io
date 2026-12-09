@@ -10,11 +10,10 @@ import TabItem from '@theme/TabItem';
 
 # Types, Error Signals
 
-The core runtime uses a consistent JSON schema for `AgentResult`, `StreamEvent`,
+The core runtime uses one JSON schema for `AgentResult`, `StreamEvent`,
 `ChatMessage`, `ToolCall`, `ModelResponse`, approval interruptions, and budget
 errors across all six SDKs. Host SDKs wrap these contracts in native structs,
 records, interfaces, and exceptions.
-
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -29,9 +28,9 @@ async def run_checked(agent: Agent, prompt: str) -> None:
         result = await agent.run(prompt)
         print(result.content, result.total_tokens)
     except ApprovalRequired as signal:
-        print(f"Approval required: {signal.tool_name} ({signal.snapshot_id})")
+        print(f"Approval required: {signal.action.name} ({signal.snapshot_id})")
     except BudgetExceededError as err:
-        print(f"Budget exceeded ({err.metric}): {err.current_value} > {err.limit}")
+        print(f"Budget exceeded: {err.reason} (tokens={err.total_tokens}, cost=${err.total_cost_usd:.4f})")
 ```
 
   </TabItem>
@@ -41,20 +40,21 @@ async def run_checked(agent: Agent, prompt: str) -> None:
 import {
   Agent,
   ApprovalRequiredError,
-  DataPlanePolicyViolationError,
+  type AgentOptions,
   type AgentResult,
+  type IshError,
 } from "ish-harness";
 
-async function runChecked(agent: Agent, prompt: string): Promise<void> {
+async function runChecked(agent: Agent, prompt: string, options: AgentOptions): Promise<void> {
   try {
-    const result: AgentResult = await agent.run(prompt);
+    const result: AgentResult = await agent.run(prompt, options);
     console.log(result.content, result.total_tokens);
   } catch (err) {
     if (err instanceof ApprovalRequiredError) {
       console.log(`Approval required: ${err.action.name} (${err.snapshotId})`);
-    } else if (err instanceof DataPlanePolicyViolationError) {
-      console.error(`Policy denied: ${err.message}`);
     } else {
+      const ishErr = err as IshError;
+      console.error(`ISH error [${ishErr.code ?? "unknown"}]: ${ishErr.message}`);
       throw err;
     }
   }
@@ -84,16 +84,16 @@ async fn inspect_run(agent: &Agent, prompt: &str) -> Result<(), String> {
   <TabItem value="go" label="Go">
 
 ```go
-result, err := agent.Run(ctx, prompt)
+result, err := agent.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: new(prompt)}})
 if err != nil {
-	var ishErr *ish.IshError
+	var ishErr *ish.Error
 	if errors.As(err, &ishErr) {
 		fmt.Printf("ISH error [%s]: %s\n", ishErr.Code, ishErr.Message)
 		return
 	}
 	panic(err)
 }
-fmt.Println(result["content"], result["total_tokens"])
+fmt.Println(result.Content, result.TotalTokens)
 ```
 
   </TabItem>
@@ -104,16 +104,16 @@ using Ish.Harness;
 
 try
 {
-    var result = client.Run(request);
+    var result = ish.Run(request);
     Console.WriteLine(result.GetProperty("content").GetString());
 }
-catch (ApprovalRequiredException ex)
+catch (IshException ex) when (ex.Code == "approval_required")
 {
-    Console.WriteLine($"Approval required: {ex.Action} ({ex.SnapshotId})");
+    Console.WriteLine($"Approval required: {ex.Message}");
 }
 catch (IshException ex)
 {
-    Console.Error.WriteLine($"ISH error: {ex.Message}");
+    Console.Error.WriteLine($"ISH error [{ex.Code}]: {ex.Message}");
 }
 ```
 
@@ -121,13 +121,13 @@ catch (IshException ex)
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
+import io.github.ishharness.IshException;
 
 try {
   var result = client.runAgent(request);
   System.out.println(result.path("content").asText());
-} catch (IshClient.IshException ex) {
-  System.err.println("ISH error: " + ex.getMessage());
+} catch (IshException ex) {
+  System.err.println("ISH error [" + ex.code() + "]: " + ex.getMessage());
 }
 ```
 
@@ -136,14 +136,23 @@ try {
 
 ## Results, approvals, runtime errors
 
-Python, TypeScript, and C# provide dedicated exception/error types for agent approval interrupts (`ApprovalRequired`, `ApprovalRequiredError`, `ApprovalRequiredException`).
-Go and Java surface invocation failures through their normal SDK error
-types. Durable workflow step approval is returned as a `pending_approval`
-result with a snapshot ID in the host SDKs; inspect that result before resuming.
+Python and TypeScript have dedicated approval interrupt types for agent runs:
+`ApprovalRequired` and `ApprovalRequiredError`.
 
+The other host SDKs report every Rust failure through one error type that
+carries a code:
 
+- **Go**: `*ish.Error` (`Code`, `Message`).
+- **C#**: `IshException` (`Code`, `ResponseJson`). An approval interrupt has
+  `Code == "approval_required"`.
+- **Java**: `io.github.ishharness.IshException` (`code()`, `details()`,
+  `responseJson()`).
 
----
+Go's `*ish.ApprovalRequiredError` and C#'s `ApprovalRequiredException` belong
+to the HTTP server adapters, not to direct agent runs.
+
+Durable workflow step approval is returned as a `pending_approval` result with
+a snapshot ID in the host SDKs. Inspect that result before resuming.
 
 ## Core shared fields
 
@@ -155,12 +164,10 @@ result with a snapshot ID in the host SDKs; inspect that result before resuming.
 | `ToolCall` | `id`, `name`, `arguments` |
 | `ModelResponse` | `content`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `model` |
 
----
-
 ## Error signal catalog
 
 | Condition | Python / TypeScript | Rust / Go | C# / Java |
 | --- | --- | --- | --- |
-| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.IshError` | `ApprovalRequiredException` (C#) / `IshException` (Java) |
-| Workflow step approval | `ApprovalRequired` in Python; other SDKs return a `pending_approval` result with `snapshot_id` | `WorkflowStepOutcome::PendingApproval` | `pending_approval` result with `snapshot_id` |
-| Policy denial or native ABI failure | `DataPlanePolicyViolationError` / runtime error | `Err(...)` / `*ish.IshError` | `IshException` |
+| Human approval interrupt | `ApprovalRequired` / `ApprovalRequiredError` | `Err(...)` / `*ish.Error` | `IshException` with code `approval_required` |
+| Workflow step approval | `ApprovalRequired` in Python; TypeScript returns a `pending_approval` result with `snapshot_id` | `WorkflowStepOutcome::PendingApproval` / `pending_approval` result | `pending_approval` result with `snapshot_id` |
+| Policy denial or native ABI failure | `DataPlanePolicyViolationError` (Python) / `IshError` (TypeScript) | `Err(...)` / `*ish.Error` | `IshException` |

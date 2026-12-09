@@ -9,8 +9,9 @@ import TabItem from '@theme/TabItem';
 
 # Scratchpad Storage
 
-Use different storage tools for different kinds of task data: shared facts, collaborative notes, large binary values, and workspace files. Each has a different lifetime and access pattern.
-
+Use different storage tools for different kinds of task data: shared facts,
+collaborative notes, large binary values, and workspace files. Each has a
+different lifetime and access pattern.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -18,11 +19,8 @@ Use different storage tools for different kinds of task data: shared facts, coll
 ```python
 from ish import ContextStore
 
-context = ContextStore(
-    initial_data={"project": "Revenue Forecast"},
-    storage_dir="./artifacts",
-)
-
+context = ContextStore(storage_dir="./artifacts")
+context.set("project", "Revenue Forecast")
 context.set("q3_revenue", 4_200_000, author="analyst")
 print(context.get("q3_revenue"))
 
@@ -78,31 +76,31 @@ package main
 import (
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	store, err := ish.NewContextStore(client, "./artifacts")
+	store, err := ish.NewContextStore(client, ish.ContextCreateRequest{StorageDir: new("./artifacts")}, nil)
 	if err != nil {
 		panic(err)
 	}
 	defer store.Close()
 
-	_, _ = store.SetWithRevision("q3_revenue", 4_200_000, nil, "analyst", "", nil)
-	if entry, ok, err := store.Get("q3_revenue"); err == nil && ok {
-		fmt.Println(entry["value"])
+	_, _ = store.Set(ish.ContextSetRequest{Key: "q3_revenue", Value: 4_200_000, Author: new("analyst")})
+	if entry, err := store.Get(ish.ContextGetRequest{Key: "q3_revenue"}); err == nil && entry != nil {
+		fmt.Println(entry.Value)
 	}
 
-	if _, err := store.WriteFile("summary.txt", "Q3 revenue: 4.2 million\n"); err != nil {
+	if _, err := store.WriteFile(ish.ContextFileWriteRequest{Filename: "summary.txt", Content: "Q3 revenue: 4.2 million\n"}); err != nil {
 		panic(err)
 	}
-	content, err := store.ReadFile("summary.txt")
+	content, err := store.ReadFile(ish.ContextFileReadRequest{Filename: "summary.txt"})
 	if err != nil {
 		panic(err)
 	}
@@ -117,30 +115,36 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var context = new ContextStore(client, "./artifacts");
+using var context = new ContextStore(client, new ContextCreateRequest { StorageDir = "./artifacts" }, null);
 
-context.Set("q3_revenue", 4_200_000, author: "analyst");
-Console.WriteLine(context.Get("q3_revenue")?.GetProperty("value").GetInt64());
+context.Set(new ContextSetRequest { Key = "q3_revenue", Value = 4_200_000, Author = "analyst" });
+Console.WriteLine(context.Get(new ContextGetRequest { Key = "q3_revenue" })?.Value);
 
-context.WriteFile("summary.txt", "Q3 revenue: 4.2 million\n");
-Console.WriteLine(context.ReadFile("summary.txt"));
+context.WriteFile(new ContextFileWriteRequest { Filename = "summary.txt", Content = "Q3 revenue: 4.2 million\n" });
+Console.WriteLine(context.ReadFile(new ContextFileReadRequest { Filename = "summary.txt" }));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.ContextCreateRequest;
+import io.github.ishharness.ContextFileReadRequest;
+import io.github.ishharness.ContextFileWriteRequest;
+import io.github.ishharness.ContextGetRequest;
+import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var context = new ContextStore(client, "./artifacts")) {
-  context.set("q3_revenue", 4_200_000, "analyst", "", null);
-  System.out.println(context.get("q3_revenue").path("value").asLong());
+try (var client = IshClient.load();
+     var context = new ContextStore(client.ops(),
+         ContextCreateRequest.builder().storageDir("./artifacts").build(), null)) {
+  context.set(ContextSetRequest.builder().key("q3_revenue").value(4_200_000).author("analyst").build());
+  System.out.println(context.get(ContextGetRequest.builder().key("q3_revenue").build()).value());
 
-  context.writeFile("summary.txt", "Q3 revenue: 4.2 million\n");
-  System.out.println(context.readFile("summary.txt"));
+  context.writeFile(ContextFileWriteRequest.builder()
+      .filename("summary.txt").content("Q3 revenue: 4.2 million\n").build());
+  System.out.println(context.readFile(ContextFileReadRequest.builder().filename("summary.txt").build()));
 }
 ```
 
@@ -150,17 +154,18 @@ try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
 - **Shared values and rooted files (`ContextStore`)**: Share values up to
   `10 MiB` per key. An optional version check rejects an update if the value
   changed since it was read. File access can be confined to a chosen directory.
-- **Worker update store** (`LwwScratchpad` / `SharedScratchpad`): A small
+- **Worker update store** (`SharedScratchpad`, `LwwScratchpad`, or a scratchpad
+  handle, depending on the SDK): A small
   in-memory store for exchanging updates. If two workers change the same key,
   the most recent update wins; ties use a stable source name. Your application
   is responsible for sending updates between instances.
 - **Large content storage** (`BlobTable` / `ObjectTable`): Keep large or binary
   results outside the conversation and pass a short reference to the stored
   value. Storage can use disk with a bounded memory cache.
-- **Objects kept in the current application process** (`HostObjectTable` /
-  `set_host_value`): Keep values such as database connections that cannot be
-  represented as JSON. They are available only to that running application and
-  are lost when it exits.
+- **Objects kept in the current application process** (Python only): Python's
+  `ContextStore` can hold values such as database connections that cannot be
+  represented as JSON. They are available only to that running process and are
+  lost when it exits.
 
 ```mermaid
 flowchart LR
@@ -179,7 +184,7 @@ flowchart LR
 | `ContextStore` | Named JSON values and searchable documents | Application, agent, and subagents | In memory by default; durable with a persistence store and namespace. `storage_dir` still stores files, not these values |
 | `SharedScratchpad` | Small values updated by concurrent workers | Workers using the same scratchpad | In memory; export or synchronize state explicitly |
 | Blob references | Large text or binary tool results | Tools that receive the reference | Can use disk-backed blob storage |
-| Host object storage | Non-JSON objects such as connection pools | Code in the same host process | No; the object is process-local |
+| Python host objects | Non-JSON objects such as connection pools | Code in the same Python process | No; the object is process-local |
 
 ## Context values, rooted files
 
@@ -191,19 +196,26 @@ confinement (`context_check_storage_path`) on every `write_file` / `writeFile` /
 `"Access outside storage_dir is denied."`.
 
 All six SDKs expose `ContextStore` through the shared Rust context operations;
-method signatures and return shapes vary by language (`Context` remains a
-backward-compatible alias in Python). The five host SDKs also provide
-language-specific, process-local fallbacks for non-JSON host objects. In Rust,
-`ContextStore` manages JSON entries while `ish_harness::context_create_storage_dir` and
+method signatures and return shapes vary by language (in Python, `ContextStore`
+and `Context` name the same class). In Go, C#, and Java, pass `StorageDir` in
+the `ContextCreateRequest`.
+
+In Rust, `ContextStore` manages JSON entries, while
+`ish_harness::context_create_storage_dir` and
 `ish_harness::protocols::{context_write_file, context_read_file}` expose the
 same rooted file routines.
 
-
-
 ## Exchange worker updates
 
-Use `SharedScratchpad` (Python) or `LwwScratchpad` (TypeScript, Rust, Go, C#,
-Java) when your application exchanges small updates among agents or workers.
+Use a worker update store when your application exchanges small updates among
+agents or workers:
+
+| SDK | Worker update store |
+| --- | --- |
+| Python | `SharedScratchpad` |
+| TypeScript, Rust | `LwwScratchpad` |
+| Go, C#, Java | A scratchpad handle from `ScratchpadCreateHandle` (`scratchpadCreateHandle` in Java) |
+
 Each instance keeps its own local copy; your application sends updates between
 instances and asks each copy to merge them. The update with the later timestamp
 wins. If timestamps match, a stable source name breaks the tie. Invalid JSON
@@ -273,35 +285,38 @@ package main
 import (
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	nodeA, err := ish.NewLwwScratchpad(client, "node-a")
+	nodeA, _, err := client.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: new("node-a")})
 	if err != nil {
 		panic(err)
 	}
 	defer nodeA.Close()
 
-	nodeB, err := ish.NewLwwScratchpad(client, "node-b")
+	nodeB, _, err := client.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: new("node-b")})
 	if err != nil {
 		panic(err)
 	}
 	defer nodeB.Close()
 
-	_ = nodeA.Set("phase", "build", ish.Float64Ptr(100.0))
-	_ = nodeB.Set("phase", "test", ish.Float64Ptr(105.0))
+	_, _ = nodeA.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "build", Timestamp: new(100.0)})
+	_, _ = nodeB.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "test", Timestamp: new(105.0)})
 
-	exported, _ := nodeB.Export()
-	_, _ = nodeA.Merge(exported)
-	if val, err := nodeA.Get("phase"); err == nil {
-		fmt.Println(val)
+	exported, err := nodeB.Export(ish.ScratchpadExportRequest{})
+	if err != nil {
+		panic(err)
+	}
+	_, _ = nodeA.Merge(ish.ScratchpadMergeRequest{Entries: exported.Extra})
+	if val, err := nodeA.Get(ish.ScratchpadGetRequest{Key: "phase"}); err == nil {
+		fmt.Println(val.Value) // test
 	}
 }
 ```
@@ -313,14 +328,15 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var nodeA = new LwwScratchpad(client, "node-a");
-using var nodeB = new LwwScratchpad(client, "node-b");
+using var nodeA = client.ScratchpadCreateHandle(new ScratchpadCreateRequest { NodeId = "node-a" });
+using var nodeB = client.ScratchpadCreateHandle(new ScratchpadCreateRequest { NodeId = "node-b" });
 
-nodeA.Set("phase", "build", timestamp: 100.0);
-nodeB.Set("phase", "test", timestamp: 105.0);
+nodeA.Set(new ScratchpadSetRequest { Key = "phase", Value = "build", Timestamp = 100.0 });
+nodeB.Set(new ScratchpadSetRequest { Key = "phase", Value = "test", Timestamp = 105.0 });
 
-nodeA.Merge(nodeB.Export());
-Console.WriteLine(nodeA.Get("phase")?.GetString());
+var exported = nodeB.Export(new ScratchpadExportRequest());
+nodeA.Merge(new ScratchpadMergeRequest { Entries = exported.Extra });
+Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" }).Value); // test
 ```
 
   </TabItem>
@@ -328,19 +344,20 @@ Console.WriteLine(nodeA.Get("phase")?.GetString());
 
 ```java
 import io.github.ishharness.IshClient;
-import io.github.ishharness.LwwScratchpad;
-import java.nio.file.Path;
-import java.util.Map;
+import io.github.ishharness.ScratchpadCreateRequest;
+import io.github.ishharness.ScratchpadGetRequest;
+import io.github.ishharness.ScratchpadMergeRequest;
+import io.github.ishharness.ScratchpadSetRequest;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var nodeA = new LwwScratchpad(client, "node-a");
-     var nodeB = new LwwScratchpad(client, "node-b")) {
-  nodeA.set("phase", "build", 100.0);
-  nodeB.set("phase", "test", 105.0);
+try (var client = IshClient.load();
+     var nodeA = client.ops().scratchpadCreateHandle(ScratchpadCreateRequest.builder().nodeId("node-a").build());
+     var nodeB = client.ops().scratchpadCreateHandle(ScratchpadCreateRequest.builder().nodeId("node-b").build())) {
+  nodeA.set(ScratchpadSetRequest.builder().key("phase").value("build").timestamp(100.0).build());
+  nodeB.set(ScratchpadSetRequest.builder().key("phase").value("test").timestamp(105.0).build());
 
-  nodeA.merge(Map.of(
-      "phase", Map.of("value", "test", "timestamp", 105.0, "node_id", "node-b")));
-  System.out.println(nodeA.get("phase").asText());
+  var exported = nodeB.export();
+  nodeA.merge(ScratchpadMergeRequest.builder().entries(exported.extra()).build());
+  System.out.println(nodeA.get(ScratchpadGetRequest.builder().key("phase").build()).value()); // test
 }
 ```
 
@@ -357,11 +374,11 @@ Large binary values can be kept outside the prompt and passed as short reference
 | --- | --- | --- |
 | Shared values and document search | Available in all six SDKs | Python also accepts the older name `Context` |
 | Workspace files | `ContextStore` can read and write files under its configured root | Path checks prevent escaping that root |
-| Host objects | Kept in process-local host memory | Not shared across processes |
-| Collaborative notes | `SharedScratchpad` merges updates by timestamp | Available across all six SDKs |
+| Host objects | Python only: kept in process-local host memory | Not shared across processes |
+| Collaborative notes | The worker update store merges updates by timestamp | Available across all six SDKs |
 | Large values | Stored separately and passed between tools as short references | Available across all six SDKs |
 
-Keep values shared between processes in JSON format; language objects such as
+Keep values shared between processes in JSON format; Python objects such as
 connections stay local to the process. Attaching a
 `ContextStore` with `storage_dir` to an agent mounts artifact tools
 (`write_artifact`, `read_artifact`, `list_artifacts`), but does not inject file

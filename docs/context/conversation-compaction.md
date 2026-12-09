@@ -16,7 +16,6 @@ recent messages and retrieve earlier details when needed. It is different from
 shortening a large tool result or saving shared application data in
 `ContextStore`.
 
-
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
@@ -26,7 +25,7 @@ from ish import Agent
 agent = Agent(
     model="gpt-4o-mini",
     instructions="Help with the task and preserve important facts from the conversation.",
-    context_compaction="auto",
+    context_compaction=True,
     compaction_turn_threshold=12,
     context_window_tokens=32_768,
 )
@@ -36,16 +35,20 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const options: AgentOptions = {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions:
     "Help with the task and preserve important facts from the conversation.",
   context_compaction: true,
   compaction_turn_threshold: 12,
   context_window_tokens: 32_768,
-});
+};
+const result = await agent.run("Continue the current task.", options);
+console.log(result.content);
+agent.close();
 ```
 
   </TabItem>
@@ -72,14 +75,14 @@ let agent = Agent::builder(Arc::new(model))
   <TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRunRequest{
-	Model:                   &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	SystemPrompt:            ish.StringPtr("Help with the task and preserve important facts from the conversation."),
-	UserPrompt:              ish.StringPtr("Continue the current task."),
-	ContextCompaction:       true,
-	CompactionTurnThreshold: ish.IntPtr(12),
-	ContextWindowTokens:     ish.IntPtr(32_768),
-})
+result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+	Model:                   &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	SystemPrompt:            new("Help with the task and preserve important facts from the conversation."),
+	UserPrompt:              new("Continue the current task."),
+	ContextCompaction:       new(true),
+	CompactionTurnThreshold: new(int64(12)),
+	ContextWindowTokens:     new(int64(32_768)),
+}})
 ```
 
   </TabItem>
@@ -87,18 +90,18 @@ result, err := client.Run(ctx, ish.AgentRunRequest{
 
 ```csharp
 using Ish.Harness;
-using System.Text.Json;
 
 using var client = new IshClient();
 var result = client.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name: "gpt-4o-mini" },
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     SystemPrompt = "Help with the task and preserve important facts from the conversation.",
     UserPrompt = "Continue the current task.",
-    ContextCompaction = JsonSerializer.SerializeToElement(true),
+    ContextCompaction = true,
     CompactionTurnThreshold = 12,
     ContextWindowTokens = 32_768,
 });
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
   </TabItem>
@@ -106,9 +109,8 @@ var result = client.Run(new AgentRunRequest
 
 ```java
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
+try (var client = IshClient.load();
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Help with the task and preserve important facts from the conversation.",
@@ -144,14 +146,17 @@ Choose a turn threshold, a context-window budget, or both. The runtime compacts 
 
 The opening instructions and recent turns remain in the prompt. Older turns stay in the archive and can be read in pages. If you also enable tool-result offloading, that feature shortens individual tool outputs; it does not replace conversation archival.
 
-## Configure automatic compaction across SDKs
+## Manual compaction
 
-## Manual compaction (`ContextCompactor` / `compact_messages`)
+Every SDK also exposes the standalone Rust message compactor:
 
-Every SDK also exposes the standalone Rust message compactor (`ContextCompactor`
-in Python, TypeScript, Go, C#, and Java; `ish_harness::context::compact_messages`
-and `compact_messages_recoverable` in Rust). Defaults are `max_messages = 40`,
-`keep_first = 2`, and `keep_last = 20`.
+| SDK | Entry point |
+| --- | --- |
+| Python, TypeScript | `ContextCompactor.compact` |
+| Go, C#, Java | The `context.compact_messages` operation (`ContextCompactMessages` / `contextCompactMessages`) |
+| Rust | `ish_harness::context::compact_messages` and `compact_messages_recoverable` |
+
+Defaults are `max_messages = 40`, `keep_first = 2`, and `keep_last = 20`.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -205,51 +210,63 @@ let compacted = compact_messages(messages, 2, 1, 1);
   <TabItem value="go" label="Go">
 
 ```go
-compacted, err := ish.ContextCompactor{}.Compact(
-	client,
-	[]map[string]any{
-		{"role": "user", "content": "first"},
-		{"role": "assistant", "content": "middle"},
-		{"role": "user", "content": "last"},
+compacted, err := client.ContextCompactMessages(ish.ContextCompactMessagesRequest{
+	Messages: []ish.ContextCompactMessagesRequestMessagesItem{
+		{Role: "user", Content: new("first")},
+		{Role: "assistant", Content: new("middle")},
+		{Role: "user", Content: new("last")},
 	},
-	2,
-	1,
-	1,
-)
+	MaxMessages: new(int64(2)),
+	KeepFirst:   new(int64(1)),
+	KeepLast:    new(int64(1)),
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(string(*compacted)) // the compacted messages as JSON
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var messages = JsonDocument.Parse(
-    """[{"role":"user","content":"first"},{"role":"assistant","content":"middle"},{"role":"user","content":"last"}]""");
-var compacted = ContextCompactor.Compact(
-    client, messages.RootElement.EnumerateArray(), maxMessages: 2, keepFirst: 1, keepLast: 1);
+var compacted = client.ContextCompactMessages(new ContextCompactMessagesRequest
+{
+    Messages =
+    [
+        new ContextCompactMessagesRequestMessagesItem { Role = "user", Content = "first" },
+        new ContextCompactMessagesRequestMessagesItem { Role = "assistant", Content = "middle" },
+        new ContextCompactMessagesRequestMessagesItem { Role = "user", Content = "last" },
+    ],
+    MaxMessages = 2,
+    KeepFirst = 1,
+    KeepLast = 1,
+});
+Console.WriteLine(compacted); // the compacted messages as JSON
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.ContextCompactor;
+import io.github.ishharness.ContextCompactMessagesRequest;
+import io.github.ishharness.ContextCompactMessagesRequestMessagesItem;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 import java.util.List;
 
-var mapper = new ObjectMapper();
-var messages = List.of(
-    mapper.createObjectNode().put("role", "user").put("content", "first"),
-    mapper.createObjectNode().put("role", "assistant").put("content", "middle"),
-    mapper.createObjectNode().put("role", "user").put("content", "last"));
-
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-  var compacted = ContextCompactor.compact(client, messages, 2, 1, 1);
+try (var client = IshClient.load()) {
+  var compacted = client.ops().contextCompactMessages(ContextCompactMessagesRequest.builder()
+      .messages(List.of(
+          ContextCompactMessagesRequestMessagesItem.builder().role("user").content("first").build(),
+          ContextCompactMessagesRequestMessagesItem.builder().role("assistant").content("middle").build(),
+          ContextCompactMessagesRequestMessagesItem.builder().role("user").content("last").build()))
+      .maxMessages(2L)
+      .keepFirst(1L)
+      .keepLast(1L)
+      .build());
   System.out.println("Compacted message count: " + compacted.size());
 }
 ```

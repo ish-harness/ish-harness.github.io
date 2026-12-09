@@ -23,6 +23,22 @@ across sessions. Context and memory are in memory unless persistence is
 configured. See [Short-Term Dialogue](../memory/conversation-history),
 [Context](../context), and [Memory](../memory).
 
+## Create an agent
+
+Each language exposes an agent entry point backed by the same Rust execution
+loop:
+
+- **Python**: a plain function or an `@tool` function becomes a tool. Rust's
+  `tool.schema_from_signature` operation builds its name, description, and
+  JSON Schema from the function's signature and docstring.
+- **TypeScript, Go, C#, and Java**: register tool descriptors with an explicit
+  JSON Schema. See [Tools](./tools) for details.
+- **Rust**: implement the `ToolBackend` trait.
+
+Set the API key required by the selected provider before running the example.
+See [Rust quickstart](../getting-started/rust) for Rust source-build setup and
+[model integrations](../integrations/models) for provider configuration.
+
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
@@ -60,10 +76,11 @@ if __name__ == "__main__":
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
 async function main(): Promise<void> {
-  const agent = new Agent({
+  const agent = new Agent();
+  const options: AgentOptions = {
     name: "order_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Answer using the available order lookup tool when needed.",
@@ -83,10 +100,10 @@ async function main(): Promise<void> {
         },
       },
     ],
-  });
+  };
 
   try {
-    const result = await agent.run("Where is order A-104?");
+    const result = await agent.run("Where is order A-104?", options);
     console.log(result.content);
   } finally {
     agent.close();
@@ -168,43 +185,44 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "order_assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Answer using the available order lookup tool when needed."),
-		MaxTurns:     ish.IntPtr(6),
-		Tools: []ish.AgentTool{
-			{
+	agent := ish.NewAgent(client)
+	result, err := agent.Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName:    new("order_assistant"),
+			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			SystemPrompt: new("Answer using the available order lookup tool when needed."),
+			UserPrompt:   new("Where is order A-104?"),
+			MaxTurns:     new(int64(6)),
+		},
+		Tools: []ish.AgentTool{{
+			Descriptor: ish.AgentRunRequestToolsItem{
 				Name:        "lookup_order",
-				Description: "Return the current status of an order.",
+				Description: new("Return the current status of an order."),
 				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"order_id": map[string]any{"type": "string"},
-					},
-					"required": []string{"order_id"},
-				},
-				Execute: func(ctx context.Context, args map[string]any) (any, error) {
-					return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+					"type":       "object",
+					"properties": map[string]any{"order_id": map[string]any{"type": "string"}},
+					"required":   []string{"order_id"},
 				},
 			},
-		},
+			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+				return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+			},
+		}},
 	})
-	result, err := agent.Run(context.Background(), "Where is order A-104?")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -251,27 +269,25 @@ Console.WriteLine(result.GetProperty("content").GetString());
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public class Main {
   public static void main(String[] args) throws Exception {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
 
-    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer using the available order lookup tool when needed.",
-              "Where is order A-104?")
-          .provider("openai_chat")
-          .agentName("order_assistant")
-          .maxTurns(6)
-          .tool(
-              "lookup_order",
-              "Return the current status of an order.",
-              schema,
-              toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared.");
-
+    try (var ish = IshClient.load();
+         var request = new IshClient.AgentRequest(
+                 "gpt-4o-mini",
+                 "Answer using the available order lookup tool when needed.",
+                 "Where is order A-104?")
+             .provider("openai_chat")
+             .agentName("order_assistant")
+             .maxTurns(6)
+             .tool(
+                 "lookup_order",
+                 "Return the current status of an order.",
+                 schema,
+                 toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared.")) {
       JsonNode result = ish.runAgent(request);
       System.out.println(result.path("content").asText());
     }
@@ -281,7 +297,6 @@ public class Main {
 
   </TabItem>
 </Tabs>
-
 
 ## How the agent loop works
 
@@ -325,27 +340,18 @@ The runtime can also prefetch likely read-only work when you configure a draft m
 
 See the [API reference](../api-reference/agent) for every option and its defaults.
 
-## Create an agent
-
-Each language exposes an agent entry point backed by the same Rust execution
-loop. Python offers a host-specific `@tool` decorator for automatic schema
-inference. TypeScript, Go, C#, and Java register explicit JSON Schema tool
-descriptors. Rust applications can provide their own tool implementation using
-the Rust tool interface.
-
-
-
-Set the API key required by the selected provider before running the example.
-See [Rust quickstart](../getting-started/rust) for Rust source-build setup and
-[model integrations](../integrations/models) for provider configuration.
-
 ## Streaming events
 
 The runtime enriches each `StreamEvent` with monotonic per-run `sequence`,
 `trace_id`, optional `session_id`, `event_id` (`"<trace_id>:<16-hex sequence>"`),
 and `tool_call_id` when present. The terminal `"done"` event carries the
 serialized `AgentResult` payload (`usage`, `model_usages`, `total_cost_usd`, and
-`verification`):
+`verification`).
+
+The snippets below reuse the agent from the example above. In TypeScript,
+`options` is its `AgentOptions` object. In Go, C#, and Java, `request` is its
+agent request (`ish.AgentRequest`, `AgentRunRequest`, and
+`IshClient.AgentRequest`).
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -360,7 +366,7 @@ async for event in agent.stream("Summarize order A-104."):
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-for await (const event of agent.stream("Summarize order A-104.")) {
+for await (const event of agent.stream("Summarize order A-104.", options)) {
   console.log(event.event_type, event.data);
 }
 ```
@@ -382,13 +388,10 @@ println!("Final: {}", result.content);
   <TabItem value="go" label="Go">
 
 ```go
-result, err := agent.Stream(
-	context.Background(),
-	"Summarize order A-104.",
-	func(event map[string]any) {
-		fmt.Println(event["event_type"], event["data"])
-	},
-)
+request.Request.UserPrompt = new("Summarize order A-104.")
+result, err := agent.Stream(context.Background(), request, func(event map[string]any) {
+	fmt.Println(event["event_type"], event["data"])
+})
 ```
 
   </TabItem>
@@ -421,7 +424,9 @@ JsonNode result = ish.streamAgent(
 `completion_tokens`, `reasoning_tokens`, `total_tokens`, `total_cost_usd`,
 `cost_is_estimate`, `cost_estimate_complete`, `model_usages`, and
 `verification` (`VerificationReport` with `status`: `"passed"`, `"incomplete"`,
-or `"not_configured"`). Durable runner checkpoints (`RunnerCheckpointOptions`)
+or `"not_configured"`).
+
+Durable runner checkpoints (`RunnerCheckpointOptions`)
 bind the saved run to a fingerprint of its tools, instructions, and settings.
 If these inputs change before resume, ISH stops instead of continuing with a
 different setup. See [SQLite storage](../persistence/sqlite-wal) for details.
@@ -442,14 +447,26 @@ language; the shared behavior covered by the suite is defined by the Rust
 operations and their conformance cases. The suite does not cover every possible
 input. See [SDK coverage](../getting-started/sdks) for its scope.
 
+## Reusable and remote agents
+
+All six SDKs provide a reusable `Agent`: Python and TypeScript `Agent`, Rust
+`Agent::builder`, Go `ish.NewAgent(client)`, C# `new Agent(ish, request)`, and
+Java `new Agent(ish, request)`. Go, C#, and Java also run agents directly from
+the client (`client.Run`, `ish.Run`, and `ish.runAgent`).
+
+To run an agent on a remote ISH server, Python and TypeScript provide
+`RemoteAgent`. Go, C#, and Java call the same `remote_agent.run` operation
+directly: `client.RemoteAgentRun`, `ish.RemoteAgentRun`, and
+`ish.ops().remoteAgentRun`.
+
+For coding tasks, compose the workspace tools, context, skills, memory,
+planning, policy gates, and child-agent definitions exposed by your SDK. There
+is no one-call coding-agent constructor in the public SDK surface. The
+`ish-code` command-line application is a separate Rust application.
+
 ## Continue reading
 
 - [Tools](./tools)
 - [Subagents](./subagents)
 - [Interceptors](../interceptors)
 - [Workflows](../workflows)
-
-## Reusable, remote agents
-
-All six language SDKs provide a reusable `Agent` abstraction; Go, C#, and Java expose it alongside their `IshClient` run APIs. `RemoteAgent` provides a typed remote-run helper in the host SDKs. For coding tasks, compose the workspace tools, context, skills, memory, planning, policy gates, and child-agent definitions exposed by your SDK. There is currently no one-call coding-agent constructor in the public SDK surface. The `ish-code` command-line application is a separate Rust application. See each SDK guide for its available components and language-specific API names.
-

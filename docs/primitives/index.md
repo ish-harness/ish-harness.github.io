@@ -11,6 +11,13 @@ import TabItem from '@theme/TabItem';
 
 Start with the choice that shapes the rest of your application:
 
+- Use an **`Agent`** when the model should decide which tool to call next.
+- Use a **durable workflow** when your code should decide which step runs next.
+  Python and TypeScript expose it as `DurableWorkflow` and Rust as `Workflow`;
+  Go, C#, and Java use the workflow graph builder and workflow step operations.
+
+The example below runs an agent with one tool. It needs a configured model
+provider.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -44,9 +51,10 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const options: AgentOptions = {
   name: "math_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when computing values.",
@@ -59,13 +67,14 @@ const agent = new Agent({
         properties: { value: { type: "integer" } },
         required: ["value"],
       },
-      execute: async (args) => Number((args as { value: number }).value) * 2,
+      execute: async (args) => (args as { value: number }).value * 2,
     },
   ],
-});
+};
 
-const result = await agent.run("Double 21.");
+const result = await agent.run("Double 21.", options);
 console.log(result.content);
+agent.close();
 ```
 
   </TabItem>
@@ -134,45 +143,51 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "math_assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Use the supplied tool when computing values."),
-		Tools: []ish.AgentTool{
-			{
+	agent := ish.NewAgent(client)
+	res, err := agent.Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName:    new("math_assistant"),
+			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			SystemPrompt: new("Use the supplied tool when computing values."),
+			UserPrompt:   new("Double 21."),
+		},
+		Tools: []ish.AgentTool{{
+			Descriptor: ish.AgentRunRequestToolsItem{
 				Name:        "double",
-				Description: "Double an integer.",
+				Description: new("Double an integer."),
 				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"value": map[string]any{"type": "integer"},
-					},
-					"required": []string{"value"},
-				},
-				Execute: func(ctx context.Context, args map[string]any) (any, error) {
-					v, _ := args["value"].(float64)
-					return int64(v) * 2, nil
+					"type":       "object",
+					"properties": map[string]any{"value": map[string]any{"type": "integer"}},
+					"required":   []string{"value"},
 				},
 			},
-		},
+			// Tool arguments decode numbers as json.Number.
+			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+				v, err := args["value"].(json.Number).Int64()
+				if err != nil {
+					return nil, err
+				}
+				return v * 2, nil
+			},
+		}},
 	})
-	res, err := agent.Run(context.Background(), "Double 21.")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(res["content"])
+	fmt.Println(res.Content)
 }
 ```
 
@@ -213,22 +228,20 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public class Main {
   public static void main(String[] args) throws Exception {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}");
 
-    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Use the supplied tool when computing values.",
-              "Double 21.")
-          .provider("openai_chat")
-          .agentName("math_assistant")
-          .tool("double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asInt() * 2);
-
+    try (var ish = IshClient.load();
+         var request = new IshClient.AgentRequest(
+                 "gpt-4o-mini",
+                 "Use the supplied tool when computing values.",
+                 "Double 21.")
+             .provider("openai_chat")
+             .agentName("math_assistant")
+             .tool("double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2)) {
       System.out.println(ish.runAgent(request).path("content").asText());
     }
   }
@@ -238,13 +251,11 @@ public class Main {
   </TabItem>
 </Tabs>
 
-- Use an **`Agent`** when the model should decide which tool to call next.
-- Use a **`DurableWorkflow`** when your code should decide which step runs next.
-
-Both use shared Rust runtime operations for portable execution and state. SDKs
-also adapt user callbacks, language runtimes, opaque host objects, and native
-or HTTP/MCP transports. Public APIs and adapter behavior can differ by
-language. Add tools, context, memory, permissions, and persistence as needed.
+Agents and workflows both use shared Rust runtime operations for portable
+execution and state. SDKs also adapt user callbacks, language runtimes, opaque
+host objects, and native or HTTP/MCP transports. Public APIs and adapter
+behavior can differ by language. Add tools, context, memory, permissions, and
+persistence as needed.
 
 ## Shared execution model
 
@@ -275,7 +286,7 @@ work. Persistence is needed when you want state to survive process restarts.
 | Need | Start with | Why |
 | --- | --- | --- |
 | Let a model choose tools based on results | [`Agent`](./agents) | The next action can change as the model learns |
-| Run known steps and branches with replay | [`DurableWorkflow`](../workflows) | Application-defined control flow is checkpointed |
+| Run known steps and branches with replay | [Durable workflow](../workflows) | Application-defined control flow is checkpointed |
 | Share facts or documents with tools and subagents | [`ContextStore`](../context/blackboard) | State is stored separately from the conversation |
 | Limit or approve sensitive tool calls | [Permissions and guardrails](../interceptors/guardrails) | Policy is applied around tool execution |
 | Keep large results out of later prompts | [Tool output management](../context/tool-output-management) | Results can be stored and referenced compactly |
@@ -290,7 +301,7 @@ retrying after an interruption.
 | Building block | Owns | Add it when you need |
 | --- | --- | --- |
 | `Agent` | Model and tool loop | The next action depends on model output |
-| `DurableWorkflow` | Named steps and replay | The sequence is known and must survive restarts |
+| Durable workflow | Named steps and replay | The sequence is known and must survive restarts |
 | `ContextStore` | Shared values and documents | Tools or subagents need common task data |
 | Skills and memory | Reusable instructions and durable facts | Agents need repository or domain knowledge |
 | Persistence | Run history and checkpoints | You need inspection, resume, or recovery |

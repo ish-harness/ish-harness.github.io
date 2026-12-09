@@ -9,8 +9,20 @@ import TabItem from '@theme/TabItem';
 
 # Memory
 
-ISH has two memory horizons plus working context. **Short-term memory** is the conversation dialogue: user messages, assistant replies, and tool calls/results for one `session_id`. With a persistence store, that dialogue is saved in the database's `session_messages` table. **Long-term memory** is scoped knowledge an agent can recall across conversations through [`MemoryStore`](./scoped-memory). [`ContextStore`](../context) is different: it holds mutable working values and documents shared during a task. Context and long-term memory are in-memory by default; to keep them after process exit, pass a persistence store and namespace. [AgentsMdMemory](./repository-memory) reads repository instructions from `AGENTS.md` and can write recorded pitfalls to that file.
+ISH has two memory horizons plus working context:
 
+- **Short-term memory** is the conversation dialogue: user messages, assistant
+  replies, and tool calls/results for one `session_id`. With a persistence
+  store, that dialogue is saved in the database's `session_messages` table.
+- **Long-term memory** is scoped knowledge an agent can recall across
+  conversations through [`MemoryStore`](./scoped-memory).
+- **Working context** ([`ContextStore`](../context)) holds mutable values and
+  documents shared during a task.
+
+Context and long-term memory are in-memory by default; to keep them after the
+process exits, pass a persistence store and namespace.
+[AgentsMdMemory](./repository-memory) reads repository instructions from
+`AGENTS.md` and can write recorded pitfalls to that file.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -59,26 +71,26 @@ package main
 import (
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	mem, err := ish.NewMemoryStore(client, "")
+	mem, err := ish.NewMemoryStore(client, ish.MemoryCreateRequest{}, nil)
 	if err != nil {
 		panic(err)
 	}
 	defer mem.Close()
 
-	if err := mem.Store("deployment_review", "Check migrations before rollout", "agent"); err != nil {
+	if err := mem.Store(ish.MemoryStoreRequest{Key: "deployment_review", Content: "Check migrations before rollout", Scope: new("agent")}); err != nil {
 		panic(err)
 	}
-	if value, err := mem.Get("deployment_review", "agent"); err == nil && value != nil {
+	if value, err := mem.Get(ish.MemoryGetRequest{Key: "deployment_review", Scope: new("agent")}); err == nil && value != nil {
 		fmt.Println(*value)
 	}
 }
@@ -91,9 +103,9 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var mem = new MemoryStore(client);
-mem.Store("deployment_review", "Check migrations before rollout", "agent");
-Console.WriteLine(mem.Get("deployment_review", "agent"));
+using var mem = new MemoryStore(client, new MemoryCreateRequest(), null);
+mem.Store(new MemoryStoreRequest { Key = "deployment_review", Content = "Check migrations before rollout", Scope = "agent" });
+Console.WriteLine(mem.Get(new MemoryGetRequest { Key = "deployment_review", Scope = "agent" }));
 ```
 
   </TabItem>
@@ -101,13 +113,15 @@ Console.WriteLine(mem.Get("deployment_review", "agent"));
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.MemoryGetRequest;
 import io.github.ishharness.MemoryStore;
-import java.nio.file.Path;
+import io.github.ishharness.MemoryStoreRequest;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var mem = new MemoryStore(client)) {
-  mem.store("deployment_review", "Check migrations before rollout", "agent");
-  System.out.println(mem.get("deployment_review", "agent"));
+try (var client = IshClient.load();
+     var mem = new MemoryStore(client.ops())) {
+  mem.store(MemoryStoreRequest.builder()
+      .key("deployment_review").content("Check migrations before rollout").scope("agent").build());
+  System.out.println(mem.get(MemoryGetRequest.builder().key("deployment_review").scope("agent").build()));
 }
 ```
 
@@ -125,6 +139,7 @@ by the SQLite persistence layer as needed:
 import asyncio
 from ish import MemoryStore, SQLiteLogger
 
+
 async def main() -> None:
     store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
     await store.initialize()
@@ -137,6 +152,7 @@ async def main() -> None:
         memory.close()
         await store.close()
 
+
 asyncio.run(main())
 ```
 
@@ -145,7 +161,9 @@ store with the same namespace to load the saved entries. The SQLite table is
 `app_records`; memory records use collection `memory_entries` and are keyed by
 namespace, scope, and entry key. A `StorageConnector` writes the same logical
 collection and keys to the database table or key space implemented by your
-connector. Use a namespace to isolate an agent, project, or tenant; use `scope`
+connector.
+
+Use a namespace to isolate an agent, project, or tenant; use `scope`
 to classify entries within that agent's memory. User IDs may be part of a
 namespace when the application needs per-user isolation, but user-scoped memory
 is not required by the store.
@@ -154,9 +172,9 @@ is not required by the store.
 | --- | --- |
 | Python | `MemoryStore(persistence=store, namespace="deployment-reviewer", scope="agent")` |
 | TypeScript | `new MemoryStore(client, "agent", { persistence: store, namespace: "deployment-reviewer" })` |
-| Go | `NewMemoryStoreWithPersistence(client, "agent", store, "deployment-reviewer")` |
-| C# | `new MemoryStore(client, store, "deployment-reviewer", defaultScope: "agent")` |
-| Java | `new MemoryStore(client, store, "deployment-reviewer", "agent")` |
+| Go | `ish.NewMemoryStore(client, ish.MemoryCreateRequest{DefaultScope: new("agent"), Namespace: new("deployment-reviewer")}, store)` |
+| C# | `new MemoryStore(client, new MemoryCreateRequest { DefaultScope = "agent", Namespace = "deployment-reviewer" }, store)` |
+| Java | `new MemoryStore(client.ops(), MemoryCreateRequest.builder().defaultScope("agent").namespace("deployment-reviewer").build(), store)` |
 | Rust core | Use `SqliteWalLogger` app-record methods and the shared `memory.create` operation with `persistence_handle` and `namespace`. |
 
 In-memory construction is still the default. Merely setting a namespace does
@@ -166,21 +184,30 @@ user boundary when your application requires that isolation.
 
 ## Agent-managed memory
 
-When `MemoryStore` is attached to an agent, the runtime gives the agent a
-compact list of available memory keys plus tools to recall or save entries.
-Long-term memory is agent-managed during ordinary runs: the agent can recall
-relevant entries and proactively save useful, reusable knowledge through
-`persist_memory`, without the user calling `MemoryStore.store()` for every
-interaction. The application chooses the memory owner, namespace, persistence
-backend, and any applicable instructions or approval rules. This is an explicit
-memory-tool write, not silent transcript archiving: dialogue remains in
-short-term session history, while long-term entries are saved when the agent or
-application chooses to persist them. Whether the model saves a particular fact
-depends on its instructions and response; tool availability does not guarantee
-that every useful fact will be stored. See [Agent Memory Tools](./scoped-memory#agent-memory-tools).
+Give an agent a `MemoryStore`'s prompt block (a compact list of available
+memory keys) and its tools to recall or save entries. Long-term memory is then
+agent-managed during ordinary runs: the agent can recall relevant entries and
+save useful, reusable knowledge through `persist_memory`, without the user
+calling `MemoryStore.store()` for every interaction.
 
-- **`MemoryStore`** keeps entries by scope and key. By default it is process-local; with a persistence store and namespace it reloads and saves entries through the shared Rust persistence engine. Scope separates kinds of knowledge within an agent's memory; the namespace separates agents, projects, or tenants.
-- **`AgentsMdMemory`** loads repository guidance from an `AGENTS.md` file. `append_pitfall` writes deduplicated lessons to that file; ordinary appended notes remain in memory for the lifetime of the store.
+The application chooses the memory owner, namespace, persistence backend, and
+any applicable instructions or approval rules. This is an explicit memory-tool
+write, not silent transcript archiving: dialogue remains in short-term session
+history, while long-term entries are saved when the agent or application
+chooses to persist them.
+
+Whether the model saves a particular fact depends on its instructions and
+response; tool availability does not guarantee that every useful fact will be
+stored. See [Agent Memory Tools](./scoped-memory#agent-memory-tools).
+
+- **`MemoryStore`** keeps entries by scope and key. By default it is
+  process-local; with a persistence store and namespace it reloads and saves
+  entries through the shared Rust persistence engine. Scope separates kinds of
+  knowledge within an agent's memory; the namespace separates agents, projects,
+  or tenants.
+- **`AgentsMdMemory`** loads repository guidance from an `AGENTS.md` file.
+  `append_pitfall` writes deduplicated lessons to that file; ordinary appended
+  notes remain in memory for the lifetime of the store.
 
 ```mermaid
 flowchart LR
@@ -215,6 +242,16 @@ inputs before mutating external systems.
 - [Scoped memory](./scoped-memory) explains scopes, search, and agent recall tools.
 - [Repository memory](./repository-memory) explains how `AGENTS.md` instructions and recorded pitfalls are handled.
 
-**What is written to the database:** With SQLite persistence configured, ISH saves run details and conversation messages. It also saves `ContextStore` and `MemoryStore` entries when you pass them the persistence store and a namespace. Those stores are in memory by default. Python `Context` can hold regular Python objects, which remain available only in the current process. With `StorageConnector`, ISH sends the same kinds of records to the database or record service you configure; ISH does not create or select that database for you.
+## What is written to the database
+
+With SQLite persistence configured, ISH saves run details and conversation
+messages. It also saves `ContextStore` and `MemoryStore` entries when you pass
+them the persistence store and a namespace. Those stores are in memory by
+default.
+
+Python `ContextStore` can hold regular Python objects, which remain available
+only in the current process. With a `StorageConnector`, ISH sends the same
+kinds of records to the database or record service you configure; ISH does not
+create or select that database for you.
 
 For copyable database-backed setup examples, see [Short-Term Dialogue](./conversation-history), [SQLite WAL](../persistence/sqlite-wal), and [Custom Storage Connectors](../persistence/enterprise-sql).

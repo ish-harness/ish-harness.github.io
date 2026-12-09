@@ -22,6 +22,12 @@ to control exposed tools and a suitable OS/container boundary for untrusted
 commands.
 :::
 
+## Block commands and keywords
+
+Python can configure the Rust guardrail stage directly with `guardrails=`. The
+other SDK examples create a guardrail handle and check each `before_tool`
+payload from a lifecycle callback; throwing or returning an error blocks the
+call.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -49,7 +55,7 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, GuardrailChecker, IshClient } from "ish-harness";
+import { Agent, GuardrailChecker, IshClient, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
 const guardrail = new GuardrailChecker(
@@ -58,7 +64,7 @@ const guardrail = new GuardrailChecker(
   ["DROP TABLE", "SHUTDOWN"],
 );
 
-const agent = new Agent({
+const options: AgentOptions = {
   name: "secured_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
@@ -70,7 +76,15 @@ const agent = new Agent({
       }
     }
   },
-});
+};
+
+const agent = new Agent();
+const result = await agent.run("Inspect recent logs.", options);
+console.log(result.content);
+
+agent.close();
+guardrail.close();
+client.close();
 ```
 
 </TabItem>
@@ -119,11 +133,10 @@ let guardrail = SecurityGuardrail {
 <TabItem value="go" label="Go">
 
 ```go
-guardrail, err := ish.NewGuardrailChecker(
-	client,
-	[]string{"rm -rf"},
-	[]string{"DROP TABLE", "SHUTDOWN"},
-)
+guardrail, _, err := client.GuardrailCreateHandle(ish.GuardrailCreateRequest{
+	DeniedCommands:  []string{"rm -rf"},
+	BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
+})
 if err != nil {
 	panic(err)
 }
@@ -133,30 +146,43 @@ lifecycle := func(req map[string]any) (any, bool, error) {
 	if req["event"] == "before_tool" {
 		ctxMap, _ := req["context"].(map[string]any)
 		raw, _ := json.Marshal(ctxMap["input_payload"])
-		violation, err := guardrail.Check(string(raw))
+		res, err := guardrail.Check(ish.GuardrailCheckRequest{Payload: string(raw)})
 		if err != nil {
 			return nil, false, err
 		}
-		if violation != nil {
-			return nil, false, fmt.Errorf("action blocked (%v): %v", violation["type"], violation["message"])
+		if res.Violation != nil {
+			return nil, false, fmt.Errorf("action blocked (%v): %v", res.Violation.Type, res.Violation.Message)
 		}
 	}
 	return nil, false, nil
 }
+
+result, err := client.Run(context.Background(), ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		AgentName:  new("secured_agent"),
+		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		UserPrompt: new("Inspect recent logs."),
+	},
+	Lifecycle: lifecycle,
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Content)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var guardrail = new GuardrailChecker(
-    client,
-    deniedCommands: ["rm -rf"],
-    blockedKeywords: ["DROP TABLE", "SHUTDOWN"]);
+using var guardrail = client.GuardrailCreateHandle(new GuardrailCreateRequest
+{
+    DeniedCommands = ["rm -rf"],
+    BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
+});
 
 using var request = new AgentRunRequest
 {
@@ -170,28 +196,34 @@ using var request = new AgentRunRequest
             var payload = req.GetProperty("context").TryGetProperty("input_payload", out var input)
                 ? input.GetRawText()
                 : "{}";
-            var violation = guardrail.Check(payload);
-            if (violation is { } v)
+            var check = guardrail.Check(new GuardrailCheckRequest { Payload = payload });
+            if (check.Violation is { } v)
             {
-                throw new InvalidOperationException(
-                    $"Action blocked ({v.GetProperty("type").GetString()}): {v.GetProperty("message").GetString()}");
+                throw new InvalidOperationException($"Action blocked ({v.Type}): {v.Message}");
             }
         }
         return null;
     },
 };
+
+var result = client.Run(request);
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.GuardrailChecker;
+import io.github.ishharness.GuardrailCheckRequest;
+import io.github.ishharness.GuardrailCreateRequest;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
-try (var guardrail = new GuardrailChecker(
-        client, List.of("rm -rf"), List.of("DROP TABLE", "SHUTDOWN"));
+try (var client = IshClient.load();
+     var guardrail = client.ops().guardrailCreateHandle(GuardrailCreateRequest.builder()
+         .deniedCommands(List.of("rm -rf"))
+         .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
+         .build());
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Help safely inspect database diagnostics.",
@@ -201,17 +233,16 @@ try (var guardrail = new GuardrailChecker(
          .lifecycle(req -> {
              if ("before_tool".equals(req.path("event").asText())) {
                  String payload = req.path("context").path("input_payload").toString();
-                 var violation = guardrail.check(payload);
+                 var violation = guardrail.check(GuardrailCheckRequest.builder().payload(payload).build()).violation();
                  if (violation != null) {
                      throw new SecurityException(
-                         "Action blocked (" + violation.path("type").asText() + "): "
-                             + violation.path("message").asText());
+                         "Action blocked (" + violation.type().value() + "): " + violation.message());
                  }
              }
              return null;
          })) {
     var result = client.runAgent(request);
-    System.out.println(result);
+    System.out.println(result.path("content").asText());
 }
 ```
 
@@ -264,14 +295,12 @@ The runtime can inspect the user's request, tool arguments, tool results, and fi
 
 Use permission rules for filesystem and command access, data policies for sensitive values, and content guardrails for application-specific terms or patterns. The [permissions reference](../api-reference/permissions) lists available controls.
 
-## Application-specific lifecycle checks
+## Sanitize tool arguments
 
-For an application-specific check, use the host lifecycle callback. Rust invokes
-it at the documented stage; Python uses `native_lifecycle`:
-
-## Argument Sanitization
-
-Interceptors and lifecycle hooks can also normalize or sanitize tool arguments (`input_payload`) before the tool receives them:
+For an application-specific check, use the host lifecycle callback (Python uses
+`native_lifecycle`). Rust invokes it at the documented stage. A `before_tool`
+callback can also return an updated context to normalize tool arguments
+(`input_payload`) before the tool receives them:
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -310,9 +339,9 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const options: AgentOptions = {
   name: "email_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
@@ -333,7 +362,9 @@ const agent = new Agent({
       };
     }
   },
-});
+};
+
+const agent = new Agent();
 ```
 
 </TabItem>
@@ -384,6 +415,14 @@ lifecycle := func(req map[string]any) (any, bool, error) {
 	}
 	return nil, false, nil
 }
+
+agentReq := ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		AgentName: new("email_assistant"),
+		Model:     &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	},
+	Lifecycle: lifecycle,
+}
 ```
 
 </TabItem>
@@ -409,6 +448,13 @@ LifecycleHook sanitizeEmail = req =>
         return JsonDocument.Parse(ctx.ToJsonString()).RootElement.Clone();
     }
     return null;
+};
+
+using var request = new AgentRunRequest
+{
+    AgentName = "email_assistant",
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Lifecycle = sanitizeEmail,
 };
 ```
 
@@ -467,7 +513,7 @@ if not decision["allowed"]:
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, PermissionsManager, Sandbox } from "ish-harness";
+import { Agent, IshClient, PermissionsManager, Sandbox, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
 const sandbox = new Sandbox(client, "./workspace");
@@ -480,7 +526,7 @@ const permissions = new PermissionsManager(
   "deny",
 );
 
-const agent = new Agent({
+const options: AgentOptions = {
   name: "sandboxed_bot",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: sandbox.agentTools(),
@@ -501,7 +547,16 @@ const agent = new Agent({
       }
     }
   },
-});
+};
+
+const agent = new Agent();
+const result = await agent.run("List workspace files.", options);
+console.log(result.content);
+
+agent.close();
+permissions.close();
+sandbox.close();
+client.close();
 ```
 
 </TabItem>
@@ -535,39 +590,53 @@ assert!(permissions.check("write", "workspace/output.txt"));
 <TabItem value="go" label="Go">
 
 ```go
-sandbox, err := ish.NewSandbox(client, "./workspace")
+sandbox, err := ish.NewSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 if err != nil {
 	panic(err)
 }
 defer sandbox.Close()
 
-tools, err := sandbox.AgentTools()
+// Sandbox tools are Rust operation descriptors; decode them into request tools.
+descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
+raw, _ := json.Marshal(descriptors)
+var tools []ish.AgentRunRequestToolsItem
+if err := json.Unmarshal(raw, &tools); err != nil {
+	panic(err)
+}
 
-permissions, err := ish.NewPermissionsManager(client, []ish.PermissionRule{
-	{Paths: []string{".env*", "secrets/**"}, Operations: []string{"*"}, Mode: "deny"},
-	{Paths: []string{"**"}, Operations: []string{"read", "write"}, Mode: "allow"},
-}, "deny")
+permissions, err := ish.NewPermissionsManager(client, ish.PermissionsCreateRequest{
+	Rules: []ish.PermissionsCreateRequestRulesItem{
+		{Paths: []string{".env*", "secrets/**"}, Operations: []string{"*"}, Mode: new("deny")},
+		{Paths: []string{"**"}, Operations: []string{"read", "write"}, Mode: new("allow")},
+	},
+	DefaultMode: new("deny"),
+})
 if err != nil {
 	panic(err)
 }
 defer permissions.Close()
 
-result, err := client.Run(ctx, ish.AgentRunRequest{
-	AgentName: "sandboxed_bot",
-	Model:     &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	Tools:     tools,
+result, err := client.Run(ctx, ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		AgentName:  new("sandboxed_bot"),
+		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		UserPrompt: new("List workspace files."),
+		Tools:      tools,
+	},
 	Lifecycle: func(req map[string]any) (any, bool, error) {
 		ctxMap, _ := req["context"].(map[string]any)
 		if req["event"] == "before_tool" {
 			args, _ := ctxMap["input_payload"].(map[string]any)
 			if path, ok := args["path"].(string); ok {
 				toolName, _ := ctxMap["entity_name"].(string)
-				if okPtr, err := permissions.CheckFileTool(toolName, path); err != nil {
+				allowed, err := permissions.CheckFileTool(ish.PermissionsCheckFileToolRequest{ToolName: toolName, Path: path})
+				if err != nil {
 					return nil, false, err
-				} else if okPtr != nil && !*okPtr {
+				}
+				if allowed != nil && !*allowed {
 					return nil, false, fmt.Errorf("permission denied for %s on %s", toolName, path)
 				}
 			}
@@ -575,29 +644,36 @@ result, err := client.Run(ctx, ish.AgentRunRequest{
 		return nil, false, nil
 	},
 })
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Content)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
+using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var sandbox = new Sandbox(client, "./workspace");
-using var permissions = new PermissionsManager(
-    client,
+using var sandbox = new Sandbox(client, new SandboxCreateRequest { RootDir = "./workspace" });
+using var permissions = new PermissionsManager(client, new PermissionsCreateRequest
+{
+    Rules =
     [
-        new PermissionRule([".env*", "secrets/**"], ["*"], "deny"),
-        new PermissionRule(["**"], ["read", "write"], "allow"),
+        new PermissionsCreateRequestRulesItem { Paths = [".env*", "secrets/**"], Operations = ["*"], Mode = "deny" },
+        new PermissionsCreateRequestRulesItem { Paths = ["**"], Operations = ["read", "write"], Mode = "allow" },
     ],
-    defaultMode: "deny");
+    DefaultMode = "deny",
+});
 
 using var request = new AgentRunRequest
 {
     AgentName = "sandboxed_bot",
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    Tools = sandbox.AgentTools(),
+    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
     UserPrompt = "List workspace files.",
     Lifecycle = req =>
     {
@@ -605,11 +681,17 @@ using var request = new AgentRunRequest
         {
             var ctx = req.GetProperty("context");
             if (ctx.TryGetProperty("input_payload", out var input) &&
+                input.ValueKind == JsonValueKind.Object &&
                 input.TryGetProperty("path", out var pathProp) &&
                 pathProp.GetString() is string targetPath)
             {
                 var toolName = ctx.GetProperty("entity_name").GetString() ?? "";
-                if (permissions.CheckFileTool(toolName, targetPath) == false)
+                var allowed = permissions.CheckFileTool(new PermissionsCheckFileToolRequest
+                {
+                    ToolName = toolName,
+                    Path = targetPath,
+                });
+                if (allowed == false)
                 {
                     throw new UnauthorizedAccessException($"Permission denied for {toolName} on {targetPath}");
                 }
@@ -618,6 +700,9 @@ using var request = new AgentRunRequest
         return null;
     },
 };
+
+var result = client.Run(request);
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
 </TabItem>
@@ -625,17 +710,25 @@ using var request = new AgentRunRequest
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.IshJson;
+import io.github.ishharness.PermissionsCheckFileToolRequest;
+import io.github.ishharness.PermissionsCreateRequest;
+import io.github.ishharness.PermissionsCreateRequestRulesItem;
 import io.github.ishharness.PermissionsManager;
 import io.github.ishharness.Sandbox;
+import io.github.ishharness.SandboxCreateRequest;
 import java.util.List;
 
-try (var sandbox = new Sandbox(client, "./workspace");
-     var permissions = new PermissionsManager(
-         client,
-         List.of(
-             new PermissionsManager.Rule(List.of(".env*", "secrets/**"), List.of("*"), "deny"),
-             new PermissionsManager.Rule(List.of("**"), List.of("read", "write"), "allow")),
-         "deny");
+try (var client = IshClient.load();
+     var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build());
+     var permissions = new PermissionsManager(client.ops(), PermissionsCreateRequest.builder()
+         .rules(List.of(
+             PermissionsCreateRequestRulesItem.builder()
+                 .paths(List.of(".env*", "secrets/**")).operations(List.of("*")).mode("deny").build(),
+             PermissionsCreateRequestRulesItem.builder()
+                 .paths(List.of("**")).operations(List.of("read", "write")).mode("allow").build()))
+         .defaultMode("deny")
+         .build());
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Stay inside workspace files.",
@@ -643,7 +736,7 @@ try (var sandbox = new Sandbox(client, "./workspace");
          .provider("openai_chat")
          .agentName("sandboxed_bot")) {
     for (var tool : sandbox.agentTools()) {
-        request.operationTool(tool);
+        request.operationTool(IshJson.MAPPER.valueToTree(tool));
     }
     request.lifecycle(req -> {
         if ("before_tool".equals(req.path("event").asText())) {
@@ -651,7 +744,10 @@ try (var sandbox = new Sandbox(client, "./workspace");
             var pathNode = ctx.path("input_payload").path("path");
             if (pathNode.isTextual()) {
                 String toolName = ctx.path("entity_name").asText();
-                Boolean allowed = permissions.checkFileTool(toolName, pathNode.asText());
+                Boolean allowed = permissions.checkFileTool(PermissionsCheckFileToolRequest.builder()
+                    .toolName(toolName)
+                    .path(pathNode.asText())
+                    .build());
                 if (Boolean.FALSE.equals(allowed)) {
                     throw new SecurityException("Permission denied for " + toolName + " on " + pathNode.asText());
                 }
@@ -660,7 +756,7 @@ try (var sandbox = new Sandbox(client, "./workspace");
         return null;
     });
     var result = client.runAgent(request);
-    System.out.println(result);
+    System.out.println(result.path("content").asText());
 }
 ```
 
@@ -669,7 +765,7 @@ try (var sandbox = new Sandbox(client, "./workspace");
 
 ---
 
-## Guarantees, limits
+## Guarantees and limits
 
 - **Literal vs. handle-backed arguments**: Enable `sanitize_literal_arguments` to run host-policy sanitizers on plain literal strings inside tool arguments; handle-backed and `[SECRET:...]` references always traverse their typed resolver (`SecretMasker` / `Core` vs `HostAdapter` resolution mode).
 - **Stage rollback safety**: Tool backends staging shared-context side data during execution must wait for `finish_tool_output(true)`—if the `tool_output` guardrail rejects the response, the runtime rejects the staged result so rejected outputs are never published to `ContextStore`.

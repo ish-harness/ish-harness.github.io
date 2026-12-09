@@ -10,11 +10,15 @@ import TabItem from '@theme/TabItem';
 # Agent lifecycle
 
 Lifecycle callbacks let an application observe or update an agent run around a
-model or tool call. Rust decides when each lifecycle event occurs. Python
-registers a callback with `native_lifecycle`; TypeScript, Go, C#, and Java use
-their `lifecycle` callback option. These callbacks are host functions invoked
-by Rust, not a language-side interceptor registry.
+model or tool call. Rust decides when each lifecycle event occurs.
 
+- **Python** registers a callback with `native_lifecycle`.
+- **TypeScript** uses the `lifecycle` agent option.
+- **Go** sets `Lifecycle` on `ish.AgentRequest`.
+- **C#** sets `Lifecycle` on `AgentRunRequest`; **Java** calls `AgentRequest.lifecycle(...)`.
+
+These callbacks are host functions invoked by Rust, not a language-side
+interceptor registry.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -41,9 +45,9 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, type AgentOptions } from "ish-harness";
 
-const agent = new Agent({
+const options: AgentOptions = {
   name: "instrumented_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
@@ -60,7 +64,12 @@ const agent = new Agent({
         break;
     }
   },
-});
+};
+
+const agent = new Agent();
+const result = await agent.run("Summarize system health.", options);
+console.log(result.content);
+agent.close();
 ```
 
 </TabItem>
@@ -119,10 +128,12 @@ let agent = Agent::builder(Arc::new(model))
 <TabItem value="go" label="Go">
 
 ```go
-req := ish.AgentRunRequest{
-	AgentName:  "instrumented_assistant",
-	Model:      &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	UserPrompt: ish.StringPtr("Summarize system health."),
+req := ish.AgentRequest{
+	Request: ish.AgentRunRequest{
+		AgentName:  new("instrumented_assistant"),
+		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		UserPrompt: new("Summarize system health."),
+	},
 	Lifecycle: func(request map[string]any) (any, bool, error) {
 		event, _ := request["event"].(string)
 		ctxMap, _ := request["context"].(map[string]any)
@@ -186,11 +197,13 @@ events to them after the host callback. The built-in sinks record `after_model`,
 ### Compose Rust-managed observers
 
 Create a metrics or OpenTelemetry handle, then pass its handle and optional
-filters in `lifecycle_observers`. The same JSON fields are available on the
-Python `Agent` constructor and on the TypeScript, Go, C#, and Java agent request
-types (`lifecycle_observers` / `LifecycleObservers` / `lifecycleObservers`).
+filters in `lifecycle_observers`. The same fields are available on the Python
+`Agent` constructor and on the TypeScript, Go, C#, and Java agent requests
+(`lifecycle_observers` / `LifecycleObservers` / `lifecycleObservers`).
+
 Rust owns observer ordering, filtering, and event delivery. Keep the handles
-alive until the agent run has finished.
+alive until the agent run has finished. The example below is Python; the
+[Observability](./observability) page shows the Go, C#, and Java forms.
 
 ```python
 from ish import Agent, Metrics, OTelInterceptor
@@ -276,13 +289,7 @@ host adapters.
 
 ---
 
-## Agent lifecycle Interface
-
-
-
----
-
-## Core Topics
+## Core topics
 
 1. **[Safety checks](./guardrails)**: Review prompts, tool arguments, and results; limit access to sensitive files and commands; and protect credentials.
 2. **[Monitoring](./observability)**: Measure model and tool use, follow a run across services, and optionally send trace records to an observability service.

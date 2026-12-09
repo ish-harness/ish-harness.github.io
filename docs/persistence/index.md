@@ -14,9 +14,8 @@ The default storage is SQLite, backed by one Rust engine and available through
 each language SDK. Use a `StorageConnector` when your application needs to
 store the same records in a database or service it already operates.
 
-
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
 import asyncio
@@ -44,8 +43,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
 import { Agent, IshClient, PersistenceStore } from "ish-harness";
@@ -55,15 +54,14 @@ const store = new PersistenceStore(client, {
   path: "./data/traces.db",
   mode: "DiskSync",
 });
-
-const agent = new Agent({
-  name: "audited_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  persistence_handle: store.handle,
-});
+const agent = new Agent();
 
 try {
-  const result = await agent.run("Summarize today's deployment checklist.");
+  const result = await agent.run("Summarize today's deployment checklist.", {
+    name: "audited_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    persistence_handle: store.handle,
+  });
   console.log(result.content);
   store.flush();
 } finally {
@@ -73,8 +71,8 @@ try {
 }
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::persistence::SqliteWalLogger;
@@ -85,77 +83,87 @@ logger.finish_trace("tr-001", 1_735_000_001.0, "completed")?;
 logger.flush()?;
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
 package main
 
 import (
+	"context"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-client, err := ish.NewClient()
-if err != nil {
-	panic(err)
-}
-defer client.Close()
+	client, err := ish.Open("")
+	if err != nil {
+		panic(err)
+	}
+	defer client.Close()
 
-store, err := ish.NewPersistenceStore(client, "./data/traces.db", "DiskSync", nil, "")
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+	store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
+		Path: new("./data/traces.db"),
+		Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer store.Close()
 
-result, err := client.RunAgent(ish.AgentRunRequest{
-	AgentName:         "audited_assistant",
-	Model:             &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	PersistenceHandle: store.Handle,
-	UserPrompt:        ish.StringPtr("Summarize today's deployment checklist."),
-})
-if err != nil {
-	panic(err)
-}
-_ = store.Flush()
-fmt.Println(result)
+	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+		AgentName:         new("audited_assistant"),
+		Model:             &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		PersistenceHandle: &store.Handle,
+		UserPrompt:        new("Summarize today's deployment checklist."),
+	}})
+	if err != nil {
+		panic(err)
+	}
+	_, _ = store.Flush()
+	fmt.Println(result.Content)
 }
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
 using var client = new IshClient();
-using var store = new PersistenceStore(client, path: "./data/traces.db", mode: "DiskSync");
+using var store = new PersistenceStore(client, new PersistenceCreateRequest
+{
+    Path = "./data/traces.db",
+    Mode = PersistenceCreateRequestMode.DiskSync,
+});
 
-using var request = new AgentRunRequest
+var result = client.Run(new AgentRunRequest
 {
     AgentName = "audited_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name: "gpt-4o-mini" },
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     PersistenceHandle = store.Handle,
     UserPrompt = "Summarize today's deployment checklist.",
-};
-
-var result = client.Run(request);
+});
 store.Flush();
-Console.WriteLine(result);
+Console.WriteLine(result.GetProperty("content").GetString());
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.PersistenceCreateRequest;
+import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceStore;
-import java.nio.file.Path;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var store = new PersistenceStore(client, "./data/traces.db", "DiskSync", null, null);
+try (var client = IshClient.load();
+     var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+         .path("./data/traces.db")
+         .mode(PersistenceCreateRequestMode.DISKSYNC)
+         .build());
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Help review deployment checklists.",
@@ -163,13 +171,13 @@ try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
          .provider("openai_chat")
          .agentName("audited_assistant")
          .persistenceHandle(store.handle())) {
-    var result = client.runAgent(request);
-    store.flush();
-    System.out.println(result);
+  var result = client.runAgent(request);
+  store.flush();
+  System.out.println(result.path("content").asText());
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## Where saved data goes
@@ -195,8 +203,9 @@ flowchart LR
 
 SQLite is useful for local development and single-host deployments because it
 does not require a separate database service. The Control Plane tools use the
-configured SQLite WAL database for trace data by default. You can select
-another path with the CLI `--db` option.
+configured SQLite WAL database for trace data by default. If you run the
+optional standalone `ish-server` binary, select another path with its `--db`
+option.
 
 ```bash
 ish-server logs --db ./data/traces.db
@@ -227,7 +236,7 @@ default. To keep either after the process exits, create it with the same
 persistence store and a stable namespace. Context stores working values and
 documents; memory stores searchable facts organized by scope and key. A
 namespace keeps one user's, project's, or tenant's data separate from another's.
-Python `Context` can also hold regular Python objects, which stay in that
+Python `ContextStore` can also hold regular Python objects, which stay in that
 process only. `AgentsMdMemory` continues to use repository files for
 instructions and recorded pitfalls.
 
@@ -243,7 +252,10 @@ For a database-file example for each store, see [Short-Term Dialogue](../memory/
 
 ## Use another storage backend
 
-The Python `SQLPersistence` helper accepts SQLite DSNs. To use PostgreSQL, SQL Server, Redis, or another application-managed backend, implement a [custom storage connector](./enterprise-sql).
+The built-in backend is SQLite (`SQLiteLogger` in Python, `PersistenceStore` in
+the other SDKs). To use PostgreSQL, SQL Server, Redis, or another
+application-managed backend, implement a
+[custom storage connector](./enterprise-sql).
 
 ## Related pages
 

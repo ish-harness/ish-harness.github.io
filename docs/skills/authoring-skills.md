@@ -11,6 +11,8 @@ import TabItem from '@theme/TabItem';
 
 A skill is a folder with a `SKILL.md` file and optional reference material or scripts. ISH follows the [Agent Skills specification](https://agentskills.io/) so the same skill layout can be used across SDKs.
 
+The example below loads a skill folder, searches it, builds the catalog prompt, and activates one skill. None of these calls needs a model provider.
+
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
@@ -58,7 +60,7 @@ let (loaded, diagnostics) = catalog.add_search_path("./skills");
 println!("Loaded: {:?}, diagnostics: {:?}", loaded, diagnostics);
 
 let matches = catalog.search("financial", 5);
-let prompt = catalog.get_catalog_prompt(Some(10));
+let prompt = catalog.get_catalog_prompt(10);
 let activation = catalog.activate("pdf-financial-extractor", Some(5));
 ```
 
@@ -66,7 +68,7 @@ let activation = catalog.activate("pdf-financial-extractor", Some(5));
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.NewClient("")
+client, err := ish.Open("")
 if err != nil {
 	panic(err)
 }
@@ -78,16 +80,25 @@ if err != nil {
 }
 defer catalog.Close()
 
-res, err := catalog.AddSearchPath("./skills")
+res, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./skills")})
 if err != nil {
 	panic(err)
 }
 fmt.Println("Loaded:", res.Loaded, "Diagnostics:", res.Diagnostics)
 
-matches, err := catalog.Search("financial", 5)
-prompt, err := catalog.GetCatalogPrompt(ish.IntPtr(10), "")
-activation, err := catalog.ActivateCurrent("pdf-financial-extractor", ish.IntPtr(5))
-_, _, _ = matches, prompt, activation
+matches, err := catalog.Search(ish.SkillsSearchRequest{Query: new("financial"), Limit: new(int64(5))})
+if err != nil {
+	panic(err)
+}
+prompt, err := catalog.GetCatalogPrompt(ish.SkillsPromptRequest{MaxItems: new(int64(10))})
+if err != nil {
+	panic(err)
+}
+activation, err := catalog.Activate(ish.SkillsActivateRequest{Name: "pdf-financial-extractor", MaxActive: new(int64(5))})
+if err != nil {
+	panic(err)
+}
+fmt.Println(matches, len(prompt), activation.ActiveSkills)
 ```
 
 </TabItem>
@@ -99,12 +110,12 @@ using Ish.Harness;
 using var client = new IshClient();
 using var catalog = new SkillCatalog(client);
 
-var result = catalog.AddSearchPath("./skills");
+var result = catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./skills" });
 Console.WriteLine($"Loaded: {result.Loaded.Count}, Diagnostics: {result.Diagnostics.Count}");
 
-var matches = catalog.Search("financial", limit: 5);
-var prompt = catalog.GetCatalogPrompt(maxItems: 10);
-var activation = catalog.ActivateCurrent("pdf-financial-extractor", maxActive: 5);
+var matches = catalog.Search(new SkillsSearchRequest { Query = "financial", Limit = 5 });
+var prompt = catalog.GetCatalogPrompt(new SkillsPromptRequest { MaxItems = 10 });
+var activation = catalog.Activate(new SkillsActivateRequest { Name = "pdf-financial-extractor", MaxActive = 5 });
 ```
 
 </TabItem>
@@ -113,22 +124,28 @@ var activation = catalog.ActivateCurrent("pdf-financial-extractor", maxActive: 5
 ```java
 import io.github.ishharness.IshClient;
 import io.github.ishharness.SkillCatalog;
-import java.nio.file.Path;
+import io.github.ishharness.SkillsActivateRequest;
+import io.github.ishharness.SkillsAddSearchPathRequest;
+import io.github.ishharness.SkillsPromptRequest;
+import io.github.ishharness.SkillsSearchRequest;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var catalog = new SkillCatalog(client)) {
-    var result = catalog.addSearchPath("./skills");
+try (var client = IshClient.load();
+     var catalog = new SkillCatalog(client.ops())) {
+    var result = catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./skills").build());
     System.out.println("Loaded: " + result.loaded() + ", Diagnostics: " + result.diagnostics());
 
-    var matches = catalog.search("financial", 5);
-    var prompt = catalog.catalogPrompt(10, null);
-    var activation = catalog.activateCurrent("pdf-financial-extractor", 5);
+    var matches = catalog.search(SkillsSearchRequest.builder().query("financial").limit(5L).build());
+    var prompt = catalog.getCatalogPrompt(SkillsPromptRequest.builder().maxItems(10L).build());
+    var activation = catalog.activate(SkillsActivateRequest.builder()
+        .name("pdf-financial-extractor")
+        .maxActive(5L)
+        .build());
+    System.out.println(matches + " " + prompt.length() + " " + activation.activeSkills());
 }
 ```
 
 </TabItem>
 </Tabs>
-
 
 ---
 
@@ -267,6 +284,5 @@ Files under `scripts/` remain ordinary skill resources. Discovery, listing, read
 
 ## Skill loading
 
-Once your `SKILL.md` directories are in place, load them with `SkillCatalog` (`SkillRegistry` in Python) to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly.
-
+Once your `SKILL.md` directories are in place, load them with `SkillCatalog` (`SkillRegistry` in Python) to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly. The example at the top of this page shows each call.
 
