@@ -41,18 +41,18 @@ from ish import (
     GeminiModel,
     ModelCascade,
     OpenAICompatibleModel,
-    PersistenceStore,
+    SQLiteLogger,
 )
 
 
 async def main() -> None:
     os.makedirs("./data", exist_ok=True)
-    store = PersistenceStore("./data/traces.db", mode="DiskSync")
+    store = SQLiteLogger(db_path="./data/traces.db")
 
     cascade = ModelCascade([
-        OpenAICompatibleModel(model="gpt-4o-mini", timeout_seconds=20),
-        AnthropicModel(model="claude-sonnet-4-6", timeout_seconds=30),
-        GeminiModel(model="gemini-2.5-flash", timeout_seconds=30),
+        OpenAICompatibleModel(model="gpt-4o-mini", timeout=20),
+        AnthropicModel(model="claude-sonnet-4-6", timeout=30),
+        GeminiModel(model="gemini-2.5-flash", timeout=30),
     ])
 
     agent = Agent(
@@ -76,7 +76,7 @@ async def main() -> None:
         )
     finally:
         agent.close()
-        store.close()
+        await store.close()
 
 
 asyncio.run(main())
@@ -98,26 +98,27 @@ async function main(): Promise<void> {
   });
 
   const cascade = new ModelCascade([
-    { provider: "openai_chat", name: "gpt-4o-mini", timeoutSeconds: 20 },
-    { provider: "anthropic", name: "claude-sonnet-4-6", timeoutSeconds: 30 },
-    { provider: "gemini", name: "gemini-2.5-flash", timeoutSeconds: 30 },
+    { provider: "openai_chat", name: "gpt-4o-mini", timeout: 20 },
+    { provider: "anthropic", name: "claude-sonnet-4-6", timeout: 30 },
+    { provider: "gemini", name: "gemini-2.5-flash", timeout: 30 },
   ]);
 
-  const agent = new Agent({
-    name: "resilient-assistant",
-    model: cascade,
-    persistence: store,
-    instructions: "Answer clearly and concisely.",
-    max_turns: 4,
-  });
-
+  const agent = new Agent();
   try {
     const result = await agent.run(
       "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
+      {
+        name: "resilient-assistant",
+        model: cascade,
+        persistence_handle: store.handle,
+        instructions: "Answer clearly and concisely.",
+        max_turns: 4,
+      },
     );
     console.log("Response:\n", result.content);
     console.log(
-      `Trace: ${result.trace_id} | Prompt: ${result.prompt_tokens} | Completion: ${result.completion_tokens}`,
+      `Trace: ${result.trace_id} | Prompt: ${result.prompt_tokens} | ` +
+        `Completion: ${result.completion_tokens} | Duration: ${result.duration_ms} ms`,
     );
   } finally {
     agent.close();
@@ -136,26 +137,31 @@ main().catch(console.error);
 use std::fs;
 use ish_harness::models::model_backend_from_config;
 use ish_harness::persistence::SqliteWalLogger;
-use ish_harness::Agent;
+use ish_harness::{Agent, RunnerConfig};
 use serde_json::json;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./data")?;
-    let _logger = SqliteWalLogger::new("./data/traces.db")?;
+    let logger = SqliteWalLogger::new("./data/traces.db")?;
 
     let cascade = model_backend_from_config(
         &json!({
             "providers": [
-                { "provider": "openai_chat", "name": "gpt-4o-mini", "timeout_seconds": 20 },
-                { "provider": "anthropic", "name": "claude-sonnet-4-6", "timeout_seconds": 30 },
-                { "provider": "gemini", "name": "gemini-2.5-flash", "timeout_seconds": 30 }
+                { "provider": "openai_chat", "name": "gpt-4o-mini", "timeout": 20 },
+                { "provider": "anthropic", "name": "claude-sonnet-4-6", "timeout": 30 },
+                { "provider": "gemini", "name": "gemini-2.5-flash", "timeout": 30 }
             ]
         }),
         None,
     )?;
 
+    // Traces and usage are written to the SQLite WAL logger set on RunnerConfig.
     let agent = Agent::builder(cascade)
+        .config(RunnerConfig {
+            wal_logger: Some(logger),
+            ..RunnerConfig::default()
+        })
         .name("resilient-assistant")
         .instructions("Answer clearly and concisely.")
         .max_turns(4)
@@ -186,49 +192,55 @@ import (
 	"log"
 	"os"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
 	_ = os.MkdirAll("./data", 0o755)
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	store, err := ish.NewPersistenceStore(client, "./data/traces.db", "DiskSync", nil, "")
+	store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
+		Path: new("./data/traces.db"),
+		Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer store.Close()
 
-	cascade, err := ish.NewModelCascade([]ish.AgentModel{
-		{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		{Provider: "anthropic", Name: "claude-sonnet-4-6"},
-		{Provider: "gemini", Name: "gemini-2.5-flash"},
+	cascade, err := client.NewModelCascade([]ish.AgentRunRequestModel{
+		{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		{Provider: new(ish.AgentRunRequestModelProviderAnthropic), Name: new("claude-sonnet-4-6")},
+		{Provider: new(ish.AgentRunRequestModelProviderGemini), Name: new("gemini-2.5-flash")},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "resilient-assistant",
-		Model:        cascade.ToAgentModel(),
-		SystemPrompt: ish.StringPtr("Answer clearly and concisely."),
-		MaxTurns:     ish.IntPtr(4),
-	})
-
-	res, err := agent.Run(
-		context.Background(),
-		"Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
-	)
+	model, err := cascade.Model()
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Response:\n", res["content"])
+
+	res, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{
+		Request: ish.AgentRunRequest{
+			AgentName:         new("resilient-assistant"),
+			Model:             model,
+			SystemPrompt:      new("Answer clearly and concisely."),
+			UserPrompt:        new("Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs."),
+			MaxTurns:          new(int64(4)),
+			PersistenceHandle: &store.Handle,
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Response:\n", res.Content)
 	fmt.Printf("Trace: %v | Prompt: %v | Completion: %v\n",
-		res["trace_id"], res["prompt_tokens"], res["completion_tokens"])
+		res.TraceId, res.PromptTokens, res.CompletionTokens)
 }
 ```
 
@@ -242,13 +254,17 @@ using Ish.Harness;
 
 Directory.CreateDirectory("./data");
 using var client = new IshClient();
-using var store = new PersistenceStore(client, path: "./data/traces.db", mode: "DiskSync");
+using var store = new PersistenceStore(client, new PersistenceCreateRequest
+{
+    Path = "./data/traces.db",
+    Mode = PersistenceCreateRequestMode.DiskSync,
+});
 
-var cascade = new ModelCascade(
+var cascade = new ModelCascade(client,
 [
     new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     new AgentModel { Provider = "anthropic", Name = "claude-sonnet-4-6" },
-    new AgentModel { Provider = "gemini", Name = "gemini-2.5-flash" }
+    new AgentModel { Provider = "gemini", Name = "gemini-2.5-flash" },
 ]);
 
 var result = client.Run(new AgentRunRequest
@@ -257,11 +273,13 @@ var result = client.Run(new AgentRunRequest
     Model = cascade.ToAgentModel(),
     SystemPrompt = "Answer clearly and concisely.",
     UserPrompt = "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
-    MaxTurns = 4
+    MaxTurns = 4,
+    PersistenceHandle = store.Handle,
 });
 
 Console.WriteLine("Response:\n" + result.GetProperty("content").GetString());
-Console.WriteLine($"Trace: {result.GetProperty("trace_id").GetString()}");
+Console.WriteLine($"Trace: {result.GetProperty("trace_id").GetString()} | " +
+    $"Prompt: {result.GetProperty("prompt_tokens")} | Completion: {result.GetProperty("completion_tokens")}");
 ```
 
 </TabItem>
@@ -269,35 +287,47 @@ Console.WriteLine($"Trace: {result.GetProperty("trace_id").GetString()}");
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ishharness.AgentRunRequestModelProvidersItem;
+import io.github.ishharness.AgentRunRequestModelProvidersItemProvider;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
-import io.github.ishharness.ModelProviderOptions;
+import io.github.ishharness.PersistenceCreateRequest;
+import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
 public class ModelCascadeTracingRecipe {
+  static AgentRunRequestModelProvidersItem provider(
+      AgentRunRequestModelProvidersItemProvider provider, String model) {
+    return AgentRunRequestModelProvidersItem.builder().provider(provider).model(model).build();
+  }
+
   public static void main(String[] args) throws Exception {
     Files.createDirectories(Path.of("./data"));
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var store = new PersistenceStore(client, "./data/traces.db", "DiskSync", null, null)) {
-      var cascade = ModelCascade.fromOptions(List.of(
-          new ModelProviderOptions("openai_chat", "gpt-4o-mini"),
-          new ModelProviderOptions("anthropic", "claude-sonnet-4-6"),
-          new ModelProviderOptions("gemini", "gemini-2.5-flash")));
+    try (var client = IshClient.load();
+         var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+             .path("./data/traces.db")
+             .mode(PersistenceCreateRequestMode.DISKSYNC)
+             .build())) {
+      var cascade = ModelCascade.fromOptions(client, List.of(
+          provider(AgentRunRequestModelProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
+          provider(AgentRunRequestModelProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
+          provider(AgentRunRequestModelProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
-      var request = new IshClient.AgentRequest(
+      try (var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
               "Answer clearly and concisely.",
               "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.")
           .agentName("resilient-assistant")
           .modelCascade(cascade)
-          .maxTurns(4);
-
-      JsonNode result = client.runAgent(request);
-      System.out.println("Response:\n" + result.path("content").asText());
-      System.out.println("Trace: " + result.path("trace_id").asText());
+          .persistenceHandle(store.handle())
+          .maxTurns(4)) {
+        JsonNode result = client.runAgent(request);
+        System.out.println("Response:\n" + result.path("content").asText());
+        System.out.println("Trace: " + result.path("trace_id").asText());
+      }
     }
   }
 }

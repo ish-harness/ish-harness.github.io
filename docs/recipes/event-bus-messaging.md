@@ -10,11 +10,13 @@ import TabItem from '@theme/TabItem';
 
 > **Step 8 of 10** — Decouple agents and background workers with wildcard topic pub/sub. Previous: [Step 7: Multi-Agent Team with Blackboard](./multi-agent-blackboard).
 
-Use **`EventBus`** to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
+Use the Rust event bus to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
+
+Python, TypeScript and Rust wrap it in an `EventBus` class. Go, C# and Java use an events handle from `EventsCreateHandle` and read a subscription with `EventsPoll` (`eventsCreateHandle` and `eventsPoll` in Java).
 
 ```mermaid
 flowchart LR
-    Pub["Builder / Coordinator"] -->|"publish('build.api', payload)"| Bus["EventBus (Rust)"]
+    Pub["Builder / Coordinator"] -->|"publish('build.api', payload)"| Bus["Event bus (Rust)"]
     Bus -->|"Topic Match: build.*"| Sub1["QA Agent Subscriber"]
     Bus -->|"Topic Match: build.*"| Sub2["Deployer Subscriber"]
     Sub1 -->|"poll(subscription)"| Inbox["Receive Events"]
@@ -104,35 +106,43 @@ import (
 	"fmt"
 	"log"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	bus, err := ish.NewEventBus(client, nil, 0)
+	bus, _, err := client.EventsCreateHandle(ish.EventsCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer bus.Close()
 
-	subscription, err := bus.Subscribe(ish.StringPtr("build.*"))
+	subscription, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	_, _ = bus.Publish("build.api", map[string]any{"status": "complete", "artifact": "api-v2"}, ish.StringPtr("builder"))
-	_, _ = bus.Publish("build.web", map[string]any{"status": "complete", "artifact": "web-v2"}, ish.StringPtr("builder"))
+	_, _ = bus.Publish(ish.EventsPublishRequest{
+		Topic:   new("build.api"),
+		Payload: map[string]any{"status": "complete", "artifact": "api-v2"},
+		Source:  new("builder"),
+	})
+	_, _ = bus.Publish(ish.EventsPublishRequest{
+		Topic:   new("build.web"),
+		Payload: map[string]any{"status": "complete", "artifact": "web-v2"},
+		Source:  new("builder"),
+	})
 
-	page, err := bus.Poll(subscription, nil)
+	page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: subscription.Subscription})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Received events:", page)
+	fmt.Println("Received events:", page.Messages) // JSON payload strings
 }
 ```
 
@@ -141,21 +151,28 @@ func main() {
 
 ```csharp
 using System;
-using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var bus = new EventBus(client);
+using var bus = client.EventsCreateHandle(new EventsCreateRequest());
 
-var subscription = bus.Subscribe("build.*");
-using var apiPayload = JsonDocument.Parse("""{"status":"complete","artifact":"api-v2"}""");
-using var webPayload = JsonDocument.Parse("""{"status":"complete","artifact":"web-v2"}""");
+var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" }).Subscription!;
 
-bus.Publish("build.api", apiPayload.RootElement, source: "builder");
-bus.Publish("build.web", webPayload.RootElement, source: "builder");
+bus.Publish(new EventsPublishRequest
+{
+    Topic = "build.api",
+    Payload = new { status = "complete", artifact = "api-v2" },
+    Source = "builder",
+});
+bus.Publish(new EventsPublishRequest
+{
+    Topic = "build.web",
+    Payload = new { status = "complete", artifact = "web-v2" },
+    Source = "builder",
+});
 
-var page = bus.Poll(subscription);
-Console.WriteLine($"Received events: {page}");
+var page = client.EventsPoll(new EventsPollRequest { Subscription = subscription });
+Console.WriteLine($"Received events: {string.Join(", ", page.Messages)}");
 ```
 
 </TabItem>
@@ -163,24 +180,33 @@ Console.WriteLine($"Received events: {page}");
 
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
+import io.github.ishharness.EventsPollRequest;
+import io.github.ishharness.EventsPublishRequest;
+import io.github.ishharness.EventsSubscribeRequest;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public class EventBusMessagingRecipe {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var bus = new EventBus(client)) {
-      String subscription = bus.subscribe("build.*");
-      var apiPayload = mapper.createObjectNode().put("status", "complete").put("artifact", "api-v2");
-      var webPayload = mapper.createObjectNode().put("status", "complete").put("artifact", "web-v2");
+    try (var client = IshClient.load();
+         var bus = client.ops().eventsCreateHandle()) {
+      String subscription = bus.subscribe(
+          EventsSubscribeRequest.builder().pattern("build.*").build()).subscription();
 
-      bus.publish("build.api", apiPayload, "builder");
-      bus.publish("build.web", webPayload, "builder");
+      bus.publish(EventsPublishRequest.builder()
+          .topic("build.api")
+          .payload(mapper.createObjectNode().put("status", "complete").put("artifact", "api-v2"))
+          .source("builder")
+          .build());
+      bus.publish(EventsPublishRequest.builder()
+          .topic("build.web")
+          .payload(mapper.createObjectNode().put("status", "complete").put("artifact", "web-v2"))
+          .source("builder")
+          .build());
 
-      var page = bus.poll(subscription);
-      System.out.println("Received events: " + page);
+      var page = client.ops().eventsPoll(
+          EventsPollRequest.builder().subscription(subscription).build());
+      System.out.println("Received events: " + page.messages());
     }
   }
 }
