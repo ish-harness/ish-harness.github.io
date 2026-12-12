@@ -366,9 +366,8 @@ TypeScript, Go, C#, and Java use named request fields, so order does not matter
 there.
 
 Check the language README before copying a constructor: optional arguments and
-close methods use each language's conventions. Go, C#, and Java changed their
-public APIs in 0.1.3; see the migration guides linked from
-[Language SDKs](./getting-started/sdks).
+close methods use each language's conventions. Every SDK changed its
+public API in 0.1.3; the [0.1.3 changelog](./changelog) lists the renamed and removed names.
 
 ## Safety before production
 

@@ -196,13 +196,8 @@ setup for that language:
 - [C# SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
-The Python, Go, C#, and Java SDKs changed their public APIs in 0.1.3. If you
-are upgrading, read the
-[Python](https://github.com/ish-harness/ish-harness/blob/main/sdks/python/MIGRATION.md),
-[Go](https://github.com/ish-harness/ish-harness/blob/main/sdks/go/MIGRATION.md),
-[C#](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/MIGRATION.md),
-or [Java](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/MIGRATION.md)
-migration guide.
+Every SDK changed its public API in 0.1.3. If you are upgrading, the
+[0.1.3 changelog](../changelog) lists the renamed and removed names for each language.
 
 ## Advanced details
 
