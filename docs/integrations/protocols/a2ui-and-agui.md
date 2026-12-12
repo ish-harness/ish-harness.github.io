@@ -8,19 +8,32 @@ import TabItem from '@theme/TabItem';
 
 # AG-UI events
 
-ISH provides `AGUIEvent` for validating and formatting one event, and
-`AGUIStream` for holding events in a shared FIFO queue. Rust owns event
-validation, timestamps, queue state, receive results, and Server-Sent Event
-(SSE) formatting. SDK classes forward calls and manage the queue handle. They do
-not open a network connection; your application sends the returned SSE frame
-through its transport.
+AG-UI streams structured agent events, such as status updates, tokens, and tool calls, to a frontend as Server-Sent Events (SSE). Rust owns event validation, timestamps, queue state, receive results, and SSE formatting.
 
-Supported event names are `thought`, `token`, `tool_call`, `tool_result`,
-`todos_updated`, `subagent_event`, `approval_required`, `widget`, `status`, and
-`done`. A receive returns `status: "event"` with the event and its `sse` frame,
-`status: "empty"` if the queue is empty, or `status: "closed"` after the queue
-has been finished and drained. Finishing prevents new events but preserves
-queued ones; disposing the handle discards any unread events.
+Every SDK exposes two pieces:
+
+| Piece | Python | TypeScript | Go | C# | Java |
+| --- | --- | --- | --- | --- | --- |
+| Format one event | `AGUIEvent(...).to_sse()` | `new AGUIEvent(client, ...).toSse()` | `ish.NewAGUIEvent(client, ...).ToSse()` | `new AGUIEvent(ish, ...).ToSse()` | `new AGUIEvent(ish.ops(), ...).toSse()` |
+| Queue events in FIFO order | `AGUIStream` | `AGUIStream` | `ish.AGUIStream` | `AGUIStream` | `AGUIStream` |
+
+The lower-level `agui.event.sse` and `agui.stream.create` operations remain available through the Go, C#, and Java client methods (`AguiEventSse`, `AguiStreamCreateHandle`).
+
+Neither piece opens a network connection. Your application sends the returned SSE frame through its own transport.
+
+## Event types and stream states
+
+Supported event names are `thought`, `token`, `tool_call`, `tool_result`, `todos_updated`, `subagent_event`, `approval_required`, `widget`, `status`, and `done`.
+
+A receive returns one of three states:
+
+- `status: "event"` with the event and its `sse` frame.
+- `status: "empty"` when the queue is empty.
+- `status: "closed"` after the stream has been finished and drained.
+
+Finishing a stream (`close_stream()` in Python, `closeStream()` in TypeScript and Java, `CloseStream()` in Go and C#) prevents new events but keeps queued ones. Closing the stream object (`close()` in Python, TypeScript, Go, and Java; `Dispose()` in C#) releases the handle and discards any unread events.
+
+## Format and queue events
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -28,18 +41,15 @@ queued ones; disposing the handle discards any unread events.
 ```python
 from ish import AGUIEvent, AGUIStream
 
-event = AGUIEvent(event_type="status", data={"step": "planning"})
+event = AGUIEvent("status", data={"step": "planning"})
 print(event.to_sse())
 
-stream = AGUIStream()
-try:
-    stream.emit("status", {"step": "planning"})
-    stream.emit("done", {"ok": True})
-    stream.close()  # finish: queued events can still be read
+with AGUIStream() as stream:  # leaving the block releases the handle and discards anything unread
+    stream.emit("status", data={"step": "planning"})
+    stream.emit("done", data={"ok": True})
+    stream.close_stream()  # finish: queued events can still be read
     while (item := stream.receive())["status"] == "event":
         print(item["sse"])
-finally:
-    stream.dispose()  # release handle and discard anything unread
 ```
 
 </TabItem>
@@ -53,23 +63,20 @@ const event = new AGUIEvent(client, "status", { step: "planning" });
 console.log(event.toSse());
 
 const stream = new AGUIStream(client);
-stream.emit("status", { step: "planning" });
-stream.emit("done", { ok: true });
-stream.close(); // finish; queued events remain available
+stream.emit({ eventType: "status", data: { step: "planning" } });
+stream.emit({ eventType: "done", data: { ok: true } });
+stream.closeStream(); // finish; queued events remain available
 for (let item = stream.receive(); item.status === "event"; item = stream.receive()) {
   console.log(item.sse);
 }
-stream.dispose();
+stream.close(); // release the handle and discard anything unread
 client.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
-Rust exposes the same Rust-owned behavior through `ish_invoke_json` and the
-`agui.stream.*` operations; it does not provide a separate ergonomic Rust
-`AGUIStream` wrapper type. Python, TypeScript, Go, C#, and Java expose thin
-`AGUIStream` handles over those operations.
+Rust exposes the same behavior through `ish_invoke_json` and the `agui.event.*` and `agui.stream.*` operations. There is no separate Rust `AGUIStream` wrapper type.
 
 ```rust
 use ish_harness::ish_invoke_json;
@@ -111,26 +118,35 @@ import (
 	"fmt"
 	"time"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	event, err := ish.FormatAGUISSE(client, "status", map[string]any{"step": "planning"}, float64(time.Now().UnixMilli())/1000)
+	event, err := ish.NewAGUIEvent(client, ish.AguiEventValidateRequestEventTypeStatus,
+		map[string]any{"step": "planning"}, new(float64(time.Now().UnixMilli())/1000)).ToSse()
 	if err != nil { panic(err) }
-	fmt.Print(event)
+	fmt.Print(*event)
 
 	stream, err := ish.NewAGUIStream(client)
 	if err != nil { panic(err) }
-	defer stream.Close()
-	if _, err := stream.Emit("done", map[string]any{"ok": true}, nil); err != nil { panic(err) }
-	if err := stream.Finish(); err != nil { panic(err) }
-	item, err := stream.Receive(0)
-	if err != nil { panic(err) }
-	if item["status"] == "event" { fmt.Print(item["sse"]) }
+	defer stream.Close() // release the handle and discard anything unread
+
+	if _, err := stream.Emit(ish.AguiStreamEmitRequest{
+		EventType: ish.AguiStreamEmitRequestEventTypeDone,
+		Data:      map[string]any{"ok": true},
+	}); err != nil { panic(err) }
+	// Finish the stream: queued events can still be read.
+	if _, err := stream.CloseStream(); err != nil { panic(err) }
+	for {
+		item, err := stream.Receive(ish.AguiStreamReceiveRequest{TimeoutMs: new(int64(0))})
+		if err != nil { panic(err) }
+		if item.Status != ish.AguiStreamReceiveResponseStatusEvent || item.Sse == nil { break }
+		fmt.Print(*item.Sse)
+	}
 }
 ```
 
@@ -138,43 +154,54 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var eventData = JsonDocument.Parse("{\"step\":\"planning\"}");
-var eventRecord = new AGUIEvent(client, "status", eventData.RootElement);
-Console.WriteLine(eventRecord.ToSse());
+var sse = new AGUIEvent(client, AguiEventValidateRequestEventType.Status, new { step = "planning" }, null).ToSse();
+Console.Write(sse);
 
-using var stream = new AGUIStream(client);
-using var doneData = JsonDocument.Parse("{\"ok\":true}");
-stream.Emit("done", doneData.RootElement);
-stream.Close(); // finish; queued events remain available
-for (var item = stream.Receive(); item.GetProperty("status").GetString() == "event"; item = stream.Receive())
-    Console.WriteLine(item.GetProperty("sse").GetString());
+using var stream = new AGUIStream(client, null); // Dispose discards anything unread
+stream.Emit(new AguiStreamEmitRequest { EventType = AguiStreamEmitRequestEventType.Done, Data = new { ok = true } });
+stream.CloseStream(); // finish; queued events remain available
+for (var item = stream.Receive(); item.Status == AguiStreamReceiveResponseStatus.Event; item = stream.Receive())
+    Console.Write(item.Sse);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.github.ishharness.AGUIEvent;
 import io.github.ishharness.AGUIStream;
+import io.github.ishharness.AguiEventValidateRequestEventType;
+import io.github.ishharness.AguiStreamEmitRequest;
+import io.github.ishharness.AguiStreamEmitRequestEventType;
+import io.github.ishharness.AguiStreamReceiveResponseStatus;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import java.util.Map;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-  var event = new AGUIEvent(client, "status",
-      JsonNodeFactory.instance.objectNode().put("step", "planning"));
-  System.out.println(event.toSse());
+public class AguiExample {
+  public static void main(String[] args) {
+    try (var ish = IshClient.load()) {
+      var event =
+          new AGUIEvent(ish.ops(), AguiEventValidateRequestEventType.STATUS, Map.of("step", "planning"), null);
+      System.out.print(event.toSse());
 
-  try (var stream = new AGUIStream(client)) {
-    stream.emit("done", JsonNodeFactory.instance.objectNode().put("ok", true));
-    stream.finish();
-    var item = stream.receive();
-    if (item.path("status").asText().equals("event"))
-      System.out.println(item.path("sse").asText());
+      try (var stream = new AGUIStream(ish.ops())) { // close() discards anything unread
+        stream.emit(
+            AguiStreamEmitRequest.builder()
+                .eventType(AguiStreamEmitRequestEventType.DONE)
+                .data(Map.of("ok", true))
+                .build());
+        stream.closeStream(); // finish; queued events remain available
+        for (var item = stream.receive();
+            item.status() == AguiStreamReceiveResponseStatus.EVENT;
+            item = stream.receive()) {
+          System.out.print(item.sse());
+        }
+      }
+    }
   }
 }
 ```

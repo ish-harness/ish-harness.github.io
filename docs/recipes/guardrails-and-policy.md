@@ -10,12 +10,14 @@ import TabItem from '@theme/TabItem';
 
 > **Step 4 of 10** — Now that the agent can call workspace and MCP tools, enforce deterministic input/command guardrails before execution. Previous: [Step 3: MCP Client & External Tools](./mcp-client-tools).
 
-Before an agent executes a shell command, SQL query, or external tool call, **`GuardrailChecker`** evaluates the payload in Rust against denied commands and blocked keywords inside the `before_tool` lifecycle hook.
+Before an agent executes a shell command, SQL query, or external tool call, a Rust guardrail checker evaluates the payload against denied commands and blocked keywords.
+
+Python can declare the rules on the agent with `guardrails=`. Every SDK also has a `GuardrailChecker` that you call from the `before_tool` lifecycle hook.
 
 ```mermaid
 flowchart LR
     Agent["Agent"] -->|"Tool Call"| Hook["before_tool Lifecycle Hook"]
-    Hook -->|"Check Payload"| Guard["GuardrailChecker (Rust)"]
+    Hook -->|"Check Payload"| Guard["Guardrail checker (Rust)"]
     Guard -->|"Violation"| Block["Block & Return Error"]
     Guard -->|"Safe"| Exec["Execute Tool"]
 ```
@@ -29,7 +31,7 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent, OpenAICompatibleModel
+from ish import Agent
 
 
 async def main() -> None:
@@ -39,7 +41,7 @@ async def main() -> None:
 
     agent = Agent(
         name="secured_agent",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         instructions="Help inspect database diagnostics safely.",
         tools=[execute_query],
         guardrails={
@@ -53,7 +55,7 @@ async def main() -> None:
         max_turns=4,
     )
     try:
-        result = await agent.run("Check row counts for the orders table.")
+        result = await agent.run_async("Check row counts for the orders table.")
         print(result.content)
     finally:
         agent.close()
@@ -70,31 +72,29 @@ import { Agent, GuardrailChecker, IshClient } from "ish-harness";
 
 async function main(): Promise<void> {
   const client = new IshClient();
-  const guardrail = new GuardrailChecker(
-    client,
-    ["rm -rf"],
-    ["DROP TABLE", "SHUTDOWN"],
-  );
-
-  const agent = new Agent({
-    name: "secured_agent",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Help inspect database diagnostics safely.",
-    lifecycle: ({ event, context }) => {
-      if (event === "before_tool") {
-        const payload = JSON.stringify(context.input_payload ?? {});
-        const violation = guardrail.check(payload);
-        if (violation) {
-          throw new Error(
-            `Action blocked (${violation.type}): ${violation.message}`,
-          );
-        }
-      }
-    },
+  const guardrail = new GuardrailChecker(client, {
+    deniedCommands: ["rm -rf"],
+    blockedKeywords: ["DROP TABLE", "SHUTDOWN"],
   });
+  const agent = new Agent();
 
   try {
-    const result = await agent.run("Check row counts for the orders table.");
+    const result = await agent.runAsync("Check row counts for the orders table.", {
+      name: "secured_agent",
+      model: { provider: "openai_chat", name: "gpt-4o-mini" },
+      instructions: "Help inspect database diagnostics safely.",
+      lifecycle: ({ event, context }) => {
+        if (event === "before_tool") {
+          const payload = JSON.stringify(context.input_payload ?? {});
+          const violation = guardrail.check({ payload });
+          if (violation) {
+            throw new Error(
+              `Action blocked (${violation.type}): ${violation.message}`,
+            );
+          }
+        }
+      },
+    });
     console.log(result.content);
   } finally {
     agent.close();
@@ -113,7 +113,7 @@ main().catch(console.error);
 use std::{env, sync::Arc};
 use async_trait::async_trait;
 use ish_harness::interceptors::{LifecycleContext, LifecycleEvent, LifecycleObserver};
-use ish_harness::{Agent, GuardrailChecker, OpenAIModel};
+use ish_harness::{Agent, GuardrailChecker, OpenAIModel, RunnerConfig};
 
 struct SecurityGuardrail {
     checker: GuardrailChecker,
@@ -156,10 +156,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
     });
 
+    // `config` replaces the whole RunnerConfig, so set it before name/instructions.
     let agent = Agent::builder(Arc::new(model))
+        .config(RunnerConfig {
+            lifecycle_observer: Some(observer),
+            ..RunnerConfig::default()
+        })
         .name("secured_agent")
         .instructions("Help inspect database diagnostics safely.")
-        .lifecycle_observer(observer)
         .build()?;
 
     let result = agent.run("Check row counts for the orders table.").await?;
@@ -180,52 +184,53 @@ import (
 	"fmt"
 	"log"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	client, err := ish.Open("")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	guardrail, err := ish.NewGuardrailChecker(
-		client,
-		[]string{"rm -rf"},
-		[]string{"DROP TABLE", "SHUTDOWN"},
-	)
+	guardrail, err := ish.NewGuardrailChecker(client, ish.GuardrailCreateRequest{
+		DeniedCommands:  []string{"rm -rf"},
+		BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer guardrail.Close()
 
-	lifecycle := func(req map[string]any) (any, bool, error) {
+	lifecycle := func(ctx context.Context, req map[string]any) (any, bool, error) {
 		if req["event"] == "before_tool" {
 			ctxMap, _ := req["context"].(map[string]any)
 			raw, _ := json.Marshal(ctxMap["input_payload"])
-			violation, err := guardrail.Check(string(raw))
+			violation, err := guardrail.Check(ish.GuardrailCheckRequest{Payload: string(raw)})
 			if err != nil {
 				return nil, false, err
 			}
 			if violation != nil {
-				return nil, false, fmt.Errorf("action blocked (%v): %v", violation["type"], violation["message"])
+				return nil, false, fmt.Errorf("action blocked (%v): %v", violation.Type, violation.Message)
 			}
 		}
 		return nil, false, nil
 	}
 
-	result, err := client.Run(context.Background(), ish.AgentRunRequest{
-		AgentName:    "secured_agent",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Help inspect database diagnostics safely."),
-		UserPrompt:   ish.StringPtr("Check row counts for the orders table."),
-		Lifecycle:    lifecycle,
+	result, err := client.Run(context.Background(), ish.AgentRequest{
+		Lifecycle: lifecycle,
+		Request: ish.AgentRunRequest{
+			AgentName:    new("secured_agent"),
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			SystemPrompt: new("Help inspect database diagnostics safely."),
+			UserPrompt:   new("Check row counts for the orders table."),
+		},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -237,15 +242,16 @@ using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var guardrail = new GuardrailChecker(
-    client,
-    deniedCommands: ["rm -rf"],
-    blockedKeywords: ["DROP TABLE", "SHUTDOWN"]);
+using var guardrail = new GuardrailChecker(client, new GuardrailCreateRequest
+{
+    DeniedCommands = ["rm -rf"],
+    BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
+});
 
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "secured_agent",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Help inspect database diagnostics safely.",
     UserPrompt = "Check row counts for the orders table.",
     Lifecycle = req =>
@@ -255,11 +261,10 @@ var result = client.Run(new AgentRunRequest
             var payload = req.GetProperty("context").TryGetProperty("input_payload", out var input)
                 ? input.GetRawText()
                 : "{}";
-            var violation = guardrail.Check(payload);
-            if (violation is { } v)
+            var violation = guardrail.Check(new GuardrailCheckRequest { Payload = payload });
+            if (violation is not null)
             {
-                throw new InvalidOperationException(
-                    $"Action blocked ({v.GetProperty("type").GetString()}): {v.GetProperty("message").GetString()}");
+                throw new InvalidOperationException($"Action blocked ({violation.Type}): {violation.Message}");
             }
         }
         return null;
@@ -273,16 +278,19 @@ Console.WriteLine(result.GetProperty("content").GetString());
 <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.GuardrailCheckRequest;
 import io.github.ishharness.GuardrailChecker;
+import io.github.ishharness.GuardrailCreateRequest;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 import java.util.List;
 
 public class GuardrailsPolicyRecipe {
   public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var guardrail = new GuardrailChecker(
-             client, List.of("rm -rf"), List.of("DROP TABLE", "SHUTDOWN"));
+    try (var client = IshClient.load();
+         var guardrail = new GuardrailChecker(client.ops(), GuardrailCreateRequest.builder()
+             .deniedCommands(List.of("rm -rf"))
+             .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
+             .build());
          var request = new IshClient.AgentRequest(
                  "gpt-4o-mini",
                  "Help safely inspect database diagnostics.",
@@ -292,16 +300,16 @@ public class GuardrailsPolicyRecipe {
              .lifecycle(req -> {
                if ("before_tool".equals(req.path("event").asText())) {
                  String payload = req.path("context").path("input_payload").toString();
-                 var violation = guardrail.check(payload);
+                 var violation = guardrail.check(
+                     GuardrailCheckRequest.builder().payload(payload).build());
                  if (violation != null) {
                    throw new SecurityException(
-                       "Action blocked (" + violation.path("type").asText() + "): "
-                           + violation.path("message").asText());
+                       "Action blocked (" + violation.type() + "): " + violation.message());
                  }
                }
                return null;
              })) {
-      var result = client.runAgent(request);
+      var result = client.run(request);
       System.out.println(result.path("content").asText());
     }
   }

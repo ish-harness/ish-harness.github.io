@@ -44,11 +44,11 @@ Before submitting any documentation pull request, verify that there are no broke
 ## 3. Style, Content Guidelines
 
 1. **Architectural Accuracy**:
-   - Always differentiate between the **In-Band Prompt Window** (`Vec<ChatMessage>`), the **Out-of-Band Virtual Data Plane** (`ish-context`, `ish-data-plane`), and the **Control Plane** (`ish-server`).
-   - Remember: `ish-server Control Plane are **100% optional**. Context management and the virtual data plane run embedded in-process across all SDKs.
+   - Always differentiate between the **In-Band Prompt Window** (`Vec<ChatMessage>`), the **Out-of-Band Virtual Data Plane** (`ish-context`, `ish-data-plane`), and the **Control Plane** (`ish-server`, also started in-process as `ControlPlaneServer` in every SDK).
+   - Remember: the `ish-server` Control Plane is **100% optional**. Context management and the virtual data plane run embedded in-process across all SDKs.
 2. **Polyglot Code Tabs**:
    - When introducing code examples, provide 6-language synchronized `<Tabs groupId="language">` blocks (`Python`, `TypeScript`, `Rust`, `Go`, `C#`, and `Java`).
-   - Use `ContextStore` across all SDK examples (Python retains `Context` as an alias).
+   - Use `ContextStore` across all SDK examples (Python has no `Context` alias).
 3. **Mermaid Diagrams**:
    - Keep diagrams focused, readable, and clean.
    - Use standard flowchart syntax (`flowchart TB` or `flowchart LR`) or sequence diagrams (`sequenceDiagram`).

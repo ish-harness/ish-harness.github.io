@@ -19,7 +19,7 @@ This document is the operational manual and specification for AI coding agents o
      ```
    - Never commit broken internal markdown links or unclosed tags.
 2. **Terminology & Architectural Boundaries**:
-   - **Control Plane**: Refers exclusively to `ish-server` and the Control Plane web dashboard (`docs/integrations/control-plane.md`). It is completely optional.
+   - **Control Plane**: Refers exclusively to `ish-server` (also started in-process as `ControlPlaneServer` in every SDK) and the Control Plane web dashboard (`docs/integrations/control-plane.md`). It is completely optional.
    - **In-Band Prompt Window**: Refers to the serialized LLM transcript (`Vec<ChatMessage>`) and handle envelopes.
    - **Virtual Data Plane**: Refers to out-of-band Rust-managed memory and storage (`BlobTable`, `ContextStore`, `$SOURCE_DATA` registers, `LwwScratchpad`). It runs embedded in-process.
 3. **Mermaid Rendering Rules**:

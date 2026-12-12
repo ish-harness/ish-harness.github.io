@@ -25,39 +25,37 @@ request may have succeeded before the process stopped, first look up its status
 or send the same request ID again if the service supports that. A retry setting
 does not guarantee that an external action happens only once.
 
+## Reuse a completed step across runs
+
+In each example below, the first invocation runs the step and saves its result
+to SQLite. The second invocation with the same workflow ID, step key, and input
+receives that result without running the step again.
+
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
+from ish import DurableWorkflow
 
-from ish import SQLiteLogger, step, workflow
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+calls = 0
 
 
-@step
-async def load_record(record_id: str) -> dict[str, str]:
+def load_record(input: dict) -> dict:
+    global calls
+    calls += 1
     # This read is safe to repeat if the workflow retries it.
-    return {"id": record_id, "status": "ready"}
+    return {"id": input["record_id"], "status": "ready"}
 
 
-@workflow(name="record_pipeline", persistence=logger)
-async def record_pipeline(record_id: str) -> dict[str, str]:
-    return await load_record(record_id)
-
-
-async def main() -> None:
-    await logger.initialize()
-    try:
-        first = await record_pipeline.run("rec-123", workflow_id="run-123")
-        replayed = await record_pipeline.run("rec-123", workflow_id="run-123")
-        print(first, replayed)
-    finally:
-        await logger.close()
-
-
-asyncio.run(main())
+workflow = DurableWorkflow("run-123", path="./data/workflow.db")
+try:
+    args = ("load_record", "load-rec-123", load_record)
+    first = workflow.run_host_step(*args, input={"record_id": "rec-123"})
+    # Same workflow ID, step key, and input: the saved result is returned.
+    replayed = workflow.run_host_step(*args, input={"record_id": "rec-123"})
+    print(first["output"], replayed["output"], f"step ran {calls} time(s)")
+finally:
+    workflow.close()
 ```
 
   </TabItem>
@@ -67,27 +65,15 @@ asyncio.run(main())
 import { DurableWorkflow, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-const options = { stepKey: "load-rec-123" };
-const input = { record_id: "rec-123" };
+const wf = new DurableWorkflow(client, "run-123", { path: "./data/workflow.db" });
 
-const first = await wf.runHostStep(
-  "load_record",
-  input,
-  async () => ({ id: "rec-123", status: "ready" }),
-  options,
-);
-
+const step = { stepName: "load_record", stepKey: "load-rec-123", input: { record_id: "rec-123" } };
+const first = await wf.runHostStepAsync(step, async () => ({ id: "rec-123", status: "ready" }));
 // Same workflow ID, step key, and input returns the stored output without re-running.
-const replayed = await wf.runHostStep(
-  "load_record",
-  input,
-  async () => {
-    throw new Error("Should not execute on replay");
-  },
-  options,
-);
-console.log(first, replayed, wf.steps().length);
+const replayed = await wf.runHostStepAsync(step, async () => {
+  throw new Error("Should not execute on replay");
+});
+console.log(first.output, replayed.output, wf.steps().length);
 
 wf.close();
 client.close();
@@ -98,33 +84,37 @@ client.close();
 
 The Rust API reference documents the lower-level replay helpers and their exact signatures.
 
-</TabItem>
+  </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-wf, err := ish.NewDurableWorkflow(client, "run-123", "./data/workflow.db")
+workflow, err := ish.NewDurableWorkflow(client, "run-123", ish.PersistenceCreateRequest{
+	Path: new("./data/workflow.db"),
+	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+})
 if err != nil {
 	panic(err)
 }
-defer wf.Close()
-
-input := map[string]any{"record_id": "rec-123"}
-opts := ish.HostDurableStepOptions{StepKey: "load-rec-123"}
-
-first, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
+defer workflow.Close()
+step := ish.WorkflowCallbackStepRunRequest{
+	StepName: "load_record",
+	StepKey:  "load-rec-123",
+	Input:    map[string]any{"record_id": "rec-123"},
+}
+first, err := workflow.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
 	return map[string]any{"id": "rec-123", "status": "ready"}, nil
-}, opts)
+})
 if err != nil {
 	panic(err)
 }
-
-replayed, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
+// Same workflow ID, step key, and input returns the stored output without re-running.
+replayed, err := workflow.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
 	return nil, fmt.Errorf("should not execute on replay")
-}, opts)
+})
 if err != nil {
 	panic(err)
 }
-fmt.Println(first, replayed)
+fmt.Println(first.Output, replayed.Output)
 ```
 
   </TabItem>
@@ -134,46 +124,52 @@ fmt.Println(first, replayed)
 using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"record_id":"rec-123"}""");
-var options = new HostDurableStepOptions(StepKey: "load-rec-123");
-
-var first = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
+using var ish = new IshClient();
+using var workflow = new DurableWorkflow(ish, "run-123", new PersistenceCreateRequest
 {
-    using var outDoc = JsonDocument.Parse("""{"id":"rec-123","status":"ready"}""");
-    return Task.FromResult(outDoc.RootElement.Clone());
-}, options);
-
-var replayed = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
-    throw new InvalidOperationException("Should not execute on replay"), options);
-
-Console.WriteLine($"First={first.GetRawText()}, Replayed={replayed.GetRawText()}, Steps={wf.Steps().Count}");
+    Path = "./data/workflow.db",
+    Mode = PersistenceCreateRequestMode.DiskSync,
+});
+var step = new WorkflowCallbackStepRunRequest
+{
+    StepName = "load_record",
+    StepKey = "load-rec-123",
+    Input = new { record_id = "rec-123" },
+};
+var first = workflow.RunHostStep(step, _ => new { id = "rec-123", status = "ready" });
+// Same workflow ID, step key, and input returns the stored output without re-running.
+var replayed = workflow.RunHostStep(step,
+    (Func<JsonElement, object?>)(_ => throw new InvalidOperationException("Should not execute on replay")));
+Console.WriteLine($"First={JsonSerializer.Serialize(first.Output)}, Replayed={JsonSerializer.Serialize(replayed.Output)}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.DurableWorkflow;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.PersistenceCreateRequest;
+import io.github.ishharness.PersistenceCreateRequestMode;
+import io.github.ishharness.WorkflowCallbackStepRunRequest;
+import java.util.Map;
 
-var mapper = new ObjectMapper();
-var input = mapper.createObjectNode().put("record_id", "rec-123");
-var options = new DurableWorkflow.HostStepOptions("load-rec-123", false, 0, 0.5, 2.0);
-
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db")) {
-  var first = wf.runHostStepSync("load_record", input, value ->
-      mapper.createObjectNode().put("id", "rec-123").put("status", "ready"), options);
-
-  var replayed = wf.runHostStepSync("load_record", input, value -> {
+try (var ish = IshClient.load();
+     var workflow = new DurableWorkflow(ish.ops(), "run-123", PersistenceCreateRequest.builder()
+         .path("./data/workflow.db")
+         .mode(PersistenceCreateRequestMode.DISKSYNC)
+         .build())) {
+  var step = WorkflowCallbackStepRunRequest.builder()
+      .stepName("load_record")
+      .stepKey("load-rec-123")
+      .input(Map.of("record_id", "rec-123"))
+      .build();
+  var first = workflow.runHostStep(step, input -> Map.of("id", "rec-123", "status", "ready"));
+  // Same workflow ID, step key, and input returns the stored output without re-running.
+  var replayed = workflow.runHostStep(step, input -> {
     throw new IllegalStateException("Should not execute on replay");
-  }, options);
-
-  System.out.println("Replayed: " + replayed + ", recorded steps: " + wf.steps().size());
+  });
+  System.out.println(first.output() + " " + replayed.output());
 }
 ```
 
@@ -196,139 +192,147 @@ flowchart LR
     Check -->|Still unclear| Review[Manual review]
 ```
 
-## Reuse a completed step across runs
-
-In each example below, the first invocation runs the step and saves its result
-to SQLite. The second invocation with the same workflow ID, step key, and input
-receives that result without running the step again.
-
-
-
 ## Record external actions before sending them
 
 The helper shown below saves a record of an intended external action before it
 sends the request. It can help your application check or retry the action after
 a restart, but the external service must still support a stable request ID or a
-status lookup to prevent duplicate work:
+status lookup to prevent duplicate work.
+
+The helper is the `TransactionalSideEffect` facade in every SDK. It borrows the
+handle of an open persistence store; `execute` blocks and `executeAsync` (Python
+`execute_async`, Go `ExecuteAsync`) does not.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
-from ish.integrations.persistence import SQLiteLogger
+from ish import PersistenceStore, TransactionalSideEffect
 
-logger = SQLiteLogger("./ish_state.db")
-
-result = await logger.execute_transactional_side_effect(
-    intent_id="intent-charge-1",
-    step_id="charge_customer",
-    idempotency_key="order-42-charge",
-    tool_name="stripe_charge",
+store = PersistenceStore(path="./ish_state.db")
+effect = TransactionalSideEffect(store)
+# charge_api and lookup_charge_status are your own functions.
+result = effect.execute(
+    "intent-charge-1",      # intent_id
+    "charge_customer",      # step_id
+    "order-42-charge",      # idempotency_key
+    "stripe_charge",        # tool_name
+    "StatusLookup",         # capability_tier
+    lambda args: charge_api(args, idempotency_key="order-42-charge"),
     arguments={"amount_cents": 2500},
-    capability_tier="StatusLookup",
-    execute_fn=lambda args: charge_api(args, idempotency_key="order-42-charge"),
-    status_fn=lambda key: lookup_charge_status(key),
+    status_lookup=lambda args: lookup_charge_status("order-42-charge"),
 )
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, TransactionalSideEffectSupport } from "ish-harness";
+import { IshClient, PersistenceStore, TransactionalSideEffect } from "ish-harness";
 
 const client = new IshClient();
-const persistence = await client.persistence.create({ dbPath: "./ish_state.db" });
-const tx = new TransactionalSideEffectSupport(client, persistence.persistenceHandle);
-
-const result = await tx.execute(
+const store = new PersistenceStore(client, { path: "./ish_state.db", mode: "DiskSync" });
+const effect = new TransactionalSideEffect(store);
+// chargeApi and lookupChargeStatus are your own functions.
+const result = await effect.executeAsync(
   {
-    intent_id: "intent-charge-1",
-    step_id: "charge_customer",
-    idempotency_key: "order-42-charge",
-    tool_name: "stripe_charge",
+    intentId: "intent-charge-1",
+    stepId: "charge_customer",
+    idempotencyKey: "order-42-charge",
+    toolName: "stripe_charge",
     arguments: { amount_cents: 2500 },
-    capability_tier: "StatusLookup",
+    capabilityTier: "StatusLookup",
   },
-  async (_tool, args, key) => chargeApi(args, key),
-  async (key) => lookupChargeStatus(key),
+  async (args) => chargeApi(args, "order-42-charge"),
+  { statusLookup: async () => lookupChargeStatus("order-42-charge") },
 );
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 The Rust API reference documents the lower-level replay helpers and their exact signatures.
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-tx, err := ish.NewTransactionalSideEffectSupport(client, persistence.PersistenceHandle)
+// store is an *ish.PersistenceStore opened on ./ish_state.db.
+effect, err := ish.NewTransactionalSideEffect(store)
 if err != nil {
-    panic(err)
+	panic(err)
 }
-
-result, err := tx.Execute(
-    ctx,
-    ish.TransactionalSideEffectRequest{
-        IntentID:       "intent-charge-1",
-        StepID:         "charge_customer",
-        IdempotencyKey: "order-42-charge",
-        ToolName:       "stripe_charge",
-        Arguments:      map[string]any{"amount_cents": 2500},
-        CapabilityTier: ish.SideEffectCapabilityTierStatusLookup,
-    },
-    func(ctx context.Context, _ string, args any, key string) (any, error) {
-        return chargeAPI(ctx, args, key)
-    },
-    func(ctx context.Context, key string) (any, error) {
-        return lookupChargeStatus(ctx, key) // returns nil, nil if not found
-    },
+defer effect.Close()
+// chargeAPI and lookupChargeStatus are your own functions.
+result, err := effect.Execute(
+	ctx,
+	ish.TransactionalSideEffectRunRequest{
+		IntentId:       "intent-charge-1",
+		StepId:         "charge_customer",
+		IdempotencyKey: "order-42-charge",
+		ToolName:       "stripe_charge",
+		Arguments:      map[string]any{"amount_cents": 2500},
+		CapabilityTier: ish.TransactionalSideEffectRunRequestCapabilityTierStatusLookup,
+	},
+	func(ctx context.Context, args any) (any, error) {
+		return chargeAPI(ctx, args, "order-42-charge")
+	},
+	func(ctx context.Context, _ any) (any, error) {
+		return lookupChargeStatus(ctx, "order-42-charge") // returns nil, nil if not found
+	},
 )
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json.Nodes;
+using Ish.Harness;
 
-var tx = new TransactionalSideEffectSupport(client, persistence.PersistenceHandle);
-
-var result = await tx.ExecuteAsync(
-    new TransactionalSideEffectRequest(
-        IntentId: "intent-charge-1",
-        StepId: "charge_customer",
-        IdempotencyKey: "order-42-charge",
-        ToolName: "stripe_charge",
-        Arguments: new JsonObject { ["amount_cents"] = 2500 },
-        CapabilityTier: SideEffectCapabilityTier.StatusLookup),
-    async (tool, args, key, ct) => await ChargeApiAsync(args, key, ct),
-    async (key, ct) => await LookupChargeStatusAsync(key, ct));
+// store is a PersistenceStore opened on ./ish_state.db.
+using var effect = new TransactionalSideEffect(store);
+// ChargeApi and LookupChargeStatus are your own functions.
+var result = effect.Execute(
+    new TransactionalSideEffectRunRequest
+    {
+        IntentId = "intent-charge-1",
+        StepId = "charge_customer",
+        IdempotencyKey = "order-42-charge",
+        ToolName = "stripe_charge",
+        Arguments = new { amount_cents = 2500 },
+        CapabilityTier = TransactionalSideEffectRunRequestCapabilityTier.StatusLookup,
+    },
+    args => ChargeApi(args, "order-42-charge"),
+    args => LookupChargeStatus("order-42-charge"));
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-var tx = new TransactionalSideEffectSupport(client, persistence.persistenceHandle());
-var args = mapper.createObjectNode().put("amount_cents", 2500);
+import io.github.ishharness.TransactionalSideEffect;
+import io.github.ishharness.TransactionalSideEffectRunRequest;
+import io.github.ishharness.TransactionalSideEffectRunRequestCapabilityTier;
+import java.util.Map;
 
-var result = tx.execute(
-    new TransactionalSideEffectSupport.Request(
-        "intent-charge-1",
-        "charge_customer",
-        "order-42-charge",
-        "stripe_charge",
-        args,
-        TransactionalSideEffectSupport.CapabilityTier.StatusLookup),
-    (tool, payload, key) -> chargeApiAsync(payload, key),
-    key -> lookupChargeStatusAsync(key)
-).toCompletableFuture().join();
+// store is a PersistenceStore opened on ./ish_state.db.
+try (var effect = new TransactionalSideEffect(store)) {
+  // chargeApi and lookupChargeStatus are your own functions.
+  var result = effect.execute(
+      TransactionalSideEffectRunRequest.builder()
+          .intentId("intent-charge-1")
+          .stepId("charge_customer")
+          .idempotencyKey("order-42-charge")
+          .toolName("stripe_charge")
+          .arguments(Map.of("amount_cents", 2500))
+          .capabilityTier(TransactionalSideEffectRunRequestCapabilityTier.STATUSLOOKUP)
+          .build(),
+      args -> chargeApi(args, "order-42-charge"),
+      args -> lookupChargeStatus("order-42-charge"));
+}
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## What replay does and does not guarantee

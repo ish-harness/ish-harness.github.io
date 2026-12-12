@@ -9,25 +9,24 @@ import TabItem from '@theme/TabItem';
 
 # Protocol Stack
 
-ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols
-through shared Rust operations and language-native adapters across its six
-SDKs. Callback integration and transport APIs remain specific to each host
-language.
+ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols through shared Rust operations and language-native adapters in all six SDKs. Rust owns protocol validation, routing, session state, and message framing. Callback integration and transport APIs follow each host language.
 
+## Protocol entry points by language
+
+All six SDKs expose entry points for MCP, A2A, ACP, and AG-UI:
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish.integrations.protocols import (
+from ish import (
     A2ARouter,
     ACPServer,
     AGUIEvent,
     AGUIStream,
-    MCPClient,
-    MCPServer,
-    RemoteMCPClient,
-    load_mcp_tools,
+    McpClient,
+    McpServer,
+    McpToolSet,
 )
 ```
 
@@ -40,9 +39,9 @@ import {
   ACPServer,
   AGUIEvent,
   AGUIStream,
-  McpProtocol,
+  McpClient,
   McpServer,
-  McpTransportClient,
+  McpToolSet,
 } from "ish-harness";
 ```
 
@@ -59,12 +58,12 @@ use ish_harness::ish_invoke_json; // supports agui.event.* and agui.stream.* ope
 <TabItem value="go" label="Go">
 
 ```go
-import ish "github.com/ish-harness/ish-harness/sdks/go"
+import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
-// MCP: ish.StartMcpStdioTransport / ish.StartMcpHTTPTransport / ish.NewMcpServer / ish.NewMcpProtocol
-// A2A: ish.NewA2ARouter
-// ACP: ish.NewAcpServer
-// AG-UI: ish.ValidateAGUIEvent / ish.FormatAGUISSE / ish.NewAGUIStream
+// MCP:   ish.NewMcpClient, ish.NewMcpToolSet, ish.NewMcpServer
+// A2A:   ish.NewA2ARouter
+// ACP:   ish.NewACPServer
+// AG-UI: ish.NewAGUIEvent, ish.NewAGUIStream
 ```
 
 </TabItem>
@@ -73,9 +72,9 @@ import ish "github.com/ish-harness/ish-harness/sdks/go"
 ```csharp
 using Ish.Harness;
 
-// MCP: McpTransportClient, McpServer, McpProtocol
-// A2A: A2ARouter
-// ACP: ACPServer
+// MCP:   McpClient, McpToolSet, McpServer
+// A2A:   A2ARouter
+// ACP:   ACPServer
 // AG-UI: AGUIEvent, AGUIStream
 ```
 
@@ -83,12 +82,13 @@ using Ish.Harness;
 <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.A2ARouter;
+import io.github.ishharness.ACPServer;
 import io.github.ishharness.AGUIEvent;
 import io.github.ishharness.AGUIStream;
-import io.github.ishharness.AgentProtocols; // AgentProtocols.A2ARouter, AgentProtocols.ACPServer
-import io.github.ishharness.McpProtocol;
+import io.github.ishharness.McpClient;
 import io.github.ishharness.McpServer;
-import io.github.ishharness.McpTransportClient;
+import io.github.ishharness.McpToolSet;
 ```
 
 </TabItem>
@@ -117,15 +117,6 @@ flowchart TB
 - Use **A2A** for structured, size-bounded message routing with correlation IDs between local or coordinated peer agents.
 - Use **ACP** when integrating an agent loop with an IDE or editor extension.
 - Use **AG-UI** when pushing live execution steps, thoughts, tokens, or tool calls to a reactive web interface.
-
-## Protocol entry points by language
-
-All six SDKs expose entry points for MCP, A2A, ACP, and AG-UI. The adapters use
-shared Rust validation and protocol state where those operations are exposed;
-their callback integration and native transports are language-specific and do
-not imply identical APIs or behavior across every path:
-
-
 
 ## Detailed Protocol Guides
 

@@ -8,7 +8,7 @@ sidebar_position: 1
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.1.2`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.1.3`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -19,57 +19,75 @@ The examples use harmless local functions. Before connecting an agent to real fi
 ## Choose an SDK
 
 Use the language already used by the application that will own the agent.
-Python and TypeScript are the shortest paths for trying a local example. Go,
-C#, and Java use the same runtime but also need a matching [native library](#glossary).
-Rust applications can use the Rust package from the source checkout. The
-advanced reference describes the lower-level C interface.
+Python and TypeScript are the shortest paths for trying a local example.
+
+Every SDK calls the same Rust runtime through its stable C interface. The
+Python, TypeScript, C#, and Java packages bundle the compiled
+[native library](#glossary) for common platforms. Go needs you to build it.
+Rust applications use the Rust package directly.
 
 | Language | Minimum runtime | Registry package | Source checkout command |
 | --- | --- | --- | --- |
-| Python | Python 3.11 | [PyPI](https://pypi.org/project/ish-harness/) | `uv sync --locked --directory sdks/python --extra all --extra dev` |
+| Python | Python 3.11 | [PyPI](https://pypi.org/project/ish-harness/) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `uv sync --locked --directory sdks/python --extra dev` |
 | TypeScript | Node.js 22 | [npm](https://www.npmjs.com/package/ish-harness) | `cd sdks/typescript && npm ci && npm run build:native && npm run build` |
 | Rust | Rust 1.97 | [crates.io](https://crates.io/crates/ish-harness) | `cargo build --release -p ish-core --locked` |
-| Go | Go 1.26 | [Go module](https://pkg.go.dev/github.com/ish-harness/ish-harness/sdks/go) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `cd sdks/go && go test ./...` |
-| C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.csproj` |
+| Go | Go 1.26 | [Go module](https://pkg.go.dev/github.com/ish-harness/ish-harness/sdks/go) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `go -C sdks/go test ./tests/` |
+| C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-For Go, C#, and Java, first download or clone the source repository, then build
-the shared library from its root:
+The registry packages are version `0.1.3`. See [Language SDKs](./getting-started/sdks)
+for install commands and pins.
+
+### Build the native library from source
+
+A source checkout has no bundled library. For Python, Go, C#, and Java, clone
+the source repository, then build the shared library from its root:
 
 ```sh
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$PWD/target/release/libish_core.dylib"
 ```
 
-That filename is for macOS. On Linux, use `libish_core.so`; on Windows, use
+That filename is for macOS. On Linux, use `libish_core.so`. On Windows, use
 `ish_core.dll` and set the variable in PowerShell with
-`$env:ISH_NATIVE_LIBRARY = "...\ish_core.dll"`. Keep the repository root as the working directory when setting
-the variable, or provide an absolute path. Then run the SDK command from the
-table. The Python and TypeScript source-checkout installs were run for this
-guide. Go, C#, and Java commands come from their checked-in project files and
-READMEs; they were not run as newcomer installation checks here. All source installs require
-a checkout of `ish-harness`. Python and TypeScript also need Rust and Cargo to
-build their native pieces. Go, C#, and Java need a library built for the same
-operating system and CPU as the application. The examples repository has
-additional setup instructions.
+`$env:ISH_NATIVE_LIBRARY = "...\ish_core.dll"`.
+
+Keep the repository root as the working directory when setting the variable,
+or provide an absolute path. Then run the SDK command from the table. The
+TypeScript `build:native` script builds and copies the library itself.
+
+The library must be built for the same operating system and CPU as the
+application. The examples repository has additional setup instructions.
 
 For a first Python check, use a local [mock model](#glossary) that returns
-fixed replies. It needs no API key, network connection, or model account:
+fixed replies. It needs no API key, network connection, or model account. Any
+object with an async `generate(messages, **kwargs)` method that returns a
+`ModelResponse` can serve as a model:
 
 ```python
 import asyncio
 
-from ish import Agent, MockModel, ModelResponse
+from ish import Agent, ModelResponse
+
+
+class ScriptedModel:
+    """A local stand-in model that returns fixed replies in order."""
+
+    def __init__(self, replies: list[ModelResponse]) -> None:
+        self.replies = list(replies)
+
+    async def generate(self, messages, **kwargs) -> ModelResponse:
+        return self.replies.pop(0)
 
 
 async def main() -> None:
     agent = Agent(
         name="hello",
-        model=MockModel([ModelResponse(content="ISH is ready.")]),
+        model=ScriptedModel([ModelResponse(content="ISH is ready.")]),
         instructions="Answer in one short sentence.",
     )
     try:
-        result = await agent.run("Say hello.")
+        result = await agent.run_async("Say hello.")
         print(result.content)
     finally:
         agent.close()
@@ -84,21 +102,34 @@ Expected output:
 ISH is ready.
 ```
 
-This mock model is available in the Python package. The Rust test package has
-its own mock model. The other language examples can use a local
-local test server that uses the OpenAI API format or a host model [callback](#glossary); this guide does
-not claim that each SDK has a `MockModel` class.
+`ScriptedModel` is defined in the example itself; the SDK does not ship a mock
+model class. The other SDKs can use a local test server that speaks the OpenAI
+API format, or a host model [callback](#glossary).
 
 ## Make an agent call your function
 
 Register a tool with the agent, then provide a mock reply that asks it to call
-that tool. This verifies the sequence of model reply, tool call, and final model reply without
-using a real model service.
+that tool. This verifies the sequence of model reply, tool call, and final
+model reply without using a real model service.
+
+The `@tool` decorator is optional. A plain function in `tools=[...]` works too:
+the Rust core infers its name, description, and JSON Schema from the signature
+and docstring.
 
 ```python
 import asyncio
 
-from ish import Agent, MockModel, ModelResponse, ToolCall, tool
+from ish import Agent, ModelResponse, ToolCall, tool
+
+
+class ScriptedModel:
+    """A local stand-in model that returns fixed replies in order."""
+
+    def __init__(self, replies: list[ModelResponse]) -> None:
+        self.replies = list(replies)
+
+    async def generate(self, messages, **kwargs) -> ModelResponse:
+        return self.replies.pop(0)
 
 
 @tool
@@ -110,7 +141,7 @@ def add_one(value: int) -> int:
 async def main() -> None:
     agent = Agent(
         name="calculator",
-        model=MockModel([
+        model=ScriptedModel([
             ModelResponse(tool_calls=[
                 ToolCall(name="add_one", arguments={"value": 41}),
             ]),
@@ -120,7 +151,7 @@ async def main() -> None:
         tools=[add_one],
     )
     try:
-        result = await agent.run("Add one to 41.")
+        result = await agent.run_async("Add one to 41.")
         print(result.content)
         print(f"Tool calls: {result.tool_calls_count}")
     finally:
@@ -144,28 +175,37 @@ and pass the same session ID on later runs.
 ```python
 import asyncio
 
-from ish import Agent, MockModel, ModelResponse, SQLiteLogger
+from ish import Agent, ModelResponse, PersistenceStore
+
+
+class ScriptedModel:
+    """A local stand-in model that returns fixed replies in order."""
+
+    def __init__(self, replies: list[ModelResponse]) -> None:
+        self.replies = list(replies)
+
+    async def generate(self, messages, **kwargs) -> ModelResponse:
+        return self.replies.pop(0)
 
 
 async def main() -> None:
-    store = SQLiteLogger(db_path="agent-state.sqlite")
-    await store.initialize()
+    store = PersistenceStore(path="agent-state.sqlite")
     agent = Agent(
         name="assistant",
-        model=MockModel([ModelResponse(content="Your order is ready.")]),
+        model=ScriptedModel([ModelResponse(content="Your order is ready.")]),
         persistence=store,
     )
     try:
-        answer = await agent.run(
+        answer = await agent.run_async(
             "Check order 42.",
             session_id="customer-42",
         )
-        saved_messages = await store.get_session_history("customer-42")
+        saved_messages = store.get_session_messages(session_id="customer-42")
         print(answer.content)
         print(f"Saved messages: {len(saved_messages)}")
     finally:
         agent.close()
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -190,25 +230,26 @@ JSON ([glossary](#glossary)) is a text format for common values such as
 objects, lists, numbers, and strings.
 
 ```python
-from ish import Context, MemoryStore, SQLiteLogger
+from ish import ContextStore, MemoryStore, PersistenceStore
 
-store = SQLiteLogger(db_path="agent-state.sqlite")
-context = Context(persistence=store, namespace="project-17")
+store = PersistenceStore(path="agent-state.sqlite")
+context = ContextStore(persistence=store, namespace="project-17")
 context.set("ticket", {"status": "open"})
 
 memory = MemoryStore(persistence=store, namespace="assistant-17")
 memory.store("preferred_style", "concise", scope="profile")
 
 # In a later process, recreate the stores with the same backend and names.
-context_again = Context(persistence=store, namespace="project-17")
+context_again = ContextStore(persistence=store, namespace="project-17")
 memory_again = MemoryStore(persistence=store, namespace="assistant-17")
-assert context_again.get("ticket") == {"status": "open"}
+assert context_again.get("ticket")["value"] == {"status": "open"}
 assert memory_again.get("preferred_style", scope="profile") == "concise"
 ```
 
-This was verified against a temporary database. `Context` is the Python name
-for the working-context store. Values must be JSON-compatible to survive a
-process restart; Python-only objects remain local to the process. Memory is not
+This was verified against a temporary database. `ContextStore.get` returns the
+saved entry, with the stored value under `"value"`. Values must be
+JSON-compatible to survive a process restart; Python-only objects remain local
+to the process. Memory is not
 silently collected from every conversation. The agent can save a memory when
 you attach its memory tools and tell it when to do so.
 
@@ -228,7 +269,7 @@ Give every terminal path an explicit `END` edge (a route that marks the workflow
 ```python
 import asyncio
 
-from ish import DurableWorkflow, SQLiteLogger
+from ish import DurableWorkflow, PersistenceStore
 
 calls: list[str] = []
 
@@ -243,13 +284,10 @@ def double(state: dict) -> dict:
     return {"answer": state["value"] * 2}
 
 
-def build_workflow(store: SQLiteLogger) -> DurableWorkflow:
+def build_workflow(store: PersistenceStore) -> DurableWorkflow:
     return (
-        DurableWorkflow(
-            workflow_id="order-42",
-            persistence=store,
-            entry="load",
-        )
+        DurableWorkflow.with_persistence_store(store, "order-42")
+        .entry("load")
         .add_step("load", load)
         .add_step("double", double)
         .add_edge("load", "double")
@@ -258,22 +296,21 @@ def build_workflow(store: SQLiteLogger) -> DurableWorkflow:
 
 
 async def main() -> None:
-    store = SQLiteLogger(db_path="workflow-state.sqlite")
-    await store.initialize()
+    store = PersistenceStore(path="workflow-state.sqlite")
     try:
         first_workflow = build_workflow(store)
-        first = await first_workflow.run({"value": 20})
-        await first_workflow.close()
+        first = await first_workflow.run_async({"value": 20})
+        first_workflow.close()
 
         calls_before_replay = len(calls)
         resumed_workflow = build_workflow(store)
-        resumed = await resumed_workflow.run({"value": 20})
+        resumed = await resumed_workflow.run_async({"value": 20})
         print(first["state"])
         print(resumed["state"])
         print(f"Callbacks during replay: {len(calls) - calls_before_replay}")
-        await resumed_workflow.close()
+        resumed_workflow.close()
     finally:
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -289,10 +326,10 @@ before retrying an uncertain operation.
 
 | State | What it contains | Default | What makes it persist | Minimal setup |
 | --- | --- | --- | --- | --- |
-| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `Agent(persistence=store)` then `await agent.run(text, session_id="case-42")` |
-| Working context | Values and documents shared during a task | Memory | Give `Context` a store and a namespace | `Context(persistence=store, namespace="project-17")` |
+| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `Agent(persistence=store)` then `await agent.run_async(text, session_id="case-42")` |
+| Working context | Values and documents shared during a task | Memory | Give `ContextStore` a store and a namespace | `ContextStore(persistence=store, namespace="project-17")` |
 | Long-term memory | Searchable notes that can be reused across sessions | Memory | Give `MemoryStore` a store and a namespace | `MemoryStore(persistence=store, namespace="assistant-17")` |
-| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `SQLiteLogger(db_path="agent-state.sqlite")` |
+| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `PersistenceStore(path="agent-state.sqlite")` |
 
 SQLite is a small database stored in a file. It can hold private application
 data; protect the file, set backups, and define retention. A connector-backed
@@ -301,24 +338,36 @@ or create tables for you.
 
 ## Names across languages
 
-The following host-language APIs were checked against the current SDK source.
-The table shows common API names and argument-order differences that matter
-when moving examples between languages.
+The following names were checked against the 0.1.3 API locks of each SDK. They
+show where constructors and argument orders differ when you move an example
+between languages.
 
-| Capability | Rust | Python | TypeScript | Go | C# | Java |
-| --- | --- | --- | --- | --- | --- | --- |
-| Agent | Start with a model, then add instructions and tools with a builder. | `Agent(name=..., model=..., instructions=...)` | `new Agent({ name, model, instructions })` | `NewAgent(client, AgentRunRequest{...})` | `new Agent(client, new AgentRunRequest { ... })` | `new Agent(client, model, systemPrompt)` or `IshClient.runAgent(...)` |
-| Tool | Pass a tool implementation to the agent builder. | `@tool` on a function | `{ name, parameters, execute }` | `ToolDefinition` callback on a request | `ToolDefinition` callback on a request | `ToolDefinition` callback on a request |
-| Working context | Create a context store; it is in memory unless configured otherwise. | `Context(...)` (`ContextStore` alias) | `new ContextStore(client, ...)` | `NewContextStore(...)` | `new ContextStore(...)` | `new ContextStore(...)` |
-| Long-term memory write | Argument order: scope, key, content. | `store(key, content, scope=...)` | `store(key, value, scope)` | `Store(key, value, scope)` | `Store(key, value, scope)` | `store(key, value, scope)` |
-| Persistence | Choose an in-memory or file-backed store. | `SQLiteLogger(db_path=...)` | `new PersistenceStore(client, { path })` | `NewPersistenceStore(client, path, ...)` | `new PersistenceStore(client, path: ...)` | `new PersistenceStore(client, path, ...)` |
-| Durable workflow | Define ordered steps with functions. | `DurableWorkflow(workflow_id=..., persistence=..., entry=...)` | `new DurableWorkflow(client, workflowId, store)` | `NewDurableWorkflowWithStore(client, workflowID, store)` | `new DurableWorkflow(client, workflowId, store)` | `new DurableWorkflow(client, workflowId, store)` |
+| Capability | Python | TypeScript | Rust |
+| --- | --- | --- | --- |
+| Agent | `Agent(name=..., model=..., instructions=...)`, then `agent.run_async(prompt)` (`agent.run(prompt)` blocks) | `new Agent()`, then `agent.runAsync(prompt, { name, model, instructions })` (`agent.run(...)` blocks) | `Agent::builder(model)` with `.instructions(...)`, `.tool(...)` |
+| Tool | A plain function, or `@tool` on a function | `{ name, description, parameters, execute }` in `tools` | A `ToolBackend` implementation passed to `.tool(...)` |
+| Working context | `ContextStore(persistence=..., namespace=...)` | `new ContextStore(client)` | `ContextStore::new()` |
+| Long-term memory write | `store(key, content, scope=...)` | `store({ key, content, scope })` | `store(scope, key, content)` |
+| Persistence | `PersistenceStore(path=...)` | `new PersistenceStore(client, { path })` | An in-memory or file-backed store |
+| Durable workflow | `DurableWorkflow.with_persistence_store(store, workflow_id)`, then `.entry(...)` | `DurableWorkflow.withPersistenceStore(store, workflowId)` | Ordered steps defined with functions |
 
-Python and the other host SDKs write memory as `(key, value, scope)`. The Rust
-API writes it as `(scope, key, content)`; see the optional details below. Go,
-C#, and Java expect the native library to be built for the same platform. Check
-the language README before copying a constructor: optional arguments and close
-methods use each language's conventions.
+| Capability | Go | C# | Java |
+| --- | --- | --- | --- |
+| Agent | `client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{...}})`, or `ish.NewAgent(client)` with `Defaults` set | `ish.Run(new AgentRunRequest { ... })` or `new Agent(ish, request)` | `ish.run(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
+| Tool | `ish.AgentTool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new AgentTool { Name = ..., Execute = ... }` in `AgentRunRequest.Tools` | `request.addTool(IshClient.AgentTool.of(name, description, schema, handler))` |
+| Working context | `ish.NewContextStore(client, ish.ContextCreateRequest{...}, persistence)` | `new ContextStore(ish, new ContextCreateRequest { ... }, persistence)` | `new ContextStore(ish.ops(), ContextCreateRequest.builder()...build(), persistence)` |
+| Long-term memory write | `Store(ish.MemoryStoreRequest{Key: ..., Content: ..., Scope: ...})` | `Store(new MemoryStoreRequest { Key = ..., Content = ..., Scope = ... })` | `store(MemoryStoreRequest.builder().key(...).content(...).scope(...).build())` |
+| Persistence | `ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: ...})` | `new PersistenceStore(ish, new PersistenceCreateRequest { Path = ... })` | `new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(...).build())` |
+| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRunHandlers(request, handlers, fallback, cancellationToken)` | `WorkflowGraphBuilder`, then `ish.ops().workflowGraphRunHandlers(...)` |
+
+Python and the positional Rust API differ in memory argument order: Python
+writes `(key, content, scope)`, while Rust writes `(scope, key, content)`.
+TypeScript, Go, C#, and Java use named request fields, so order does not matter
+there.
+
+Check the language README before copying a constructor: optional arguments and
+close methods use each language's conventions. Every SDK changed its
+public API in 0.1.3; the [0.1.3 changelog](./changelog) lists the renamed and removed names.
 
 ## Safety before production
 
@@ -340,7 +389,7 @@ external side effect happened exactly once.
 | Symptom | Likely cause | Check |
 | --- | --- | --- |
 | `No matching distribution found` | Registry package is not published | Use the source checkout commands above. |
-| Native library cannot load | The library is missing or built for another OS/CPU | Rebuild it on the target platform and set `ISH_NATIVE_LIBRARY` for Go, C#, or Java. |
+| Native library cannot load | The library is missing or built for another OS/CPU | Rebuild it on the target platform and set `ISH_NATIVE_LIBRARY`. Go always needs it; the other packages need it only on platforms without a bundled build or in a source checkout. |
 | Provider authentication error | Missing or invalid provider key | Set the provider's key in the environment; the mock examples need no key. |
 | Workflow validation says a step has no outgoing edge | A terminal route is missing | Add an edge from the final step to `"END"`. |
 | A later run starts with no prior conversation | No persistence store, no stable session ID, or a different ID | Reuse the same store and exact `session_id`. |
@@ -395,24 +444,25 @@ external side effect happened exactly once.
 ## Internals: optional reference
 
 You do not need this section to build an agent. ISH's shared implementation is
-written in Rust. The language wrappers convert values, call the shared runtime,
-and run application callbacks using their host runtimes. The C ABI is a stable
-low-level interface for the non-Python bindings.
+written in Rust. The Python, TypeScript, Go, C#, and Java SDKs are generated
+from the Rust core's published specs and all call its stable C ABI
+(`sdks/c/include/ish.h`). They convert values, call the shared runtime, and run
+application callbacks in their host runtimes.
 
 The Rust `Agent` uses `Agent::builder`; the Rust memory API orders its write as
-`MemoryStore::store(scope, key, content)`. The host SDKs order this as
-`store(key, value, scope)`. Rust `AgentResult.content` is a `String`, not an
+`MemoryStore::store(scope, key, content)`. Python orders this as
+`store(key, content, scope)`, and TypeScript takes one request object. Rust `AgentResult.content` is a `String`, not an
 `Option<String>`. The low-level catalog uses operation names such as
 `agent.run` and `abi.schema`; ordinary SDK users should prefer the typed
 constructors above. Details for that interface live in the [advanced API
 reference](./api-reference/overview).
 
-**Terms found in technical pages:** OCC means rejecting a write when the saved
-revision changed first. Compare-and-swap (CAS) means “write only if the current
-value still matches the expected version.” A write-ahead log (WAL) is a record
-of pending database changes used to recover after interruption. OpenTelemetry
-Protocol (OTLP) is a standard format for sending traces. W3C Trace Context is
-a standard way to carry trace identity between services. `$DATA:` is an
-internal reference to data kept outside the model conversation. Tombstoning
-replaces an old, large tool result in the conversation with a short note. These
-details are optional for ordinary agent use.
+**Terms found in technical pages** (optional for ordinary agent use):
+
+- **OCC:** rejecting a write when the saved revision changed first.
+- **Compare-and-swap (CAS):** "write only if the current value still matches the expected version."
+- **Write-ahead log (WAL):** a record of pending database changes used to recover after interruption.
+- **OpenTelemetry Protocol (OTLP):** a standard format for sending traces.
+- **W3C Trace Context:** a standard way to carry trace identity between services.
+- **`$DATA:`:** an internal reference to data kept outside the model conversation.
+- **Tombstoning:** replacing an old, large tool result in the conversation with a short note.
