@@ -15,31 +15,36 @@ import styles from './index.module.css';
 const PYTHON_QUICKSTART = `import asyncio
 from ish import Agent
 
-
-async def main() -> None:
+async def main():
     agent = Agent(
         name="assistant",
-        model="gpt-4o-mini",
+        model={"provider": "openai_chat", "model": "gpt-4o-mini"},
         instructions="Answer clearly and briefly.",
-        max_turns=8,
     )
-    result = await agent.run("Explain the difference between a list and a tuple.")
-    print(result.content)
-
+    try:
+        result = await agent.run_async("Explain a Rust ownership rule in one sentence.")
+        print(result.content)
+    finally:
+        agent.close()
 
 asyncio.run(main())`;
 
 const TYPESCRIPT_QUICKSTART = `import { Agent } from "ish-harness";
 
 const agent = new Agent();
-const result = await agent.run("Explain the difference between a list and a tuple.", {
-  name: "assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: "Answer clearly and briefly.",
-  max_turns: 8,
-});
-console.log(result.content);
-agent.close();`;
+try {
+  const result = await agent.runAsync(
+    "Explain a Rust ownership rule in one sentence.",
+    {
+      name: "assistant",
+      model: { provider: "openai_chat", name: "gpt-4o-mini" },
+      instructions: "Answer clearly and briefly.",
+    },
+  );
+  console.log(result.content);
+} finally {
+  agent.close();
+}`;
 
 const RUST_QUICKSTART = `use std::{env, io, sync::Arc};
 use ish_harness::{Agent, OpenAIModel};
@@ -47,92 +52,63 @@ use ish_harness::{Agent, OpenAIModel};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
+        "gpt-4o-mini".into(), "https://api.openai.com/v1".into(),
+        env::var("OPENAI_API_KEY")?, 0.2,
     );
     let agent = Agent::builder(Arc::new(model))
         .name("assistant")
         .instructions("Answer clearly and briefly.")
-        .max_turns(8)
         .build()
         .map_err(io::Error::other)?;
-
-    let result = agent
-        .run("Explain the difference between a list and a tuple.")
-        .await
+    let result = agent.run("Explain a Rust ownership rule in one sentence.").await
         .map_err(io::Error::other)?;
     println!("{}", result.content);
     Ok(())
 }`;
 
-const GO_QUICKSTART = `package main
+const GO_QUICKSTART = `import (
+    "context"
+    "fmt"
+    "log"
 
-import (
-	"context"
-	"fmt"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
+    "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	client, err := ish.Open("")
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+client, err := ish.Open("")
+if err != nil { log.Fatal(err) }
+defer client.Close()
 
-	result, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
-			AgentName: new("assistant"),
-			Model: &ish.AgentRunRequestModel{
-				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
-				Name:     new("gpt-4o-mini"),
-			},
-			SystemPrompt: new("Answer clearly and briefly."),
-			UserPrompt:   new("Explain the difference between a list and a tuple."),
-			MaxTurns:     new(int64(8)),
-		},
-	})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(result.Content)
-}`;
+name := "gpt-4o-mini"
+model, err := ish.NewModelProviders(client).OpenaiChat(ish.ModelConfigRequest{Model: &name})
+if err != nil { log.Fatal(err) }
+system := "Answer clearly and briefly."
+agent := ish.NewAgent(client)
+agent.Defaults.Request = ish.AgentRunRequest{Model: &model, SystemPrompt: &system}
+result, err := agent.Run(context.Background(), "Explain a Rust ownership rule in one sentence.")
+if err != nil { log.Fatal(err) }
+fmt.Println(result.Content)`;
 
-const CSHARP_QUICKSTART = `using Ish.Harness;
+const CSHARP_QUICKSTART = `using System;
+using Ish.Harness;
 
-using var ish = new IshClient();
-var result = ish.Run(new AgentRunRequest
+using var client = new IshClient();
+var agent = new Agent(client, new AgentRunRequest
 {
-    AgentName = "assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Answer clearly and briefly.",
-    UserPrompt = "Explain the difference between a list and a tuple.",
-    MaxTurns = 8,
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    SystemPrompt = "Answer clearly and briefly."
 });
-
+var result = agent.Run("Explain a Rust ownership rule in one sentence.");
 Console.WriteLine(result.GetProperty("content").GetString());`;
 
-const JAVA_QUICKSTART = `import com.fasterxml.jackson.databind.JsonNode;
+const JAVA_QUICKSTART = `import io.github.ishharness.Agent;
 import io.github.ishharness.IshClient;
 
-public class Main {
-  public static void main(String[] args) {
-    try (IshClient ish = IshClient.load()) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer clearly and briefly.",
-              "Explain the difference between a list and a tuple.")
-          .provider("openai_chat")
-          .agentName("assistant")
-          .maxTurns(8);
-
-      JsonNode result = ish.runAgent(request);
-      System.out.println(result.path("content").asText());
-    }
-  }
+try (IshClient ish = IshClient.load();
+     IshClient.AgentRequest request = new IshClient.AgentRequest("Explain a Rust ownership rule in one sentence.")
+         .model("gpt-4o-mini")
+         .systemPrompt("Answer clearly and briefly.");
+     Agent agent = new Agent(ish, request)) {
+  System.out.println(agent.run().path("content").asText());
 }`;
 
 function HomepageHeader() {
