@@ -209,7 +209,7 @@ int main(void) {
   </TabItem>
 </Tabs>
 
-A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code on its error: the `code` attribute of the Python `RuntimeError`, TypeScript `IshError.code`, Go `*ish.Error`, C# `IshException.Code`, and Java `IshException.code()`.
+A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code on its error: Python `IshError.code`, TypeScript `IshError.code`, Go `*ish.Error`, C# `IshException.Code`, and Java `IshException.code()`.
 
 ## Check that the service is running
 
@@ -395,14 +395,14 @@ ish-server memories --db ./data/traces.sqlite3
 Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. For example, the Python SDK writes agent traces and spans to the configured file:
 
 ```python
-from ish import Agent, OpenAICompatibleModel, SQLiteLogger
+from ish import Agent, PersistenceStore
 
-logger = SQLiteLogger(db_path="./data/traces.sqlite3")
+store = PersistenceStore(path="./data/traces.sqlite3")
 agent = Agent(
     name="release_review",
-    model=OpenAICompatibleModel(model="gpt-4o-mini"),
+    model="gpt-4o-mini",
     instructions="Summarize release readiness.",
-    persistence=logger,
+    persistence=store,
 )
 ```
 
@@ -410,7 +410,7 @@ Rust, Python, TypeScript, Go, C#, and Java can all write to the shared persisten
 
 ## Security notes
 
-- Keep the administrator key secret. Both the in-process and standalone control planes refuse to start without a key of at least 32 non-whitespace characters.
+- Keep the administrator key secret. The standalone `ish-server` binary refuses to start without `ISH_ADMIN_API_KEY`. The in-process `ControlPlaneServer` generates a key when you supply none; any key you supply must contain at least 32 non-whitespace characters.
 - The control plane serves plain HTTP. Use a TLS-terminating reverse proxy when exposing it outside a trusted network.
 - Add allowed browser origins with `ISH_CORS_ORIGIN` when a separately hosted client must call the API cross-origin.
 - API requests, trace ingestion, and `/metrics` use the server's authentication and authorization checks.

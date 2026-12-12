@@ -30,12 +30,13 @@ A cascade lists providers in fallback order. The Rust runtime evaluates it:
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AnthropicModel, ModelCascade, OpenAICompatibleModel
+from ish import Agent, ModelCascade, ModelProviders
 
+providers = ModelProviders()
 cascade = ModelCascade(
     [
-        OpenAICompatibleModel(model="gpt-4o-mini"),
-        AnthropicModel(model="claude-sonnet-4-6"),
+        providers.openai_chat(model="gpt-4o-mini"),
+        providers.anthropic(model="claude-sonnet-4-6"),
     ]
 )
 
@@ -53,7 +54,7 @@ const cascade = new ModelCascade([
   { provider: "anthropic", name: "claude-sonnet-4-6" },
 ]);
 
-// Pass these options to agent.run(prompt, options).
+// Pass these options to agent.runAsync(prompt, options).
 const options: AgentOptions = { name: "assistant", model: cascade };
 ```
 
@@ -82,9 +83,9 @@ let agent = Agent::builder(cascade).name("assistant").build()?;
   <TabItem value="go" label="Go">
 
 ```go
-cascade, err := client.NewModelCascade([]ish.AgentRunRequestModel{
-	{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
-	{Provider: new(ish.AgentRunRequestModelProviderAnthropic), Name: new("claude-sonnet-4-6")},
+cascade, err := client.NewModelCascade([]ish.ModelConfig{
+	{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
 })
 if err != nil {
 	panic(err)
@@ -94,7 +95,7 @@ if err != nil {
 	panic(err)
 }
 
-result, err := ish.NewAgent(client).Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
 	AgentName:  new("assistant"),
 	Model:      model,
 	UserPrompt: new("Hello"),
@@ -107,16 +108,18 @@ result, err := ish.NewAgent(client).Run(ctx, ish.AgentRequest{Request: ish.Agent
 ```csharp
 using Ish.Harness;
 
-var cascade = new ModelCascade(
+using var ish = new IshClient();
+var providers = new ModelProviders(ish);
+var cascade = new ModelCascade(ish,
 [
-    new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    new AgentModel { Provider = "anthropic", Name = "claude-sonnet-4-6" },
+    providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
 ]);
 
 var request = new AgentRunRequest
 {
     AgentName = "assistant",
-    Model = cascade.ToAgentModel(),
+    Model = cascade.ToModelConfig(),
     UserPrompt = "Hello",
 };
 ```
@@ -125,19 +128,19 @@ var request = new AgentRunRequest
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentRunRequestModelProvidersItem;
-import io.github.ishharness.AgentRunRequestModelProvidersItemProvider;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
+import io.github.ishharness.ModelConfigProvidersItem;
+import io.github.ishharness.ModelConfigProvidersItemProvider;
 import java.util.List;
 
 var cascade = ModelCascade.fromOptions(client, List.of(
-    AgentRunRequestModelProvidersItem.builder()
-        .provider(AgentRunRequestModelProvidersItemProvider.OPENAI_CHAT)
+    ModelConfigProvidersItem.builder()
+        .provider(ModelConfigProvidersItemProvider.OPENAI_CHAT)
         .model("gpt-4o-mini")
         .build(),
-    AgentRunRequestModelProvidersItem.builder()
-        .provider(AgentRunRequestModelProvidersItemProvider.ANTHROPIC)
+    ModelConfigProvidersItem.builder()
+        .provider(ModelConfigProvidersItemProvider.ANTHROPIC)
         .model("claude-sonnet-4-6")
         .build()));
 
@@ -160,7 +163,7 @@ model:
 
 | Language | Offline model |
 | --- | --- |
-| Python | `HostModelProvider(generate)` passed as `model=` |
+| Python | `HostModelProvider(generate)` passed as `model=` (`generate` receives a `HostModelRequest`) |
 | TypeScript | an object with a `generate(request)` method passed as `model` |
 | Rust | `MockModel` |
 | Go | the `Model` callback on `ish.AgentRequest` |
@@ -171,12 +174,11 @@ model:
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
 from ish import Agent, HostModelProvider
 
 model = HostModelProvider(lambda request: {"content": "fixture response"})
 agent = Agent(name="tester", model=model)
-result = asyncio.run(agent.run("Check pipeline"))
+result = agent.run("Check pipeline")
 print(result.content)  # fixture response
 agent.close()
 ```
@@ -188,7 +190,7 @@ agent.close()
 import { Agent } from "ish-harness";
 
 const agent = new Agent();
-const result = await agent.run("Check pipeline", {
+const result = await agent.runAsync("Check pipeline", {
   name: "tester",
   model: {
     generate: () => ({ content: "fixture response" }),
@@ -250,7 +252,7 @@ var request = new AgentRunRequest
 {
     AgentName = "tester",
     UserPrompt = "Check pipeline",
-    ModelCallback = (_, _) => ValueTask.FromResult<object?>(new { content = "fixture response" }),
+    ModelCallback = (_, _) => new { content = "fixture response" },
 };
 ```
 

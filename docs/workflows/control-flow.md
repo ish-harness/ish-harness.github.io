@@ -11,9 +11,9 @@ import TabItem from '@theme/TabItem';
 
 A durable workflow can be one saved step or a pipeline with parallel branches,
 joins, bounded `map` work, JSON-based conditions, loops, approval gates, and
-cleanup after failure. Python and TypeScript build it with `DurableWorkflow`;
-Go, C#, and Java build a graph with `WorkflowGraphBuilder` and run it with the
-workflow graph-run operation.
+cleanup after failure. Every SDK builds it with `DurableWorkflow`: you add steps
+and edges, then call `run` (`run_async` in Python, `runAsync` in TypeScript, and
+`RunAsync` in Go and C#; `runAsync` in Java).
 
 Every SDK sends the same workflow description to the shared runtime. Routing,
 combining results, scheduling, loop limits, cleanup order, and replay are
@@ -29,31 +29,38 @@ inspectable while allowing model reasoning where it is useful.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Condition, DurableWorkflow, SQLiteLogger
+from ish import Condition, DurableWorkflow
 
-wf = (DurableWorkflow(workflow_id="review-42", persistence=SQLiteLogger(db_path="./data/review.db"), entry="start")
-      .add_step("start", "load")
-      .add_step("left", "left")
-      .add_step("right", "right")
-      .add_join_step("join", "join")
-      .add_map_step("items", "inspect", "items", "reports", max_concurrency=4)
-      .add_step("draft", "draft")
-      .add_step("verify", "verify")
-      .add_parallel("start", "left", "right")
-      .add_edge("left", "join").add_edge("right", "join")
-      .add_edge("join", "items").add_edge("items", "draft")
-      .add_edge("draft", "verify")
-      .add_conditional("verify", [{"when": Condition.lt("score", 0.8), "to": "draft"}], "END")
-      .set_reducer("reports", "append").set_reducer("score", "max")
-      .max_steps(20))
-result = await wf.run(initial_state, handler=run_named_step)
+wf = (
+    DurableWorkflow("review-42", path="./data/review.db")
+    .entry("start")
+    .add_step("start", "load")
+    .add_step("left", "left")
+    .add_step("right", "right")
+    .add_join_step("join", "join")
+    .add_map_step("items", "inspect", "items", "reports", max_concurrency=4)
+    .add_step("draft", "draft")
+    .add_step("verify", "verify")
+    .add_parallel("start", "left", "right")
+    .add_edge("left", "join").add_edge("right", "join")
+    .add_edge("join", "items").add_edge("items", "draft")
+    .add_edge("draft", "verify")
+    .add_conditional("verify", [{"when": Condition.lt("score", 0.8), "to": "draft"}], "END")
+    .set_reducer("reports", "append").set_reducer("score", "max")
+    .max_steps(20)
+)
+result = await wf.run_async(initial_state, run_named_step)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-const wf = new DurableWorkflow(client, "review-42", persistence).entry("start")
+import { DurableWorkflow, IshClient, workflowCondition } from "ish-harness";
+
+const client = new IshClient();
+const wf = new DurableWorkflow(client, "review-42", { path: "./data/review.db" })
+  .entry("start")
   .addStep("start", "load").addStep("left", "left").addStep("right", "right")
   .addJoinStep("join", "join").addMapStep("items", "inspect", "items", "reports", 4)
   .addStep("draft", "draft").addStep("verify", "verify")
@@ -62,7 +69,8 @@ const wf = new DurableWorkflow(client, "review-42", persistence).entry("start")
   .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
   .addConditional("verify", [{ when: workflowCondition.lt("score", 0.8), to: "draft" }], "END")
   .setReducer("reports", "append").setReducer("score", "max").maxSteps(20);
-const result = await wf.run(initialState, runNamedStep);
+// initialState is the workflow's JSON state; runNamedStep(stepName, input) serves the named handlers.
+const result = await wf.runAsync(initialState, runNamedStep);
 ```
 
   </TabItem>
@@ -74,74 +82,67 @@ The Rust API uses typed workflow methods. See the [workflow API reference](../ap
   <TabItem value="go" label="Go">
 
 ```go
-graph := ish.NewWorkflowGraphBuilder().Entry("start").
+// store is a persistence store (ish.NewPersistenceStore); initialState and runNamedStep are yours.
+wf, err := ish.NewDurableWorkflowWithPersistenceStore(store, "review-42")
+if err != nil {
+	panic(err)
+}
+wf.Entry("start").
 	AddStep("start", "load").AddStep("left", "left").AddStep("right", "right").
-	AddStep("join", "join", ish.NodeWithJoin(true)).
-	AddMapFanOut("items", "inspect", ish.NodeWithItemsPath("items"), ish.NodeWithOutputKey("reports"), ish.NodeWithMaxConcurrency(4)).
+	AddJoinStep("join", "join").
+	AddMapStep("items", "inspect", "items", "reports", 4).
 	AddStep("draft", "draft").AddStep("verify", "verify").
-	AddParallelEdge("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join").
+	AddParallelEdges("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join").
 	AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify").
-	SetConditionalEdge("verify", ish.ConditionalEdges{
-		Branches: []ish.ConditionalBranch{{When: ish.ConditionLt("score", 0.8), To: "draft"}},
-		Default:  "END",
-	}).
+	AddConditionalEdges("verify", []ish.ConditionalBranch{{When: ish.ConditionLt("score", 0.8), To: "draft"}}, "END").
 	SetReducer("reports", ish.StateReducerAppend).SetReducer("score", ish.StateReducerMax).
-	MaxSteps(20).Build()
-result, err := client.WorkflowGraphRunHandlers(ctx, ish.WorkflowGraphRunRequest{
-	Graph: graph, Handle: store.Handle, WorkflowId: "review-42", InitialState: initialState,
-}, nil, runNamedStep) // runNamedStep is an ish.StepHandler
+	MaxSteps(20)
+result, err := wf.Run(ctx, initialState, runNamedStep) // runNamedStep is an ish.StepHandler
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-var graph = new WorkflowGraphBuilder().Entry("start")
+using Ish.Harness;
+
+// store is a PersistenceStore; initialState and runNamedStep (a StepHandler) are yours.
+using var wf = new DurableWorkflow(ish, "review-42", store)
+    .Entry("start")
     .AddStep("start", "load").AddStep("left", "left").AddStep("right", "right")
-    .AddStep("join", "join", node => node with { Join = true })
-    .AddMapFanOut("items", "inspect", node => node with { ItemsPath = "items", OutputKey = "reports", MaxConcurrency = 4 })
+    .AddJoinStep("join", "join")
+    .AddMapStep("items", "inspect", "items", "reports", 4)
     .AddStep("draft", "draft").AddStep("verify", "verify")
-    .AddParallelEdge("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join")
+    .AddParallelEdges("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join")
     .AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify")
-    .SetConditionalEdge("verify", new ConditionalEdges
-    {
-        Branches = [new ConditionalBranch { When = Condition.Lt("score", 0.8), To = "draft" }],
-        Default = "END",
-    })
+    .AddConditionalEdges("verify", [new ConditionalBranch { When = Condition.Lt("score", 0.8), To = "draft" }], "END")
     .SetReducer("reports", StateReducer.Append).SetReducer("score", StateReducer.Max)
-    .MaxSteps(20).Build();
-var result = ish.WorkflowGraphRunHandlers(
-    new WorkflowGraphRunRequest
-    {
-        Graph = graph, Handle = store.Handle, WorkflowId = "review-42", InitialState = initialState,
-    },
-    null, runNamedStep); // runNamedStep is a StepHandler
+    .MaxSteps(20);
+var result = wf.Run(initialState, runNamedStep);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-var graph = new WorkflowGraphBuilder().entry("start")
-    .addStep("start", "load").addStep("left", "left").addStep("right", "right")
-    .addStep("join", "join", node -> node.toBuilder().join(true).build())
-    .addMapFanOut("items", "inspect", node -> node.toBuilder()
-        .itemsPath("items").outputKey("reports").maxConcurrency(4L).build())
-    .addStep("draft", "draft").addStep("verify", "verify")
-    .addParallelEdge("start", "left", "right").addEdge("left", "join").addEdge("right", "join")
-    .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
-    .setConditionalEdge("verify", ConditionalEdges.builder()
-        .branches(List.of(ConditionalBranch.builder().when(Condition.lt("score", 0.8)).to("draft").build()))
-        .default_("END")
-        .build())
-    .setReducer("reports", StateReducer.APPEND).setReducer("score", StateReducer.MAX)
-    .maxSteps(20L)
-    .build();
-var result = ish.ops().workflowGraphRunHandlers(
-    WorkflowGraphRunRequest.builder()
-        .graph(graph).handle(store.handle()).workflowId("review-42").initialState(initialState)
-        .build(),
-    Map.of(), runNamedStep); // runNamedStep is a StepHandler
+import io.github.ishharness.*;
+import java.util.List;
+
+// store is a PersistenceStore; initialState and runNamedStep (a StepHandler) are yours.
+try (var wf = new DurableWorkflow(store, "review-42")) {
+  wf.entry("start")
+      .addStep("start", "load").addStep("left", "left").addStep("right", "right")
+      .addJoinStep("join", "join")
+      .addMapStep("items", "inspect", "items", "reports", 4)
+      .addStep("draft", "draft").addStep("verify", "verify")
+      .addParallelEdges("start", "left", "right").addEdge("left", "join").addEdge("right", "join")
+      .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
+      .addConditionalEdges("verify",
+          List.of(new ConditionalBranch("draft", Condition.lt("score", 0.8))), "END")
+      .setReducer("reports", StateReducer.APPEND).setReducer("score", StateReducer.MAX)
+      .maxSteps(20);
+  var result = wf.run(initialState, runNamedStep);
+}
 ```
 
   </TabItem>
@@ -174,8 +175,10 @@ Use `max_steps` and per-step `max_visits` to stop loops that run too long. A ste
 ## Persistence, connectors, replay
 
 A workflow runs against a persistence store: a SQLite path, an in-memory
-store, or an existing `PersistenceStore` / `ConnectorPersistence`. In Go, C#,
-and Java, pass the store's handle in the graph-run request. When a caller
+store, or an existing `PersistenceStore` (for example from `open_storage_connector`). Every SDK
+builds the workflow with `DurableWorkflow` over a path, or borrows a store
+with `with_persistence_store` (`withPersistenceStore`,
+`NewDurableWorkflowWithPersistenceStore`). When a caller
 passes a store, closing the workflow does not close that caller-owned store.
 Reusing the same workflow ID and store reuses completed step results without
 calling their handlers again.
@@ -186,10 +189,10 @@ one atomic database operation so two workers cannot claim the same work. See
 [Custom Storage Connectors](../persistence/enterprise-sql). In Python:
 
 ```python
-from ish import ConnectorPersistence, DurableWorkflow
+from ish import DurableWorkflow, open_storage_connector
 
-store = ConnectorPersistence(my_connector)
-workflow = DurableWorkflow(workflow_id="review-42", persistence=store, entry="load")
+store = open_storage_connector(my_connector)
+workflow = DurableWorkflow.with_persistence_store(store, "review-42").entry("load")
 ```
 
 Keep callbacks limited to a step's work. They do not choose branches, evaluate predicates, reduce state, or decide whether a completed step should replay.

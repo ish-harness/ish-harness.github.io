@@ -44,7 +44,7 @@ async def main() -> None:
         context=context,
     )
     try:
-        result = await agent.run("What is the current case status?")
+        result = await agent.run_async("What is the current case status?")
         print(result.content)
     finally:
         agent.close()
@@ -61,11 +61,11 @@ import { Agent, ContextStore, createClient } from "ish-harness";
 
 const client = createClient();
 const context = new ContextStore(client);
-context.set("case_status", "under_review", { author: "host" });
+context.set({ key: "case_status", value: "under_review", author: "host" });
 
 const agent = new Agent();
 try {
-  const result = await agent.run("What is the current case status?", {
+  const result = await agent.runAsync("What is the current case status?", {
     name: "reviewer",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Summarize the active case status from context.",
@@ -144,12 +144,11 @@ func main() {
 		panic(err)
 	}
 
-	agent := ish.NewAgent(client)
-	result, err := agent.Run(context.Background(), ish.AgentRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName: new("reviewer"),
-			Model: &ish.AgentRunRequestModel{
-				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
+			Model: &ish.ModelConfig{
+				Provider: new(ish.ModelConfigProviderOpenaiChat),
 				Name:     new("gpt-4o-mini"),
 			},
 			SystemPrompt: new("Summarize the active case status from context."),
@@ -177,7 +176,7 @@ context.Set(new ContextSetRequest { Key = "case_status", Value = "under_review",
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "reviewer",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Summarize the active case status from context.",
     UserPrompt = "What is the current case status?",
     Context = context,
@@ -211,7 +210,7 @@ public class Main {
           .agentName("reviewer")
           .context(context);
 
-      System.out.println(ish.runAgent(request).path("content").asText());
+      System.out.println(ish.run(request).path("content").asText());
     }
   }
 }
@@ -226,9 +225,8 @@ ISH is a runtime for building tool-using agents and durable workflows. It gives
 your application two ways to run work:
 
 - **`Agent`** lets a model choose tools as it works through a request.
-- **Durable workflows** (`DurableWorkflow` in Python and TypeScript, a workflow
-  graph in Go, C#, and Java) run steps and branches that your application
-  defines.
+- **Durable workflows** (`DurableWorkflow` in every SDK) run steps and branches
+  that your application defines.
 
 Both use the same Rust runtime and persistence engine. The Python, TypeScript,
 Go, C#, and Java SDKs are generated from the Rust core's published specs and

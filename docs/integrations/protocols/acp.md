@@ -19,8 +19,8 @@ The prompt runner differs by language:
 
 | SDK | Runner |
 | --- | --- |
-| Python | An object with an async `run(prompt)` method, such as an `Agent`. |
-| TypeScript | `(prompt) => string \| Promise<string>`. |
+| Python | `(prompt, session_id) -> str`, sync or async. |
+| TypeScript | `(prompt, sessionId) => string \| Promise<string>`. |
 | Go | `func(ctx, prompt, sessionID string) (string, error)`. |
 | C# | `(prompt, sessionId, cancellationToken) => string`; use `ACPServer.Async` for an async runner. |
 | Java | `(prompt, sessionId) -> String`; use `ACPServer.Runner.async(...)` for an async runner. |
@@ -33,20 +33,24 @@ In Rust, `AcpSessionManager` handles initialization, session status, and prompt 
 ```python
 import asyncio
 import json
-from ish import Agent
-from ish.integrations.protocols import ACPServer
+from ish import ACPServer, Agent
+
+agent = Agent(name="ide_assistant", model="gpt-4o-mini")
+
+async def run_prompt(prompt: str, session_id: str) -> str:
+    result = await agent.run_async(prompt)
+    return result.content
 
 async def main() -> None:
-    agent = Agent(name="ide_assistant", model="gpt-4o-mini")
-    server = ACPServer(agent_runner=agent)
+    server = ACPServer(run_prompt)
 
-    await server.handle_message(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
-    created = await server.handle_message(
+    await server.handle_rpc_async(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
+    created = await server.handle_rpc_async(
         json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session/create"})
     )
     session_id = created["result"]["sessionId"]
 
-    prompted = await server.handle_message(
+    prompted = await server.handle_rpc_async(
         json.dumps({
             "jsonrpc": "2.0",
             "id": 3,
@@ -56,6 +60,7 @@ async def main() -> None:
     )
     print(prompted["result"]["response"])
     print("Status:", server.session_status(session_id))
+    server.close()
 
 asyncio.run(main())
 ```
@@ -69,7 +74,7 @@ import { ACPServer, Agent, IshClient } from "ish-harness";
 const client = new IshClient();
 const agent = new Agent();
 const server = new ACPServer(client, async (prompt) => {
-  const result = await agent.run(prompt, {
+  const result = await agent.runAsync(prompt, {
     name: "ide_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
   });
@@ -77,13 +82,13 @@ const server = new ACPServer(client, async (prompt) => {
 });
 
 try {
-  await server.handleMessage(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
-  const created = await server.handleMessage(
+  await server.handleRpcAsync(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
+  const created = await server.handleRpcAsync(
     JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/create" }),
   );
   const sessionId = (created as { result: { sessionId: string } }).result.sessionId;
 
-  const prompted = await server.handleMessage(
+  const prompted = await server.handleRpcAsync(
     JSON.stringify({
       jsonrpc: "2.0",
       id: 3,

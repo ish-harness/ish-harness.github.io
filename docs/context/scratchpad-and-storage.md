@@ -35,13 +35,13 @@ print(context.read_file("summary.txt"))
 import { ContextStore, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const context = new ContextStore(client, "./artifacts");
+const context = new ContextStore(client, { storageDir: "./artifacts" });
 
-context.set("q3_revenue", 4_200_000, { author: "analyst" });
-console.log(context.get("q3_revenue")?.value);
+context.set({ key: "q3_revenue", value: 4_200_000, author: "analyst" });
+console.log(context.get({ key: "q3_revenue" })?.value);
 
-context.writeFile("summary.txt", "Q3 revenue: 4.2 million\n");
-console.log(context.readFile("summary.txt"));
+context.writeFile({ filename: "summary.txt", content: "Q3 revenue: 4.2 million\n" });
+console.log(context.readFile({ filename: "summary.txt" }));
 
 context.close();
 client.close();
@@ -154,8 +154,7 @@ try (var client = IshClient.load();
 - **Shared values and rooted files (`ContextStore`)**: Share values up to
   `10 MiB` per key. An optional version check rejects an update if the value
   changed since it was read. File access can be confined to a chosen directory.
-- **Worker update store** (`SharedScratchpad`, `LwwScratchpad`, or a scratchpad
-  handle, depending on the SDK): A small
+- **Worker update store** (`Scratchpad`; `LwwScratchpad` in Rust): A small
   in-memory store for exchanging updates. If two workers change the same key,
   the most recent update wins; ties use a stable source name. Your application
   is responsible for sending updates between instances.
@@ -182,7 +181,7 @@ flowchart LR
 | Use | Good fit for | Shared with | Survives restart? |
 | --- | --- | --- | --- |
 | `ContextStore` | Named JSON values and searchable documents | Application, agent, and subagents | In memory by default; durable with a persistence store and namespace. `storage_dir` still stores files, not these values |
-| `SharedScratchpad` | Small values updated by concurrent workers | Workers using the same scratchpad | In memory; export or synchronize state explicitly |
+| `Scratchpad` | Small values updated by concurrent workers | Workers using the same scratchpad | In memory; export or synchronize state explicitly |
 | Blob references | Large text or binary tool results | Tools that receive the reference | Can use disk-backed blob storage |
 | Python host objects | Non-JSON objects such as connection pools | Code in the same Python process | No; the object is process-local |
 
@@ -196,9 +195,9 @@ confinement (`context_check_storage_path`) on every `write_file` / `writeFile` /
 `"Access outside storage_dir is denied."`.
 
 All six SDKs expose `ContextStore` through the shared Rust context operations;
-method signatures and return shapes vary by language (in Python, `ContextStore`
-and `Context` name the same class). In Go, C#, and Java, pass `StorageDir` in
-the `ContextCreateRequest`.
+method signatures and return shapes vary by language. In Go, C#, and Java, pass
+`StorageDir` in the `ContextCreateRequest`; in TypeScript, pass `storageDir` in
+the constructor's options object.
 
 In Rust, `ContextStore` manages JSON entries, while
 `ish_harness::context_create_storage_dir` and
@@ -212,9 +211,8 @@ agents or workers:
 
 | SDK | Worker update store |
 | --- | --- |
-| Python | `SharedScratchpad` |
-| TypeScript, Rust | `LwwScratchpad` |
-| Go, C#, Java | A scratchpad handle from `ScratchpadCreateHandle` (`scratchpadCreateHandle` in Java) |
+| Python, TypeScript, Go, C#, Java | `Scratchpad` |
+| Rust | `LwwScratchpad` |
 
 Each instance keeps its own local copy; your application sends updates between
 instances and asks each copy to merge them. The update with the later timestamp
@@ -225,33 +223,36 @@ values are rejected before they can change the saved state.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SharedScratchpad
+from ish import Scratchpad
 
-node_a = SharedScratchpad(node_id="node-a")
-node_b = SharedScratchpad(node_id="node-b")
+node_a = Scratchpad(node_id="node-a")
+node_b = Scratchpad(node_id="node-b")
 
 node_a.set("phase", "build", timestamp=100.0)
 node_b.set("phase", "test", timestamp=105.0)
 
 node_a.merge(node_b.export())
 print(node_a.get("phase"))  # "test"
+
+node_a.close()
+node_b.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, LwwScratchpad } from "ish-harness";
+import { IshClient, Scratchpad } from "ish-harness";
 
 const client = new IshClient();
-const nodeA = new LwwScratchpad(client, "node-a");
-const nodeB = new LwwScratchpad(client, "node-b");
+const nodeA = new Scratchpad(client, { nodeId: "node-a" });
+const nodeB = new Scratchpad(client, { nodeId: "node-b" });
 
-nodeA.set("phase", "build", 100.0);
-nodeB.set("phase", "test", 105.0);
+nodeA.set({ key: "phase", value: "build", timestamp: 100.0 });
+nodeB.set({ key: "phase", value: "test", timestamp: 105.0 });
 
-nodeA.merge(nodeB.export());
-console.log(nodeA.get("phase")); // "test"
+nodeA.merge({ entries: nodeB.export() });
+console.log(nodeA.get({ key: "phase" })); // "test"
 
 nodeA.close();
 nodeB.close();
@@ -295,28 +296,28 @@ func main() {
 	}
 	defer client.Close()
 
-	nodeA, _, err := client.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: new("node-a")})
+	nodeA, err := ish.NewScratchpad(client, ish.ScratchpadCreateRequest{NodeId: new("node-a")})
 	if err != nil {
 		panic(err)
 	}
 	defer nodeA.Close()
 
-	nodeB, _, err := client.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: new("node-b")})
+	nodeB, err := ish.NewScratchpad(client, ish.ScratchpadCreateRequest{NodeId: new("node-b")})
 	if err != nil {
 		panic(err)
 	}
 	defer nodeB.Close()
 
-	_, _ = nodeA.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "build", Timestamp: new(100.0)})
-	_, _ = nodeB.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "test", Timestamp: new(105.0)})
+	_ = nodeA.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "build", Timestamp: new(100.0)})
+	_ = nodeB.Set(ish.ScratchpadSetRequest{Key: "phase", Value: "test", Timestamp: new(105.0)})
 
-	exported, err := nodeB.Export(ish.ScratchpadExportRequest{})
+	exported, err := nodeB.Export()
 	if err != nil {
 		panic(err)
 	}
 	_, _ = nodeA.Merge(ish.ScratchpadMergeRequest{Entries: exported.Extra})
 	if val, err := nodeA.Get(ish.ScratchpadGetRequest{Key: "phase"}); err == nil {
-		fmt.Println(val.Value) // test
+		fmt.Println(val) // test
 	}
 }
 ```
@@ -328,15 +329,15 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var nodeA = client.ScratchpadCreateHandle(new ScratchpadCreateRequest { NodeId = "node-a" });
-using var nodeB = client.ScratchpadCreateHandle(new ScratchpadCreateRequest { NodeId = "node-b" });
+using var nodeA = new Scratchpad(client, new ScratchpadCreateRequest { NodeId = "node-a" });
+using var nodeB = new Scratchpad(client, new ScratchpadCreateRequest { NodeId = "node-b" });
 
 nodeA.Set(new ScratchpadSetRequest { Key = "phase", Value = "build", Timestamp = 100.0 });
 nodeB.Set(new ScratchpadSetRequest { Key = "phase", Value = "test", Timestamp = 105.0 });
 
-var exported = nodeB.Export(new ScratchpadExportRequest());
+var exported = nodeB.Export();
 nodeA.Merge(new ScratchpadMergeRequest { Entries = exported.Extra });
-Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" }).Value); // test
+Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" })); // test
 ```
 
   </TabItem>
@@ -344,20 +345,21 @@ Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" }).Value); 
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.Scratchpad;
 import io.github.ishharness.ScratchpadCreateRequest;
 import io.github.ishharness.ScratchpadGetRequest;
 import io.github.ishharness.ScratchpadMergeRequest;
 import io.github.ishharness.ScratchpadSetRequest;
 
 try (var client = IshClient.load();
-     var nodeA = client.ops().scratchpadCreateHandle(ScratchpadCreateRequest.builder().nodeId("node-a").build());
-     var nodeB = client.ops().scratchpadCreateHandle(ScratchpadCreateRequest.builder().nodeId("node-b").build())) {
+     var nodeA = new Scratchpad(client.ops(), ScratchpadCreateRequest.builder().nodeId("node-a").build());
+     var nodeB = new Scratchpad(client.ops(), ScratchpadCreateRequest.builder().nodeId("node-b").build())) {
   nodeA.set(ScratchpadSetRequest.builder().key("phase").value("build").timestamp(100.0).build());
   nodeB.set(ScratchpadSetRequest.builder().key("phase").value("test").timestamp(105.0).build());
 
   var exported = nodeB.export();
   nodeA.merge(ScratchpadMergeRequest.builder().entries(exported.extra()).build());
-  System.out.println(nodeA.get(ScratchpadGetRequest.builder().key("phase").build()).value()); // test
+  System.out.println(nodeA.get(ScratchpadGetRequest.builder().key("phase").build())); // test
 }
 ```
 
@@ -372,7 +374,7 @@ Large binary values can be kept outside the prompt and passed as short reference
 
 | Need | Shared capability | SDK notes |
 | --- | --- | --- |
-| Shared values and document search | Available in all six SDKs | Python also accepts the older name `Context` |
+| Shared values and document search | Available in all six SDKs | The class is `ContextStore` in every language |
 | Workspace files | `ContextStore` can read and write files under its configured root | Path checks prevent escaping that root |
 | Host objects | Python only: kept in process-local host memory | Not shared across processes |
 | Collaborative notes | The worker update store merges updates by timestamp | Available across all six SDKs |

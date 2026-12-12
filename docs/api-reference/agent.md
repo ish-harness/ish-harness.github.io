@@ -33,7 +33,7 @@ async def main() -> None:
         max_turns=8,
     )
     try:
-        result = await agent.run("Summarize the request.")
+        result = await agent.run_async("Summarize the request.")
         print(result.content)
     finally:
         agent.close()
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   };
 
   try {
-    const result = await agent.run("Summarize the request.", options);
+    const result = await agent.runAsync("Summarize the request.", options);
     console.log(result.content);
   } finally {
     agent.close();
@@ -68,8 +68,9 @@ async function main(): Promise<void> {
 main().catch(console.error);
 ```
 
-The TypeScript `Agent` constructor takes no arguments. Pass the agent options
-to each `run` or `stream` call.
+The TypeScript `Agent` constructor takes optional default options. Pass the
+agent options to each `runAsync` or `streamAsync` call, or to the constructor
+to apply them to every call.
 
   </TabItem>
   <TabItem value="rust" label="Rust">
@@ -119,11 +120,10 @@ func main() {
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client)
-	result, err := agent.Run(context.Background(), ish.AgentRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName:    new("assistant"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Answer clearly and briefly."),
 			UserPrompt:   new("Summarize the request."),
 			MaxTurns:     new(int64(8)),
@@ -147,7 +147,7 @@ using var ish = new IshClient();
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer clearly and briefly.",
     UserPrompt = "Summarize the request.",
     MaxTurns = 8,
@@ -170,7 +170,7 @@ public class AgentOverview {
                 .provider("openai_chat")
                 .agentName("assistant")
                 .maxTurns(8)) {
-      var result = client.runAgent(request);
+      var result = client.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -208,12 +208,12 @@ client or runner APIs:
 
 | Language | Reusable agent | Remote ISH endpoint |
 | --- | --- | --- |
-| Python | `Agent` | `RemoteAgent` |
-| TypeScript | `Agent` (options passed to `run` / `stream`) | `RemoteAgent` |
+| Python | `Agent` | `RemoteAgent(url, api_key=None, timeout=None)` |
+| TypeScript | `Agent` (default options in the constructor, per-call options in `runAsync` / `streamAsync`) | `new RemoteAgent(client, url, apiKey?, timeout?)` |
 | Rust | `Agent::builder(...)` | the `remote_agent.run` operation |
-| Go | `ish.NewAgent(client)` | `client.RemoteAgentRun(ish.RemoteAgentRunRequest{...})` |
-| C# | `new Agent(ish, request)` | `ish.RemoteAgentRun(new RemoteAgentRunRequest { ... })` |
-| Java | `new Agent(client, request)` | `client.ops().remoteAgentRun(RemoteAgentRunRequest.builder()...build())` |
+| Go | `ish.NewAgent(client)` (set `Defaults`, then `Run(ctx, prompt)`) | `ish.NewRemoteAgent(client, url, apiKey, timeout)` |
+| C# | `new Agent(ish, request)` | `new RemoteAgent(ish, url, apiKey, timeout)` |
+| Java | `new Agent(client, request)` | `new RemoteAgent(client.ops(), url)` |
 
-Go, C#, and Java have no `RemoteAgent` class. They call the shared
-`remote_agent.run` operation through its typed method.
+Every SDK also exposes the shared `remote_agent.run` operation through its
+typed method (for example `client.RemoteAgentRun(...)` in Go).

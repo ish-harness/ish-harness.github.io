@@ -46,8 +46,9 @@ calls, errors, usage, and elapsed time.
 
 - Python and TypeScript forward events to it from a lifecycle callback, which
   can also print custom per-event timing.
-- Go, C#, and Java attach the metrics handle as a Rust-managed lifecycle
-  observer (`kind: "metrics"`).
+- Go, C#, and Java attach the interceptor's `observer()` as a Rust-managed lifecycle
+  observer (`kind: "metrics"`). Python can do this too, with
+  `lifecycle_observers=[metrics.observer()]`.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -68,28 +69,28 @@ def record_lifecycle(request: dict) -> None:
 agent = Agent(
     name="profiled_assistant",
     model="gpt-4o-mini",
-    native_lifecycle=record_lifecycle,
+    lifecycle=record_lifecycle,
 )
 
 # After running the agent:
-print(metrics.metrics)
+print(metrics.snapshot())
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, MetricsInterceptor } from "ish-harness";
+import { Agent, IshClient, type JsonObject, MetricsInterceptor } from "ish-harness";
 
 const client = new IshClient();
 const metrics = new MetricsInterceptor(client);
 
 const agent = new Agent();
-const result = await agent.run("Check workspace status.", {
+const result = await agent.runAsync("Check workspace status.", {
   name: "profiled_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: (req) => {
-    metrics.onLifecycle(req);
+    metrics.onLifecycle({ request: req as unknown as JsonObject });
     if (req.event === "after_tool" && req.context.duration_ms != null) {
       console.log(`Tool '${req.context.entity_name}' executed in ${req.context.duration_ms.toFixed(2)} ms`);
     }
@@ -150,27 +151,29 @@ println!("Calls recorded: {:?}", snapshot.calls);
 <TabItem value="go" label="Go">
 
 ```go
-metrics, _, err := client.MetricsCreateHandle(ish.MetricsCreateRequest{})
+metrics, err := ish.NewMetricsInterceptor(client)
 if err != nil {
 	panic(err)
 }
 defer metrics.Close()
+metricsObserver, err := metrics.Observer(ish.MetricsObserverRequest{})
+if err != nil {
+	panic(err)
+}
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("profiled_assistant"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Check workspace status."),
-		LifecycleObservers: []ish.AgentRunRequestLifecycleObserversItem{
-			{Kind: ish.AgentRunRequestLifecycleObserversItemKindMetrics, Handle: metrics.ID},
-		},
+		LifecycleObservers: []ish.LifecycleObserver{metricsObserver},
 	},
 })
 if err != nil {
 	panic(err)
 }
 
-snapshot, err := metrics.Snapshot(ish.MetricsSnapshotRequest{})
+snapshot, err := metrics.Snapshot()
 if err != nil {
 	panic(err)
 }
@@ -184,14 +187,14 @@ fmt.Println("Result:", result.Content, "Calls:", snapshot.Calls, "Errors:", snap
 using Ish.Harness;
 
 using var client = new IshClient();
-using var metrics = client.MetricsCreateHandle();
+using var metrics = new MetricsInterceptor(client);
 
 using var request = new AgentRunRequest
 {
     AgentName = "profiled_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Check workspace status.",
-    LifecycleObservers = [new LifecycleObserver { Kind = "metrics", Handle = metrics.Id }],
+    LifecycleObservers = [metrics.Observer()],
 };
 
 var result = client.Run(request);
@@ -205,18 +208,19 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.MetricsInterceptor;
 import java.util.List;
 
 try (var client = IshClient.load();
-     var metrics = client.ops().metricsCreateHandle();
+     var metrics = new MetricsInterceptor(client.ops());
      var request = new IshClient.AgentRequest(
              "gpt-4o-mini",
              "Report concise status.",
              "Check workspace status.")
          .provider("openai_chat")
          .agentName("profiled_assistant")
-         .lifecycleObservers(List.of(new IshClient.LifecycleObserver("metrics", metrics.id())))) {
-    var result = client.runAgent(request);
+         .lifecycleObservers(List.of(metrics.observer()))) {
+    var result = client.run(request);
     var snapshot = metrics.snapshot();
     System.out.println("Calls: " + snapshot.calls() + ", errors: " + snapshot.errors());
     System.out.println(result.path("content").asText());
@@ -271,7 +275,7 @@ const options: AgentOptions = {
 };
 
 const agent = new Agent();
-const result = await agent.run("Analyze dependencies.", options);
+const result = await agent.runAsync("Analyze dependencies.", options);
 ```
 
 </TabItem>
@@ -319,11 +323,11 @@ const maxCalls = 5
 req := ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("bounded_assistant"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		MaxTurns:   new(int64(5)),
 		UserPrompt: new("Analyze dependencies."),
 	},
-	Lifecycle: func(request map[string]any) (any, bool, error) {
+	Lifecycle: func(_ context.Context, request map[string]any) (any, bool, error) {
 		if request["event"] == "before_model" {
 			calls++
 			if calls > maxCalls {
@@ -347,7 +351,7 @@ const int maxCalls = 5;
 using var request = new AgentRunRequest
 {
     AgentName = "bounded_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     MaxTurns = 5,
     UserPrompt = "Analyze dependencies.",
     Lifecycle = req =>
@@ -386,7 +390,7 @@ try (var client = IshClient.load();
              }
              return null;
          })) {
-    var result = client.runAgent(request);
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```
@@ -438,7 +442,7 @@ need complete values for debugging.
 
 Set your Langfuse project credentials and host in the environment. Python and
 TypeScript forward lifecycle events to the exporter from a callback; Go, C#, and
-Java attach the exporter handle as a lifecycle observer (`kind: "otel_exporter"`).
+Java attach the exporter's `observer()` as a lifecycle observer (`kind: "otel_exporter"`).
 
 ```bash
 export LANGFUSE_PUBLIC_KEY="pk-lf-..."
@@ -452,11 +456,11 @@ export LANGFUSE_HOST="https://cloud.langfuse.com"
 ```python
 import asyncio
 
-from ish import Agent, OTelGenAIInterceptor
+from ish import Agent, OTelInterceptor
 
 
 async def main() -> None:
-    interceptor = OTelGenAIInterceptor(
+    interceptor = OTelInterceptor(
         preset="langfuse",
         service_name="finance-workflow",
         trace_export_data="digest",
@@ -464,9 +468,9 @@ async def main() -> None:
     agent = Agent(
         name="financial_analyst",
         model="gpt-4o",
-        native_lifecycle=interceptor.on_lifecycle,
+        lifecycle=interceptor.on_lifecycle,
     )
-    result = await agent.run("Analyze Q4 performance and save key metrics.")
+    result = await agent.run_async("Analyze Q4 performance and save key metrics.")
     print(result.content)
 
 
@@ -477,20 +481,21 @@ asyncio.run(main())
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, OTelGenAIInterceptor } from "ish-harness";
+import { Agent, IshClient, type JsonObject, OTelInterceptor } from "ish-harness";
 
 const client = new IshClient();
-const interceptor = new OTelGenAIInterceptor(client, {
+const interceptor = new OTelInterceptor(client, {
   preset: "langfuse",
   serviceName: "finance-workflow",
   traceExportData: "digest",
+  genai: true,
 });
 
 const agent = new Agent();
-const result = await agent.run("Analyze Q4 performance and save key metrics.", {
+const result = await agent.runAsync("Analyze Q4 performance and save key metrics.", {
   name: "financial_analyst",
   model: { provider: "openai_chat", name: "gpt-4o" },
-  lifecycle: (req) => interceptor.onLifecycle(req),
+  lifecycle: (req) => interceptor.onLifecycle({ request: req as unknown as JsonObject }),
 });
 console.log(result.content);
 
@@ -510,7 +515,7 @@ method signatures.
 <TabItem value="go" label="Go">
 
 ```go
-otel, _, err := client.OtelExporterCreateHandle(ish.OtelExporterCreateRequest{
+otel, err := ish.NewOTelInterceptor(client, ish.OtelExporterCreateRequest{
 	ServiceName:     new("finance-workflow"),
 	TraceExportData: new("digest"),
 	Genai:           new(true),       // enable GenAI span attributes
@@ -520,15 +525,17 @@ if err != nil {
 	panic(err)
 }
 defer otel.Close()
+otelObserver, err := otel.Observer(ish.OtelExporterObserverRequest{})
+if err != nil {
+	panic(err)
+}
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("financial_analyst"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o")},
 		UserPrompt: new("Analyze Q4 performance and save key metrics."),
-		LifecycleObservers: []ish.AgentRunRequestLifecycleObserversItem{
-			{Kind: ish.AgentRunRequestLifecycleObserversItemKindOtelExporter, Handle: otel.ID},
-		},
+		LifecycleObservers: []ish.LifecycleObserver{otelObserver},
 	},
 })
 if err != nil {
@@ -544,7 +551,7 @@ fmt.Println(result.Content)
 using Ish.Harness;
 
 using var client = new IshClient();
-using var otel = client.OtelExporterCreateHandle(new OtelExporterCreateRequest
+using var otel = new OTelInterceptor(client, new OtelExporterCreateRequest
 {
     ServiceName = "finance-workflow",
     TraceExportData = "digest",
@@ -555,9 +562,9 @@ using var otel = client.OtelExporterCreateHandle(new OtelExporterCreateRequest
 using var request = new AgentRunRequest
 {
     AgentName = "financial_analyst",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o" }),
     UserPrompt = "Analyze Q4 performance and save key metrics.",
-    LifecycleObservers = [new LifecycleObserver { Kind = "otel_exporter", Handle = otel.Id }],
+    LifecycleObservers = [otel.Observer()],
 };
 
 var result = client.Run(request);
@@ -569,11 +576,12 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import io.github.ishharness.IshClient;
+import io.github.ishharness.OTelInterceptor;
 import io.github.ishharness.OtelExporterCreateRequest;
 import java.util.List;
 
 try (var client = IshClient.load();
-     var otel = client.ops().otelExporterCreateHandle(OtelExporterCreateRequest.builder()
+     var otel = new OTelInterceptor(client.ops(), OtelExporterCreateRequest.builder()
          .serviceName("finance-workflow")
          .traceExportData("digest")
          .genai(true)         // enable GenAI span attributes
@@ -585,8 +593,8 @@ try (var client = IshClient.load();
              "Analyze Q4 performance and save key metrics.")
          .provider("openai_chat")
          .agentName("financial_analyst")
-         .lifecycleObservers(List.of(new IshClient.LifecycleObserver("otel_exporter", otel.id())))) {
-    var result = client.runAgent(request);
+         .lifecycleObservers(List.of(otel.observer()))) {
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```

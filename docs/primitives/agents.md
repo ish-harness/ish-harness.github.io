@@ -62,7 +62,7 @@ async def main() -> None:
         max_turns=6,
     )
     try:
-        result = await agent.run("Where is order A-104?")
+        result = await agent.run_async("Where is order A-104?")
         print(result.content)
     finally:
         agent.close()
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
   };
 
   try {
-    const result = await agent.run("Where is order A-104?", options);
+    const result = await agent.runAsync("Where is order A-104?", options);
     console.log(result.content);
   } finally {
     agent.close();
@@ -195,11 +195,10 @@ func main() {
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client)
-	result, err := agent.Run(context.Background(), ish.AgentRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName:    new("order_assistant"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Answer using the available order lookup tool when needed."),
 			UserPrompt:   new("Where is order A-104?"),
 			MaxTurns:     new(int64(6)),
@@ -240,7 +239,7 @@ using var schema = JsonDocument.Parse(
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "order_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer using the available order lookup tool when needed.",
     UserPrompt = "Where is order A-104?",
     MaxTurns = 6,
@@ -283,12 +282,12 @@ public class Main {
              .provider("openai_chat")
              .agentName("order_assistant")
              .maxTurns(6)
-             .tool(
+             .addTool(IshClient.AgentTool.of(
                  "lookup_order",
                  "Return the current status of an order.",
                  schema,
-                 toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared.")) {
-      JsonNode result = ish.runAgent(request);
+                 toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."))) {
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -357,7 +356,7 @@ agent request (`ish.AgentRequest`, `AgentRunRequest`, and
   <TabItem value="python" label="Python" default>
 
 ```python
-async for event in agent.stream("Summarize order A-104."):
+async for event in agent.stream_async("Summarize order A-104."):
     if event.event_type == "token":
         print(event.data, end="", flush=True)
 ```
@@ -366,7 +365,7 @@ async for event in agent.stream("Summarize order A-104."):
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-for await (const event of agent.stream("Summarize order A-104.", options)) {
+for await (const event of agent.streamAsync("Summarize order A-104.", options)) {
   console.log(event.event_type, event.data);
 }
 ```
@@ -389,8 +388,9 @@ println!("Final: {}", result.content);
 
 ```go
 request.Request.UserPrompt = new("Summarize order A-104.")
-result, err := agent.Stream(context.Background(), request, func(event map[string]any) {
+result, err := client.Stream(context.Background(), request, func(event map[string]any) error {
 	fmt.Println(event["event_type"], event["data"])
+	return nil
 })
 ```
 
@@ -409,7 +409,7 @@ await foreach (var item in ish.StreamAsync(request, cts.Token))
   <TabItem value="java" label="Java">
 
 ```java
-JsonNode result = ish.streamAgent(
+JsonNode result = ish.stream(
     request,
     event -> System.out.println(event.path("event_type").asText() + ": " + event.path("data")));
 ```
@@ -451,13 +451,17 @@ input. See [SDK coverage](../getting-started/sdks) for its scope.
 
 All six SDKs provide a reusable `Agent`: Python and TypeScript `Agent`, Rust
 `Agent::builder`, Go `ish.NewAgent(client)`, C# `new Agent(ish, request)`, and
-Java `new Agent(ish, request)`. Go, C#, and Java also run agents directly from
-the client (`client.Run`, `ish.Run`, and `ish.runAgent`).
+Java `new Agent(ish, request)`. Every SDK also runs agents directly from the
+client: Python and TypeScript `IshClient`, Go `client.Run`, C# `ish.Run`, and
+Java `ish.run`.
 
-To run an agent on a remote ISH server, Python and TypeScript provide
-`RemoteAgent`. Go, C#, and Java call the same `remote_agent.run` operation
-directly: `client.RemoteAgentRun`, `ish.RemoteAgentRun`, and
-`ish.ops().remoteAgentRun`.
+Every agent call has a blocking form and an asynchronous form, named the same
+way in each SDK: the bare name blocks (`run`, `stream`), and the `Async` suffix
+(`run_async` in Python, `runAsync` in TypeScript, `RunAsync` in Go and C#,
+`runAsync` in Java) does not. Use the asynchronous form from `async` code.
+
+To run an agent on a remote ISH server, Python, TypeScript, Go, C#, and Java
+provide a `RemoteAgent` that calls the `remote_agent.run` operation.
 
 For coding tasks, compose the workspace tools, context, skills, memory,
 planning, policy gates, and child-agent definitions exposed by your SDK. There

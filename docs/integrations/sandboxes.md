@@ -30,7 +30,7 @@ flowchart LR
 ## Isolation options
 
 - **`LocalSandbox` / `Sandbox`**: Canonicalizes paths against the root directory to block `..` traversal. It exposes read, write, edit, delete, list, glob, grep, and bounded process helpers. The process-sandbox mode defaults to 15 CPU seconds and 512 MiB unless overridden.
-- **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. Python uses `KernelSandbox`, TypeScript `executeKernelProcess`, Rust `LocalSandbox::execute_kernel_process`, and Go, C#, and Java the sandbox's process call with the `KernelIsolation` / `kernelIsolation` request field set.
+- **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. Python uses `KernelSandbox`, TypeScript `executeProcess` with `kernelIsolation: true`, Rust `LocalSandbox::execute_kernel_process`, and Go, C#, and Java the sandbox's process call with the `KernelIsolation` / `kernelIsolation` request field set.
 - **WASI execution**: Runs WASI Preview 1 modules (WAT text or compiled `.wasm` bytes) inside Wasmtime with capability profiles (`assess_sandbox_profile` / `assessProfile`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
 - **`PermissionsManager`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
 
@@ -115,23 +115,25 @@ import { IshClient, Sandbox } from "ish-harness";
 
 const client = new IshClient();
 const workspace = resolve("./workspace"); // profile roots must be absolute paths
-const sandbox = new Sandbox(client, workspace);
+const sandbox = new Sandbox(client, { rootDir: workspace });
 
 try {
-  const assessment = sandbox.assessProfile(
-    { read_roots: [workspace], write_roots: [], required_isolation: "runtime" },
-    { isolation_level: "runtime", read_roots: true, write_roots: true, deny_network: true },
-  );
+  const assessment = sandbox.assessProfile({
+    profile: { read_roots: [workspace], write_roots: [], required_isolation: "runtime" },
+    capabilities: { isolation_level: "runtime", read_roots: true, write_roots: true, deny_network: true },
+  });
   console.log("Assessment:", assessment.accepted, assessment.isolation_level);
 
-  const proc = sandbox.executeKernelProcess("ls -la", {
+  const proc = sandbox.executeProcess({
+    command: "ls -la",
     timeoutMs: 5000,
+    kernelIsolation: true,
     network: false,
   });
   console.log(proc.stdout);
 
-  const wat = new TextEncoder().encode('(module (func (export "_start")))');
-  const wasi = sandbox.runWasiModule(wat, { fuelLimit: 100_000 });
+  const wat = Buffer.from('(module (func (export "_start")))');
+  const wasi = sandbox.runWasiModule({ moduleB64: wat.toString("base64"), fuelLimit: 100_000 });
   console.log("WASI exit code:", wasi.exit_code);
 } finally {
   sandbox.close();
@@ -369,7 +371,7 @@ All of them use the same Rust-defined descriptors and sandbox operations.
 
 ```python
 import asyncio
-from ish import Agent, LocalSandbox, OpenAICompatibleModel, filesystem_tools
+from ish import Agent, LocalSandbox, filesystem_tools
 
 async def main() -> None:
     sandbox = LocalSandbox(root_dir="./workspace")
@@ -379,10 +381,10 @@ async def main() -> None:
 
     agent = Agent(
         name="coder",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         tools=filesystem_tools(root_dir="./workspace"),
     )
-    result = await agent.run("Read notes/todo.txt and summarize it.")
+    result = await agent.run_async("Read notes/todo.txt and summarize it.")
     print(result.content)
 
 asyncio.run(main())
@@ -395,14 +397,14 @@ asyncio.run(main())
 import { Agent, IshClient, Sandbox } from "ish-harness";
 
 const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
+const sandbox = new Sandbox(client, { rootDir: "./workspace" });
 const agent = new Agent();
 
 try {
-  sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
-  console.log(sandbox.readFile("notes/todo.txt", 1, 50));
+  sandbox.writeFile({ path: "notes/todo.txt", content: "Add tests for sandbox.\n" });
+  console.log(sandbox.readFile({ path: "notes/todo.txt", offset: 1, limit: 50 }));
 
-  const result = await agent.run("Read notes/todo.txt and summarize it.", {
+  const result = await agent.runAsync("Read notes/todo.txt and summarize it.", {
     name: "coder",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     tools: sandbox.agentTools(),
@@ -484,7 +486,7 @@ func main() {
 	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Read notes/todo.txt and summarize it."),
 		Tools:      tools,
 		MaxTurns:   new(int64(4)),
@@ -508,7 +510,7 @@ Console.WriteLine(sandbox.ReadFile(new SandboxReadFileRequest { Path = "notes/to
 
 var result = ish.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Read notes/todo.txt and summarize it.",
     // The descriptors are bound to this sandbox; Rust runs each tool's operation.
     Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
@@ -553,7 +555,7 @@ public class WorkspaceSandboxExample {
       for (var tool : sandbox.agentTools()) {
         request.operationTool((JsonNode) mapper.valueToTree(tool));
       }
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -581,8 +583,8 @@ permissions = PermissionsManager(
     default_mode="allow",
 )
 
-print("Read secrets/prod.env allowed:", permissions.check("read", "secrets/prod.env"))
-print("Tool check:", permissions.explain_tool("read_file", "secrets/prod.env"))
+print("Read secrets/prod.env allowed:", permissions.check(operation="read", path="secrets/prod.env"))
+print("Tool check:", permissions.explain_file_tool("read_file", "secrets/prod.env"))
 ```
 
 </TabItem>
@@ -592,18 +594,17 @@ print("Tool check:", permissions.explain_tool("read_file", "secrets/prod.env"))
 import { IshClient, PermissionsManager } from "ish-harness";
 
 const client = new IshClient();
-const permissions = new PermissionsManager(
-  client,
-  [
+const permissions = new PermissionsManager(client, {
+  rules: [
     { paths: ["secrets/**", "*.env"], operations: ["read", "write"], mode: "deny" },
     { paths: ["src/**"], operations: ["read"], mode: "allow" },
   ],
-  "allow",
-);
+  defaultMode: "allow",
+});
 
 try {
-  console.log("Allowed:", permissions.check("read", "secrets/prod.env"));
-  console.log("Explain:", permissions.explain("read", "secrets/prod.env"));
+  console.log("Allowed:", permissions.check({ operation: "read", path: "secrets/prod.env" }));
+  console.log("Explain:", permissions.explain({ operation: "read", path: "secrets/prod.env" }));
 } finally {
   permissions.close();
   client.close();

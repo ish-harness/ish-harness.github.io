@@ -19,7 +19,7 @@ driver for PostgreSQL, SQL Server, Redis, or another external database.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, ConnectorPersistence
+from ish import Agent, open_storage_connector
 
 
 class Store:
@@ -29,7 +29,8 @@ class Store:
     def query(self, collection, filters, order_by, descending, limit): ...
     def delete(self, collection, key): ...
 
-store = ConnectorPersistence(Store())
+
+store = open_storage_connector(Store())
 agent = Agent(model="gpt-4o-mini", persistence=store)
 ```
 
@@ -37,16 +38,16 @@ agent = Agent(model="gpt-4o-mini", persistence=store)
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, PersistenceStore, type StorageConnector } from "ish-harness";
+import { Agent, IshClient, openStorageConnector, type StorageConnector } from "ish-harness";
 
 declare const connector: StorageConnector; // for example, PostgresConnector below
 
 const client = new IshClient();
-const store = PersistenceStore.fromConnector(client, connector, {
+const store = openStorageConnector(client, connector, {
   mode: "DiskSync", capacity: 1024, overflowPolicy: "Reject",
 });
 const agent = new Agent();
-const result = await agent.run("Summarize today's deployment checklist.", {
+const result = await agent.runAsync("Summarize today's deployment checklist.", {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   persistence_handle: store.handle,
 });
@@ -262,8 +263,7 @@ For insertion, use `SET key json NX` and map a nil reply to `false`. Implement `
 
 ## Choosing SQLite or a connector
 
-The built-in SQLite backend (`SQLiteLogger` in Python, `PersistenceStore` in
-the other SDKs) does not select PostgreSQL or MySQL drivers. Use a
+The built-in SQLite backend (`PersistenceStore` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
 `StorageConnector` when an existing external database or connection pool should
 own persistence records.
 

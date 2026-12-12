@@ -117,11 +117,10 @@ fn build_agent(model: Arc<OpenAIModel>) -> Result<Agent, String> {
   <TabItem value="go" label="Go">
 
 ```go
-agent := ish.NewAgent(client)
-res, err := agent.Run(ctx, ish.AgentRequest{
+res, err := client.Run(ctx, ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:    new("math_agent"),
-		Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use the supplied tool when it helps answer."),
 		UserPrompt:   new("Double 21."),
 	},
@@ -161,7 +160,7 @@ using var schema = JsonDocument.Parse(
 var request = new AgentRunRequest
 {
     AgentName = "math_agent",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use the supplied tool when it helps answer.",
     UserPrompt = "Double 21.",
     Tools =
@@ -194,12 +193,12 @@ var request = new IshClient.AgentRequest(
         "Double 21.")
     .provider("openai_chat")
     .agentName("math_agent")
-    .tool(
-        "double",
-        "Double an integer.",
-        schema,
-        args -> args.path("value").asLong() * 2,
-        new IshClient.AgentToolOptions().readOnly(true));
+    .addTool(IshClient.AgentTool.of(
+            "double",
+            "Double an integer.",
+            schema,
+            args -> args.path("value").asLong() * 2)
+        .options(new IshClient.AgentToolOptions().readOnly(true)));
 ```
 
   </TabItem>

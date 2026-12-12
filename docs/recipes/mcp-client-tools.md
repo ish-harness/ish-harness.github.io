@@ -14,7 +14,7 @@ Connect to any **Model Context Protocol (MCP)** server over `stdio` or HTTP, dis
 
 ```mermaid
 flowchart LR
-    Agent["Agent (ish-core)"] -->|"Discover & Call Tools"| Bridge["McpTransportClient (Rust)"]
+    Agent["Agent (ish-core)"] -->|"Discover & Call Tools"| Bridge["McpClient (Rust)"]
     Bridge -->|"JSON-RPC over stdio / HTTP"| Server["External MCP Server"]
 ```
 
@@ -27,21 +27,20 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent, OpenAICompatibleModel
-from ish.integrations.protocols import load_mcp_tools
+from ish import Agent, McpToolSet
 
 
 async def main() -> None:
-    async with await load_mcp_tools(command=["python3", "mcp_server.py"]) as tools:
+    with McpToolSet(command=["python3", "mcp_server.py"]) as tool_set:
         agent = Agent(
             name="mcp_user",
-            model=OpenAICompatibleModel(model="gpt-4o-mini"),
+            model="gpt-4o-mini",
             instructions="Use connected MCP tools when needed.",
-            tools=list(tools),
+            tools=tool_set.tools(),  # Rust calls the MCP server itself
             max_turns=4,
         )
         try:
-            result = await agent.run("Add 40 and 2 using the MCP tool.")
+            result = await agent.run_async("Add 40 and 2 using the MCP tool.")
             print(result.content)
         finally:
             agent.close()
@@ -54,32 +53,19 @@ asyncio.run(main())
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import {
-  Agent,
-  IshClient,
-  McpTransportClient,
-  type JsonObject,
-  type ToolDefinition,
-} from "ish-harness";
+import { Agent, IshClient, McpClient } from "ish-harness";
 
 async function main(): Promise<void> {
   const client = new IshClient();
-  const mcp = McpTransportClient.stdio(client, ["python3", "mcp_server.py"]);
+  const mcp = new McpClient(client, { command: ["python3", "mcp_server.py"] });
   const agent = new Agent();
 
   try {
-    const bridgedTools: ToolDefinition[] = mcp.listTools().map((tool) => ({
-      name: String(tool.name),
-      description: String(tool.description ?? ""),
-      parameters: (tool.inputSchema ?? { type: "object" }) as JsonObject,
-      execute: async (args) => mcp.callTool(String(tool.name), args as JsonObject),
-    }));
-
-    const result = await agent.run("Add 40 and 2 using the MCP tool.", {
+    const result = await agent.runAsync("Add 40 and 2 using the MCP tool.", {
       name: "mcp_user",
       model: { provider: "openai_chat", name: "gpt-4o-mini" },
       instructions: "Use connected MCP tools when needed.",
-      tools: bridgedTools,
+      tools: mcp.agentTools(), // Rust calls the MCP server itself
       max_turns: 4,
     });
     console.log(result.content);
@@ -129,6 +115,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 
@@ -142,7 +129,7 @@ func main() {
 	}
 	defer client.Close()
 
-	mcp, _, err := client.McpTransportStartStdioHandle(ish.McpTransportStartStdioRequest{
+	mcp, err := ish.NewMcpClient(client, ish.McpTransportStartRequest{
 		Command: []string{"python3", "mcp_server.py"},
 		Timeout: new(30.0),
 	})
@@ -151,47 +138,29 @@ func main() {
 	}
 	defer mcp.Close()
 
-	listed, err := mcp.Call(ish.McpTransportCallRequest{Action: ish.McpTransportCallRequestActionListTools})
+	// The server's tools as agent tool descriptors: Rust calls the MCP server itself.
+	descriptors, err := mcp.AgentTools()
 	if err != nil {
 		log.Fatal(err)
 	}
-	catalog, _ := listed.Extra["tools"].([]any)
-
-	var agentTools []ish.AgentTool
-	for _, entry := range catalog {
-		item, _ := entry.(map[string]any)
-		name, _ := item["name"].(string)
-		desc, _ := item["description"].(string)
-		schema, _ := item["inputSchema"].(map[string]any)
-		agentTools = append(agentTools, ish.AgentTool{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: name, Description: &desc, Parameters: schema},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
-				res, err := mcp.Call(ish.McpTransportCallRequest{
-					Action: ish.McpTransportCallRequestActionCallTool,
-					Params: map[string]any{"name": name, "arguments": args},
-				})
-				if err != nil {
-					return nil, err
-				}
-				return res.Extra["text"], nil
-			},
-		})
+	raw, _ := json.Marshal(descriptors)
+	var tools []ish.AgentRunRequestToolsItem
+	if err := json.Unmarshal(raw, &tools); err != nil {
+		log.Fatal(err)
 	}
 
-	res, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
-			AgentName:    new("mcp_user"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
-			SystemPrompt: new("Use connected MCP tools when needed."),
-			UserPrompt:   new("Add 40 and 2 using the MCP tool."),
-			MaxTurns:     new(int64(4)),
-		},
-		Tools: agentTools,
-	})
+	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+		AgentName:    new("mcp_user"),
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		SystemPrompt: new("Use connected MCP tools when needed."),
+		UserPrompt:   new("Add 40 and 2 using the MCP tool."),
+		Tools:        tools,
+		MaxTurns:     new(int64(4)),
+	}})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(res.Content)
+	fmt.Println(result.Content)
 }
 ```
 
@@ -200,48 +169,22 @@ func main() {
 
 ```csharp
 using System;
-using System.Collections.Generic;
-using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var mcp = client.McpTransportStartStdioHandle(new McpTransportStartStdioRequest
+using var mcp = new McpClient(client, new McpTransportStartRequest
 {
     Command = ["python3", "mcp_server.py"],
     Timeout = 30,
 });
 
-var listed = mcp.Call(new McpTransportCallRequest { Action = McpTransportCallRequestAction.ListTools });
-var catalog = JsonSerializer.SerializeToElement(listed.Extra!["tools"]);
-
-var agentTools = new List<AgentTool>();
-foreach (var entry in catalog.EnumerateArray())
-{
-    var toolName = entry.GetProperty("name").GetString()!;
-    agentTools.Add(new AgentTool
-    {
-        Name = toolName,
-        Description = entry.TryGetProperty("description", out var d) ? d.GetString() : toolName,
-        Parameters = entry.GetProperty("inputSchema").Clone(),
-        Execute = (args, _) =>
-        {
-            var called = mcp.Call(new McpTransportCallRequest
-            {
-                Action = McpTransportCallRequestAction.CallTool,
-                Params = new Dictionary<string, object?> { ["name"] = toolName, ["arguments"] = args },
-            });
-            return ValueTask.FromResult(called.Extra?["text"]);
-        },
-    });
-}
-
-var result = await client.RunAsync(new AgentRunRequest
+var result = client.Run(new AgentRunRequest
 {
     AgentName = "mcp_user",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use connected MCP tools when needed.",
     UserPrompt = "Add 40 and 2 using the MCP tool.",
-    Tools = agentTools,
+    Tools = AgentTool.FromDescriptors(mcp.AgentTools()), // Rust calls the MCP server itself
     MaxTurns = 4,
 });
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -254,17 +197,15 @@ Console.WriteLine(result.GetProperty("content").GetString());
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.McpTransportCallRequest;
-import io.github.ishharness.McpTransportCallRequestAction;
-import io.github.ishharness.McpTransportStartStdioRequest;
+import io.github.ishharness.McpClient;
+import io.github.ishharness.McpTransportStartRequest;
 import java.util.List;
-import java.util.Map;
 
 public class McpClientToolsRecipe {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
     try (var client = IshClient.load();
-         var mcp = client.ops().mcpTransportStartStdioHandle(McpTransportStartStdioRequest.builder()
+         var mcp = new McpClient(client.ops(), McpTransportStartRequest.builder()
              .command(List.of("python3", "mcp_server.py"))
              .timeout(30.0)
              .build());
@@ -272,24 +213,14 @@ public class McpClientToolsRecipe {
                  "gpt-4o-mini",
                  "Use connected MCP tools when needed.",
                  "Add 40 and 2 using the MCP tool.")
+             .agentName("mcp_user")
              .provider("openai_chat")
              .maxTurns(4)) {
-      var listed = mcp.call(McpTransportCallRequest.builder()
-          .action(McpTransportCallRequestAction.LIST_TOOLS).build());
-
-      for (JsonNode entry : mapper.<JsonNode>valueToTree(listed.extra().get("tools"))) {
-        String name = entry.path("name").asText();
-        String desc = entry.path("description").asText(name);
-        JsonNode schema = entry.path("inputSchema");
-        request.tool(name, desc, schema, (IshClient.ToolHandler) arguments -> mcp.call(
-                McpTransportCallRequest.builder()
-                    .action(McpTransportCallRequestAction.CALL_TOOL)
-                    .params(Map.of("name", name, "arguments", arguments))
-                    .build())
-            .extra().get("text"));
+      // The server's tools as agent tool descriptors: Rust calls the MCP server itself.
+      for (var tool : mcp.agentTools()) {
+        request.operationTool((JsonNode) mapper.valueToTree(tool));
       }
-
-      JsonNode result = client.runAgent(request);
+      JsonNode result = client.run(request);
       System.out.println(result.path("content").asText());
     }
   }

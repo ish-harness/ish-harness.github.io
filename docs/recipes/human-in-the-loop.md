@@ -47,10 +47,9 @@ import os
 from pathlib import Path
 from ish import (
     Agent,
-    ApprovalRequired,
+    ApprovalRequiredError,
     LocalSandbox,
-    OpenAICompatibleModel,
-    SQLiteLogger,
+    PersistenceStore,
     capture_environment_fingerprint,
     tool,
     verify_environment_integrity,
@@ -64,7 +63,7 @@ async def run_ops_workflow() -> None:
     os.makedirs("./workspace", exist_ok=True)
     Path("./workspace/stale_report.csv").write_text("id,status\n1,archived\n")
 
-    store = SQLiteLogger(db_path="./data/traces.db")
+    store = PersistenceStore(path="./data/traces.db")
     sandbox = LocalSandbox(root_dir="./workspace")
 
     @tool
@@ -80,7 +79,7 @@ async def run_ops_workflow() -> None:
 
     agent = Agent(
         name="ops-cleanup-agent",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         persistence=store,
         tools=[list_workspace, delete_workspace_file],
         instructions=(
@@ -93,11 +92,11 @@ async def run_ops_workflow() -> None:
     try:
         fingerprint = capture_environment_fingerprint("./workspace")
         try:
-            result = await agent.run(PROMPT)
-        except ApprovalRequired as signal:
+            result = await agent.run_async(PROMPT)
+        except ApprovalRequiredError as signal:
             action = signal.action
             print(f"[PAUSED] Snapshot ID: {signal.snapshot_id}")
-            print(f"[PAUSED] Pending action: {action.name} {action.arguments}")
+            print(f"[PAUSED] Pending action: {action['name']} {action['arguments']}")
 
             # Check the workspace for drift while the run was paused.
             drift = verify_environment_integrity(fingerprint, "./workspace")
@@ -108,12 +107,12 @@ async def run_ops_workflow() -> None:
             # rejecting re-runs with the operator's feedback instead.
             approved = False
             if approved:
-                result = await agent.run(
+                result = await agent.run_async(
                     PROMPT,
-                    approved_actions=[{"name": action.name, "arguments": action.arguments}],
+                    approved_actions=[{"name": action["name"], "arguments": action["arguments"]}],
                 )
             else:
-                result = await agent.run(
+                result = await agent.run_async(
                     PROMPT
                     + "\n\nOperator feedback: do not delete stale_report.csv. "
                     "Summarize its contents instead."
@@ -124,7 +123,7 @@ async def run_ops_workflow() -> None:
         print(f"Trace ID: {result.trace_id} | Tool calls: {result.tool_calls_count}")
     finally:
         agent.close()
-        await store.close()
+        store.close()
 
 
 asyncio.run(run_ops_workflow())
@@ -137,14 +136,13 @@ asyncio.run(run_ops_workflow())
 import fs from "node:fs";
 import {
   Agent,
+  ApprovalRequiredError,
   IshClient,
   PersistenceStore,
   Sandbox,
   captureEnvironmentFingerprint,
   verifyEnvironmentIntegrity,
   type AgentOptions,
-  type ApprovalRequestAction,
-  type IshError,
   type JsonObject,
 } from "ish-harness";
 
@@ -157,7 +155,7 @@ async function main(): Promise<void> {
 
   const client = new IshClient();
   const store = new PersistenceStore(client, { path: "./data/traces.db", mode: "DiskSync" });
-  const sandbox = new Sandbox(client, "./workspace");
+  const sandbox = new Sandbox(client, { rootDir: "./workspace" });
   const agent = new Agent();
 
   const options: AgentOptions = {
@@ -173,7 +171,7 @@ async function main(): Promise<void> {
         description: "List files currently inside the workspace.",
         parameters: { type: "object", properties: {} },
         read_only: true,
-        execute: async () => sandbox.list("."),
+        execute: async () => sandbox.list({ path: "." }),
       },
       {
         name: "delete_workspace_file",
@@ -186,7 +184,7 @@ async function main(): Promise<void> {
         requires_approval: true,
         execute: async (args) => {
           const { relative_path, reason } = args as { relative_path: string; reason: string };
-          sandbox.delete(relative_path);
+          sandbox.delete({ path: relative_path });
           return { deleted: true, path: relative_path, reason };
         },
       },
@@ -197,14 +195,12 @@ async function main(): Promise<void> {
     const fingerprint = captureEnvironmentFingerprint(client, "./workspace");
     let result;
     try {
-      result = await agent.run(PROMPT, options);
+      result = await agent.runAsync(PROMPT, options);
     } catch (error) {
-      // A run that reaches a requires_approval tool fails with code "approval_required".
-      const pause = error as IshError;
-      if (pause.code !== "approval_required") throw error;
-      const details = pause.details as { snapshot_id: string; action: ApprovalRequestAction };
-      const { action } = details;
-      console.log(`[PAUSED] Snapshot ID: ${details.snapshot_id}`);
+      // A run that reaches a requires_approval tool fails with ApprovalRequiredError.
+      if (!(error instanceof ApprovalRequiredError)) throw error;
+      const action = error.action as { name: string; arguments: JsonObject };
+      console.log(`[PAUSED] Snapshot ID: ${error.snapshotId}`);
       console.log("[PAUSED] Pending action:", action.name, action.arguments);
 
       // Check the workspace for drift while the run was paused.
@@ -217,11 +213,11 @@ async function main(): Promise<void> {
       // rejecting re-runs with the operator's feedback instead.
       const approved = false;
       result = approved
-        ? await agent.run(PROMPT, {
+        ? await agent.runAsync(PROMPT, {
             ...options,
-            approved_actions: [{ name: action.name, arguments: action.arguments } as JsonObject],
+            approved_actions: [{ name: action.name, arguments: action.arguments }],
           })
-        : await agent.run(
+        : await agent.runAsync(
             `${PROMPT}\n\nOperator feedback: do not delete stale_report.csv. ` +
               "Summarize its contents instead.",
             options,
@@ -298,7 +294,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -374,7 +369,7 @@ func main() {
 		return ish.AgentRequest{
 			Request: ish.AgentRunRequest{
 				AgentName:         new("ops-cleanup-agent"),
-				Model:             &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+				Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 				SystemPrompt:      new("Inspect files in the workspace first. Only delete files when confirmed stale."),
 				UserPrompt:        new(userPrompt),
 				MaxTurns:          new(int64(6)),
@@ -392,18 +387,13 @@ func main() {
 	}
 
 	result, err := client.Run(ctx, request(prompt, nil))
-	var pause *ish.Error
-	if errors.As(err, &pause) && pause.Code == "approval_required" {
-		// details: {"snapshot_id": ..., "action": {"name": ..., "arguments": {...}}}
-		var details struct {
-			SnapshotID string                                `json:"snapshot_id"`
-			Action     ish.AgentRunRequestApprovedActionsItem `json:"action"`
-		}
-		if err := json.Unmarshal(pause.Details, &details); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("[PAUSED] Snapshot ID:", details.SnapshotID)
-		fmt.Println("[PAUSED] Pending action:", details.Action.Name, details.Action.Arguments)
+	var pause *ish.ApprovalRequiredError
+	if errors.As(err, &pause) {
+		// pause.Action is {"name": ..., "arguments": {...}}
+		name, _ := pause.Action["name"].(string)
+		arguments, _ := pause.Action["arguments"].(map[string]any)
+		fmt.Println("[PAUSED] Snapshot ID:", pause.SnapshotID)
+		fmt.Println("[PAUSED] Pending action:", name, arguments)
 
 		// Check the workspace for drift while the run was paused.
 		hashes := map[string]any{}
@@ -420,7 +410,7 @@ func main() {
 		approved := false
 		if approved {
 			result, err = client.Run(ctx, request(prompt, []ish.AgentRunRequestApprovedActionsItem{
-				{Name: details.Action.Name, Arguments: details.Action.Arguments},
+				{Name: name, Arguments: arguments},
 			}))
 		} else {
 			result, err = client.Run(ctx, request(prompt+
@@ -489,7 +479,7 @@ AgentTool[] tools =
 AgentRunRequest Request(string userPrompt, JsonElement? approvedActions = null) => new()
 {
     AgentName = "ops-cleanup-agent",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect files in the workspace first. Only delete files when confirmed stale.",
     UserPrompt = userPrompt,
     MaxTurns = 6,
@@ -504,12 +494,11 @@ try
 {
     result = await client.RunAsync(Request(Prompt));
 }
-catch (IshException pause) when (pause.Code == "approval_required")
+catch (ApprovalRequiredException pause)
 {
-    // Details: {"snapshot_id": ..., "action": {"name": ..., "arguments": {...}}}
-    var details = pause.Details!.Value;
-    var action = details.GetProperty("action");
-    Console.WriteLine($"[PAUSED] Snapshot ID: {details.GetProperty("snapshot_id").GetString()}");
+    // Action: {"name": ..., "arguments": {...}}
+    var action = pause.Action!.Value;
+    Console.WriteLine($"[PAUSED] Snapshot ID: {pause.SnapshotId}");
     Console.WriteLine($"[PAUSED] Pending action: {action}");
 
     // Check the workspace for drift while the run was paused.
@@ -547,7 +536,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.EnvFingerprintRequest;
 import io.github.ishharness.EnvVerifyRequest;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.IshException;
+import io.github.ishharness.ApprovalRequiredException;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceStore;
@@ -575,11 +564,11 @@ public class ApprovalGateRecipe {
         .provider("openai_chat")
         .maxTurns(6)
         .persistenceHandle(store.handle())
-        .tool("list_workspace", "List files currently inside the workspace.",
+        .addTool(IshClient.AgentTool.of("list_workspace", "List files currently inside the workspace.",
             JSON.readTree("{\"type\":\"object\",\"properties\":{}}"),
-            (IshClient.ToolHandler) args -> sandbox.list(SandboxLsRequest.builder().path(".").build()),
-            new IshClient.AgentToolOptions().readOnly(true))
-        .tool("delete_workspace_file", "Delete a file inside the workspace after human approval.",
+            (IshClient.ToolHandler) args -> sandbox.list(SandboxLsRequest.builder().path(".").build()))
+            .options(new IshClient.AgentToolOptions().readOnly(true)))
+        .addTool(IshClient.AgentTool.of("delete_workspace_file", "Delete a file inside the workspace after human approval.",
             JSON.readTree("""
                 {"type":"object","properties":{"relative_path":{"type":"string"},"reason":{"type":"string"}},
                  "required":["relative_path","reason"]}"""),
@@ -587,8 +576,8 @@ public class ApprovalGateRecipe {
               String path = args.path("relative_path").asText();
               sandbox.delete(SandboxDeleteRequest.builder().path(path).build());
               return JSON.createObjectNode().put("deleted", true).put("path", path);
-            },
-            new IshClient.AgentToolOptions().requiresApproval(true));
+            })
+            .options(new IshClient.AgentToolOptions().requiresApproval(true)));
     return approvedActions == null ? request : request.approvedActions(approvedActions);
   }
 
@@ -606,12 +595,11 @@ public class ApprovalGateRecipe {
           EnvFingerprintRequest.builder().baseDir("./workspace").build());
       JsonNode result;
       try (var first = request(store, sandbox, PROMPT, null)) {
-        result = client.runAgent(first);
-      } catch (IshException pause) {
-        if (!"approval_required".equals(pause.code())) throw pause;
-        // details: {"snapshot_id": ..., "action": {"name": ..., "arguments": {...}}}
-        JsonNode action = pause.details().path("action");
-        System.out.println("[PAUSED] Snapshot ID: " + pause.details().path("snapshot_id").asText());
+        result = client.run(first);
+      } catch (ApprovalRequiredException pause) {
+        // action(): {"name": ..., "arguments": {...}}
+        JsonNode action = pause.action();
+        System.out.println("[PAUSED] Snapshot ID: " + pause.snapshotId());
         System.out.println("[PAUSED] Pending action: " + action);
 
         // Check the workspace for drift while the run was paused.
@@ -634,7 +622,7 @@ public class ApprovalGateRecipe {
             : request(store, sandbox, PROMPT
                 + "\n\nOperator feedback: do not delete stale_report.csv. Summarize its contents instead.",
                 null)) {
-          result = client.runAgent(rerun);
+          result = client.run(rerun);
         }
       }
       System.out.println("[FINAL RESPONSE]\n" + result.path("content").asText());

@@ -33,7 +33,7 @@ flowchart TB
 
 ```python
 import asyncio
-from ish import Agent, ContextStore, OpenAICompatibleModel
+from ish import Agent, ContextStore
 
 
 async def main() -> None:
@@ -62,7 +62,7 @@ async def main() -> None:
     # 3. Run a specialist reviewer agent that queries the Blackboard on demand.
     reviewer = Agent(
         name="audit-reviewer",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         instructions=(
             "Use the Blackboard context tools to inspect case_status, "
             "invoice_total, and search incident_log for the root cause. "
@@ -72,14 +72,14 @@ async def main() -> None:
         max_turns=6,
     )
     try:
-        result = await reviewer.run("Produce an audit summary for the current case.")
+        result = await reviewer.run_async("Produce an audit summary for the current case.")
         print("Audit Summary:\n", result.content)
         context.set("audit_summary", result.content, author="audit-reviewer")
     finally:
         reviewer.close()
 
     print("Final case_status rev:", rev)
-    print("Stored audit_summary:", context.get("audit_summary"))
+    print("Stored audit_summary:", context.get("audit_summary")["value"])
 
 
 asyncio.run(main())
@@ -97,24 +97,27 @@ async function main(): Promise<void> {
   const reviewer = new Agent();
 
   try {
-    let rev = context.set("case_status", "triage", { author: "coordinator" });
-    context.set("invoice_total", 1250.0, { author: "coordinator" });
-    context.set(
-      "incident_log",
-      "# Incident 402\n\n" +
+    let rev = context.set({ key: "case_status", value: "triage", author: "coordinator" });
+    context.set({ key: "invoice_total", value: 1250.0, author: "coordinator" });
+    context.set({
+      key: "incident_log",
+      value:
+        "# Incident 402\n\n" +
         "09:01 UTC - Payment gateway timeout spike on eu-west-1.\n" +
         "09:04 UTC - Retries succeeded after failover to secondary pool.\n" +
         "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n",
-      { author: "coordinator" },
-    );
+      author: "coordinator",
+    });
 
     // Optimistic concurrency: fails if another writer changed case_status.
-    rev = context.set("case_status", "ready_for_audit", {
+    rev = context.set({
+      key: "case_status",
+      value: "ready_for_audit",
       author: "coordinator",
       expectedRev: rev,
     });
 
-    const result = await reviewer.run(
+    const result = await reviewer.runAsync(
       "Produce an audit summary for the current case.",
       {
         name: "audit-reviewer",
@@ -127,10 +130,10 @@ async function main(): Promise<void> {
       },
     );
     console.log("Audit Summary:\n", result.content);
-    context.set("audit_summary", result.content, { author: "audit-reviewer" });
+    context.set({ key: "audit_summary", value: result.content, author: "audit-reviewer" });
 
     console.log("Final case_status rev:", rev);
-    console.log("Stored audit_summary:", context.get("audit_summary")?.value);
+    console.log("Stored audit_summary:", context.get({ key: "audit_summary" })?.value);
   } finally {
     reviewer.close();
     context.close();
@@ -254,7 +257,7 @@ func main() {
 		Context: store,
 		Request: ish.AgentRunRequest{
 			AgentName:    new("audit-reviewer"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use Blackboard context tools to inspect case_status, invoice_total, and incident_log."),
 			UserPrompt:   new("Produce an audit summary for the current case."),
 			MaxTurns:     new(int64(6)),
@@ -302,7 +305,7 @@ var nextRev = context.Set(new ContextSetRequest
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "audit-reviewer",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use Blackboard context tools to inspect case_status, invoice_total, and incident_log.",
     UserPrompt = "Produce an audit summary for the current case.",
     Context = context,
@@ -350,7 +353,7 @@ public class MultiAgentBlackboardRecipe {
           .provider("openai_chat")
           .context(context)
           .maxTurns(6)) {
-        var result = client.runAgent(request);
+        var result = client.run(request);
         String summary = result.path("content").asText();
         System.out.println("Audit Summary:\n" + summary);
         context.set(set("audit_summary", summary, "audit-reviewer").build());

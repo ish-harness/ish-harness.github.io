@@ -87,7 +87,7 @@ async def main() -> None:
         instructions="Answer in one short sentence.",
     )
     try:
-        result = await agent.run("Say hello.")
+        result = await agent.run_async("Say hello.")
         print(result.content)
     finally:
         agent.close()
@@ -151,7 +151,7 @@ async def main() -> None:
         tools=[add_one],
     )
     try:
-        result = await agent.run("Add one to 41.")
+        result = await agent.run_async("Add one to 41.")
         print(result.content)
         print(f"Tool calls: {result.tool_calls_count}")
     finally:
@@ -175,7 +175,7 @@ and pass the same session ID on later runs.
 ```python
 import asyncio
 
-from ish import Agent, ModelResponse, SQLiteLogger
+from ish import Agent, ModelResponse, PersistenceStore
 
 
 class ScriptedModel:
@@ -189,24 +189,23 @@ class ScriptedModel:
 
 
 async def main() -> None:
-    store = SQLiteLogger(db_path="agent-state.sqlite")
-    await store.initialize()
+    store = PersistenceStore(path="agent-state.sqlite")
     agent = Agent(
         name="assistant",
         model=ScriptedModel([ModelResponse(content="Your order is ready.")]),
         persistence=store,
     )
     try:
-        answer = await agent.run(
+        answer = await agent.run_async(
             "Check order 42.",
             session_id="customer-42",
         )
-        saved_messages = await store.get_session_history("customer-42")
+        saved_messages = store.get_session_messages(session_id="customer-42")
         print(answer.content)
         print(f"Saved messages: {len(saved_messages)}")
     finally:
         agent.close()
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -231,25 +230,26 @@ JSON ([glossary](#glossary)) is a text format for common values such as
 objects, lists, numbers, and strings.
 
 ```python
-from ish import Context, MemoryStore, SQLiteLogger
+from ish import ContextStore, MemoryStore, PersistenceStore
 
-store = SQLiteLogger(db_path="agent-state.sqlite")
-context = Context(persistence=store, namespace="project-17")
+store = PersistenceStore(path="agent-state.sqlite")
+context = ContextStore(persistence=store, namespace="project-17")
 context.set("ticket", {"status": "open"})
 
 memory = MemoryStore(persistence=store, namespace="assistant-17")
 memory.store("preferred_style", "concise", scope="profile")
 
 # In a later process, recreate the stores with the same backend and names.
-context_again = Context(persistence=store, namespace="project-17")
+context_again = ContextStore(persistence=store, namespace="project-17")
 memory_again = MemoryStore(persistence=store, namespace="assistant-17")
-assert context_again.get("ticket") == {"status": "open"}
+assert context_again.get("ticket")["value"] == {"status": "open"}
 assert memory_again.get("preferred_style", scope="profile") == "concise"
 ```
 
-This was verified against a temporary database. `Context` is the Python name
-for the working-context store. Values must be JSON-compatible to survive a
-process restart; Python-only objects remain local to the process. Memory is not
+This was verified against a temporary database. `ContextStore.get` returns the
+saved entry, with the stored value under `"value"`. Values must be
+JSON-compatible to survive a process restart; Python-only objects remain local
+to the process. Memory is not
 silently collected from every conversation. The agent can save a memory when
 you attach its memory tools and tell it when to do so.
 
@@ -269,7 +269,7 @@ Give every terminal path an explicit `END` edge (a route that marks the workflow
 ```python
 import asyncio
 
-from ish import DurableWorkflow, SQLiteLogger
+from ish import DurableWorkflow, PersistenceStore
 
 calls: list[str] = []
 
@@ -284,13 +284,10 @@ def double(state: dict) -> dict:
     return {"answer": state["value"] * 2}
 
 
-def build_workflow(store: SQLiteLogger) -> DurableWorkflow:
+def build_workflow(store: PersistenceStore) -> DurableWorkflow:
     return (
-        DurableWorkflow(
-            workflow_id="order-42",
-            persistence=store,
-            entry="load",
-        )
+        DurableWorkflow.with_persistence_store(store, "order-42")
+        .entry("load")
         .add_step("load", load)
         .add_step("double", double)
         .add_edge("load", "double")
@@ -299,22 +296,21 @@ def build_workflow(store: SQLiteLogger) -> DurableWorkflow:
 
 
 async def main() -> None:
-    store = SQLiteLogger(db_path="workflow-state.sqlite")
-    await store.initialize()
+    store = PersistenceStore(path="workflow-state.sqlite")
     try:
         first_workflow = build_workflow(store)
-        first = await first_workflow.run({"value": 20})
-        await first_workflow.close()
+        first = await first_workflow.run_async({"value": 20})
+        first_workflow.close()
 
         calls_before_replay = len(calls)
         resumed_workflow = build_workflow(store)
-        resumed = await resumed_workflow.run({"value": 20})
+        resumed = await resumed_workflow.run_async({"value": 20})
         print(first["state"])
         print(resumed["state"])
         print(f"Callbacks during replay: {len(calls) - calls_before_replay}")
-        await resumed_workflow.close()
+        resumed_workflow.close()
     finally:
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -330,10 +326,10 @@ before retrying an uncertain operation.
 
 | State | What it contains | Default | What makes it persist | Minimal setup |
 | --- | --- | --- | --- | --- |
-| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `Agent(persistence=store)` then `await agent.run(text, session_id="case-42")` |
-| Working context | Values and documents shared during a task | Memory | Give `Context` a store and a namespace | `Context(persistence=store, namespace="project-17")` |
+| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `Agent(persistence=store)` then `await agent.run_async(text, session_id="case-42")` |
+| Working context | Values and documents shared during a task | Memory | Give `ContextStore` a store and a namespace | `ContextStore(persistence=store, namespace="project-17")` |
 | Long-term memory | Searchable notes that can be reused across sessions | Memory | Give `MemoryStore` a store and a namespace | `MemoryStore(persistence=store, namespace="assistant-17")` |
-| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `SQLiteLogger(db_path="agent-state.sqlite")` |
+| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `PersistenceStore(path="agent-state.sqlite")` |
 
 SQLite is a small database stored in a file. It can hold private application
 data; protect the file, set backups, and define retention. A connector-backed
@@ -348,26 +344,26 @@ between languages.
 
 | Capability | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Agent | `Agent(name=..., model=..., instructions=...)` | `new Agent()`, then `agent.run(prompt, { name, model, instructions })` | `Agent::builder(model)` with `.instructions(...)`, `.tool(...)` |
+| Agent | `Agent(name=..., model=..., instructions=...)`, then `agent.run_async(prompt)` (`agent.run(prompt)` blocks) | `new Agent()`, then `agent.runAsync(prompt, { name, model, instructions })` (`agent.run(...)` blocks) | `Agent::builder(model)` with `.instructions(...)`, `.tool(...)` |
 | Tool | A plain function, or `@tool` on a function | `{ name, description, parameters, execute }` in `tools` | A `ToolBackend` implementation passed to `.tool(...)` |
-| Working context | `Context(...)` (`ContextStore` alias) | `new ContextStore(client)` | `ContextStore::new()` |
-| Long-term memory write | `store(key, content, scope=...)` | `store(key, content, scope)` | `store(scope, key, content)` |
-| Persistence | `SQLiteLogger(db_path=...)` | `new PersistenceStore(client, { path })` | An in-memory or file-backed store |
-| Durable workflow | `DurableWorkflow(workflow_id=..., persistence=..., entry=...)` | `new DurableWorkflow(client, workflowId, store)` | Ordered steps defined with functions |
+| Working context | `ContextStore(persistence=..., namespace=...)` | `new ContextStore(client)` | `ContextStore::new()` |
+| Long-term memory write | `store(key, content, scope=...)` | `store({ key, content, scope })` | `store(scope, key, content)` |
+| Persistence | `PersistenceStore(path=...)` | `new PersistenceStore(client, { path })` | An in-memory or file-backed store |
+| Durable workflow | `DurableWorkflow.with_persistence_store(store, workflow_id)`, then `.entry(...)` | `DurableWorkflow.withPersistenceStore(store, workflowId)` | Ordered steps defined with functions |
 
 | Capability | Go | C# | Java |
 | --- | --- | --- | --- |
-| Agent | `ish.NewAgent(client).Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{...}})` | `ish.Run(new AgentRunRequest { ... })` or `new Agent(ish, request)` | `ish.runAgent(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
-| Tool | `ish.AgentTool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new AgentTool { Name = ..., Execute = ... }` in `AgentRunRequest.Tools` | `request.tool(name, description, schema, handler)` |
+| Agent | `client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{...}})`, or `ish.NewAgent(client)` with `Defaults` set | `ish.Run(new AgentRunRequest { ... })` or `new Agent(ish, request)` | `ish.run(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
+| Tool | `ish.AgentTool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new AgentTool { Name = ..., Execute = ... }` in `AgentRunRequest.Tools` | `request.addTool(IshClient.AgentTool.of(name, description, schema, handler))` |
 | Working context | `ish.NewContextStore(client, ish.ContextCreateRequest{...}, persistence)` | `new ContextStore(ish, new ContextCreateRequest { ... }, persistence)` | `new ContextStore(ish.ops(), ContextCreateRequest.builder()...build(), persistence)` |
 | Long-term memory write | `Store(ish.MemoryStoreRequest{Key: ..., Content: ..., Scope: ...})` | `Store(new MemoryStoreRequest { Key = ..., Content = ..., Scope = ... })` | `store(MemoryStoreRequest.builder().key(...).content(...).scope(...).build())` |
 | Persistence | `ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: ...})` | `new PersistenceStore(ish, new PersistenceCreateRequest { Path = ... })` | `new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(...).build())` |
-| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRun(request, callbacks)` | `WorkflowGraphBuilder`, then `ish.ops().workflowGraphRunHandlers(...)` |
+| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRunHandlers(request, handlers, fallback, cancellationToken)` | `WorkflowGraphBuilder`, then `ish.ops().workflowGraphRunHandlers(...)` |
 
-Python, TypeScript, and the positional Rust API differ in memory argument
-order: Python and TypeScript write `(key, content, scope)`, while Rust writes
-`(scope, key, content)`. Go, C#, and Java use named request fields, so order
-does not matter there.
+Python and the positional Rust API differ in memory argument order: Python
+writes `(key, content, scope)`, while Rust writes `(scope, key, content)`.
+TypeScript, Go, C#, and Java use named request fields, so order does not matter
+there.
 
 Check the language README before copying a constructor: optional arguments and
 close methods use each language's conventions. Go, C#, and Java changed their
@@ -455,8 +451,8 @@ from the Rust core's published specs and all call its stable C ABI
 application callbacks in their host runtimes.
 
 The Rust `Agent` uses `Agent::builder`; the Rust memory API orders its write as
-`MemoryStore::store(scope, key, content)`. Python and TypeScript order this as
-`store(key, content, scope)`. Rust `AgentResult.content` is a `String`, not an
+`MemoryStore::store(scope, key, content)`. Python orders this as
+`store(key, content, scope)`, and TypeScript takes one request object. Rust `AgentResult.content` is a `String`, not an
 `Option<String>`. The low-level catalog uses operation names such as
 `agent.run` and `abi.schema`; ordinary SDK users should prefer the typed
 constructors above. Details for that interface live in the [advanced API

@@ -40,7 +40,7 @@ async def main() -> None:
         instructions="Use the supplied tool when computing values.",
         tools=[double],
     )
-    result = await agent.run("Double 21.")
+    result = await agent.run_async("Double 21.")
     print(result.content)
 
 
@@ -72,7 +72,7 @@ const options: AgentOptions = {
   ],
 };
 
-const result = await agent.run("Double 21.", options);
+const result = await agent.runAsync("Double 21.", options);
 console.log(result.content);
 agent.close();
 ```
@@ -156,11 +156,10 @@ func main() {
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client)
-	res, err := agent.Run(context.Background(), ish.AgentRequest{
+	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName:    new("math_assistant"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use the supplied tool when computing values."),
 			UserPrompt:   new("Double 21."),
 		},
@@ -205,7 +204,7 @@ using var schema = JsonDocument.Parse(
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "math_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use the supplied tool when computing values.",
     UserPrompt = "Double 21.",
     Tools =
@@ -241,8 +240,9 @@ public class Main {
                  "Double 21.")
              .provider("openai_chat")
              .agentName("math_assistant")
-             .tool("double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2)) {
-      System.out.println(ish.runAgent(request).path("content").asText());
+             .addTool(IshClient.AgentTool.of(
+                 "double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2))) {
+      System.out.println(ish.run(request).path("content").asText());
     }
   }
 }

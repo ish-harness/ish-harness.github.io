@@ -24,18 +24,19 @@ Register a named peer endpoint on `A2ARouter`, then create and send a message to
 
 ```python
 import asyncio
-from ish.integrations.protocols import A2AMessage, A2ARouter
+from ish import A2ARouter
 
 async def main() -> None:
     router = A2ARouter(max_messages=100, max_bytes=1024 * 1024)
 
-    async def handle_review(message: A2AMessage) -> dict:
-        return {"status": "approved", "pr": message.payload["pr"]}
+    async def handle_review(message: dict) -> dict:
+        return {"status": "approved", "pr": message["payload"]["pr"]}
 
     router.register_endpoint("reviewer", handle_review)
-    response = await router.request("planner", "reviewer", "delegate", {"pr": 42})
+    response = await router.request_async("planner", "reviewer", "delegate", {"pr": 42})
     print("Response:", response)
-    print("History count:", len(router.get_history()))
+    print("History count:", len(router.history()))
+    router.close()
 
 asyncio.run(main())
 ```

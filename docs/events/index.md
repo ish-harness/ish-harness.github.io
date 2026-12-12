@@ -27,13 +27,10 @@ The names differ by SDK:
 
 | SDK | Event bus | Bounded mailbox | Durable mailbox |
 | --- | --- | --- | --- |
-| Python, TypeScript | `EventBus` | `BoundedMailbox` | `DurableMailbox` |
+| Python, TypeScript, Go, C#, Java | `EventBus` | `BoundedMailbox` | `DurableMailbox` |
 | Rust | `EventBus` | `BoundedMailbox` | `SqliteMailbox` |
-| Go, C# | `EventsCreateHandle` | `EventsMailboxCreateHandle` | `EventsDurableMailboxOpenHandle` |
-| Java | `ops().eventsCreateHandle` | `ops().eventsMailboxCreateHandle` | `ops().eventsDurableMailboxOpenHandle` |
 
-In Go, C#, and Java, polling a subscription is a client operation
-(`EventsPoll` / `eventsPoll`), not a method on the events handle.
+In every SDK, polling a subscription is a method on `EventBus` (`poll`, `Poll`).
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -42,8 +39,8 @@ In Go, C#, and Java, polling a subscription is a client operation
 from ish import EventBus
 
 bus = EventBus()
-sub = bus.subscribe("build.*")
-bus.publish_sync("build.api", {"status": "complete"}, source="builder")
+sub = bus.subscribe(pattern="build.*")
+bus.publish("build.api", payload={"status": "complete"}, source="builder")
 page = bus.poll(sub)
 print(page["messages"])
 ```
@@ -57,9 +54,9 @@ import { EventBus, IshClient } from "ish-harness";
 const client = new IshClient();
 const bus = new EventBus(client);
 
-const sub = bus.subscribe("build.*");
-bus.publish("build.api", { status: "complete" }, "builder");
-const page = bus.poll(sub);
+const sub = bus.subscribe({ pattern: "build.*" });
+bus.publish({ topic: "build.api", payload: { status: "complete" }, source: "builder" });
+const page = bus.poll({ subscription: sub });
 console.log(page.messages);
 
 bus.close();
@@ -100,7 +97,7 @@ func main() {
 	}
 	defer client.Close()
 
-	bus, _, err := client.EventsCreateHandle(ish.EventsCreateRequest{})
+	bus, err := ish.NewEventBus(client, ish.EventsCreateRequest{})
 	if err != nil {
 		panic(err)
 	}
@@ -117,7 +114,7 @@ func main() {
 	}); err != nil {
 		panic(err)
 	}
-	page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: sub.Subscription})
+	page, err := bus.Poll(ish.EventsPollRequest{Subscription: sub})
 	if err != nil {
 		panic(err)
 	}
@@ -132,7 +129,7 @@ func main() {
 using Ish.Harness;
 
 using var ish = new IshClient();
-using var bus = ish.EventsCreateHandle(new EventsCreateRequest());
+using var bus = new EventBus(ish);
 
 var sub = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
 bus.Publish(new EventsPublishRequest
@@ -142,7 +139,7 @@ bus.Publish(new EventsPublishRequest
     Source = "builder",
 });
 
-var page = ish.EventsPoll(new EventsPollRequest { Subscription = sub.Subscription });
+var page = bus.Poll(new EventsPollRequest { Subscription = sub });
 Console.WriteLine(string.Join(", ", page.Messages));
 ```
 
@@ -150,6 +147,7 @@ Console.WriteLine(string.Join(", ", page.Messages));
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.EventBus;
 import io.github.ishharness.EventsPollRequest;
 import io.github.ishharness.EventsPublishRequest;
 import io.github.ishharness.EventsSubscribeRequest;
@@ -157,14 +155,14 @@ import io.github.ishharness.IshClient;
 import java.util.Map;
 
 try (var ish = IshClient.load();
-     var bus = ish.ops().eventsCreateHandle()) {
+     var bus = new EventBus(ish.ops())) {
   var sub = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
   bus.publish(EventsPublishRequest.builder()
       .topic("build.api")
       .payload(Map.of("status", "complete"))
       .source("builder")
       .build());
-  var page = ish.ops().eventsPoll(EventsPollRequest.builder().subscription(sub.subscription()).build());
+  var page = bus.poll(EventsPollRequest.builder().subscription(sub).build());
   System.out.println(page.messages());
 }
 ```

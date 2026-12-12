@@ -15,7 +15,7 @@ Every SDK exposes three sandbox capabilities:
 | Capability | Python | TypeScript | Rust | Go / C# / Java |
 | --- | --- | --- | --- | --- |
 | Workspace filesystem tools | `LocalSandbox`, `filesystem_tools` | `Sandbox.agentTools()` | `LocalSandbox` with `AgentBuilder::sandbox` | `Sandbox.AgentTools` / `agentTools()` |
-| OS-level process isolation | `KernelSandbox` | `Sandbox.executeKernelProcess` | `LocalSandbox::execute_kernel_process` | `Sandbox.ExecuteProcess` / `executeProcess` with kernel isolation |
+| OS-level process isolation | `KernelSandbox` | `Sandbox.executeProcess` with `kernelIsolation: true` | `LocalSandbox::execute_kernel_process` | `Sandbox.ExecuteProcess` / `executeProcess` with kernel isolation |
 | Bounded WASI WebAssembly | `run_wasi_module` | `Sandbox.runWasiModule` | `ish_harness::sandbox_wasm` | `Sandbox.RunWasiModule` / `runWasiModule` |
 
 These primitives have different isolation properties:
@@ -53,9 +53,9 @@ agent = Agent(
 import { IshClient, Sandbox, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
-const sandbox = new Sandbox(client, "./my-repo");
+const sandbox = new Sandbox(client, { rootDir: "./my-repo" });
 
-// Pass these options to agent.run(prompt, options).
+// Pass these options to agent.runAsync(prompt, options).
 const options: AgentOptions = {
   name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -109,7 +109,7 @@ if err := json.Unmarshal(raw, &tools); err != nil {
 
 result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 	AgentName:  new("repository_helper"),
-	Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt: new("List files in the repository."),
 	Tools:      tools,
 }})
@@ -135,7 +135,7 @@ using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./my-
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "repository_helper",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "List files in the repository.",
     Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
 });
@@ -159,7 +159,7 @@ try (var client = IshClient.load();
   for (var tool : sandbox.agentTools()) {
     request.operationTool(IshJson.MAPPER.valueToTree(tool));
   }
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```
@@ -181,9 +181,9 @@ and tool exposure scoped to the task.
 ## Kernel-backed process isolation
 
 Execute commands with the available OS sandbox backend: `KernelSandbox` in
-Python, `executeKernelProcess` in TypeScript, `execute_kernel_process` in Rust,
-and `ExecuteProcess` / `executeProcess` with `KernelIsolation` set in Go, C#,
-and Java.
+Python, `executeProcess` with `kernelIsolation: true` in TypeScript,
+`execute_kernel_process` in Rust, and `ExecuteProcess` / `executeProcess` with
+`KernelIsolation` set in Go, C#, and Java.
 
 - The current backend restricts writes and defaults to no network, but permits
   reads from the host filesystem. It is not a secret-isolation boundary.
@@ -222,10 +222,12 @@ asyncio.run(main())
 import { IshClient, Sandbox } from "ish-harness";
 
 const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
-const proc = sandbox.executeKernelProcess("ls -la", {
+const sandbox = new Sandbox(client, { rootDir: "./workspace" });
+const proc = sandbox.executeProcess({
+  command: "ls -la",
   timeoutMs: 30_000,
   network: false,
+  kernelIsolation: true,
 });
 console.log(proc.stdout);
 
@@ -316,9 +318,10 @@ module execution and capability assessment.
 ## `sandbox.eval_expression` (`eval_code`)
 
 The shared deterministic evaluator is available through each SDK's sandbox
-helpers (`eval_code` in Python, `evaluateExpression` / `EvaluateExpression` on
-the sandbox elsewhere). It accepts a `code` string and returns an `output`
-string.
+helpers (`CodeEvaluator().eval_code(code)` or `Sandbox.evaluate_expression(code)`
+in Python, `evaluateExpression` / `EvaluateExpression` on the sandbox
+elsewhere). It accepts a `code` string and returns an `output` string. An agent
+can call it as the `eval_code` tool from `CodeEvaluator().agent_tools()`.
 
 The Rust implementation owns parsing, the safe expression subset, and error
 behavior. This is not an arbitrary-language execution environment.

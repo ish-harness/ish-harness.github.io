@@ -18,9 +18,8 @@ The entry point differs by language:
 
 | Language | Entry point |
 | --- | --- |
-| Python, TypeScript | `DurableWorkflow` |
+| Python, TypeScript, Go, C#, Java | `DurableWorkflow` |
 | Rust | `Workflow` |
-| Go, C#, Java | `WorkflowGraphBuilder` with the workflow graph-run operation, and the workflow step operation for single host steps |
 
 The example below runs one durable host step and saves its result in SQLite.
 
@@ -28,29 +27,22 @@ The example below runs one durable host step and saves its result in SQLite.
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-
-from ish import DurableWorkflow, SQLiteLogger, step
+from ish import DurableWorkflow
 
 
-@step
-async def fetch_record(state: dict) -> dict[str, str]:
-    return {"id": state["record_id"], "status": "ready"}
+def fetch_record(input: dict) -> dict:
+    return {"id": input["id"], "status": "ready"}
 
 
-async def main() -> None:
-    logger = SQLiteLogger(db_path="./data/workflow.db")
-    await logger.initialize()
-    try:
-        # Reuse this ID when resuming this same business job.
-        workflow = DurableWorkflow([fetch_record], persistence=logger, workflow_id="run-123")
-        result = await workflow.run({"record_id": "rec-123"})
-        print(result)
-    finally:
-        await logger.close()
-
-
-asyncio.run(main())
+# Reuse this workflow ID when resuming this same business job.
+workflow = DurableWorkflow("run-123", path="./data/workflow.db")
+try:
+    result = workflow.run_host_step(
+        "fetch_record", "fetch-rec-123", fetch_record, input={"id": "rec-123"}
+    )
+    print(result["output"])
+finally:
+    workflow.close()
 ```
 
   </TabItem>
@@ -61,16 +53,14 @@ import { DurableWorkflow, IshClient } from "ish-harness";
 
 const client = new IshClient();
 // Reuse this workflow ID when resuming this same business job.
-const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
+const wf = new DurableWorkflow(client, "run-123", { path: "./data/workflow.db" });
 
-const result = await wf.runHostStep(
-  "fetch_record",
-  { id: "rec-123" },
+const result = await wf.runHostStepAsync(
+  { stepName: "fetch_record", stepKey: "fetch-rec-123", input: { id: "rec-123" } },
   async (input) => {
     const data = input as { id: string };
     return { id: data.id, status: "ready" };
   },
-  { stepKey: "fetch-rec-123" },
 );
 console.log(result.output);
 
@@ -103,22 +93,20 @@ func main() {
 	}
 	defer client.Close()
 
-	store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
+	// Reuse this workflow ID when resuming this same business job.
+	workflow, err := ish.NewDurableWorkflow(client, "run-123", ish.PersistenceCreateRequest{
 		Path: new("./data/workflow.db"),
 		Mode: new(ish.PersistenceCreateRequestModeDiskSync),
 	})
 	if err != nil {
 		panic(err)
 	}
-	defer store.Close()
+	defer workflow.Close()
 
-	// Reuse this workflow ID when resuming this same business job.
-	out, err := client.WorkflowCallbackStepRunHandler(context.Background(), ish.WorkflowCallbackStepRunRequest{
-		Handle:     store.Handle,
-		WorkflowId: "run-123",
-		StepName:   "fetch_record",
-		StepKey:    "fetch-rec-123",
-		Input:      map[string]any{"id": "rec-123"},
+	out, err := workflow.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{
+		StepName: "fetch_record",
+		StepKey:  "fetch-rec-123",
+		Input:    map[string]any{"id": "rec-123"},
 	}, func(_ context.Context, input any) (any, error) {
 		m := input.(map[string]any)
 		return map[string]any{"id": m["id"], "status": "ready"}, nil
@@ -138,18 +126,16 @@ using System.Text.Json;
 using Ish.Harness;
 
 using var ish = new IshClient();
-using var store = new PersistenceStore(ish, new PersistenceCreateRequest
+// Reuse this workflow ID when resuming this same business job.
+using var workflow = new DurableWorkflow(ish, "run-123", new PersistenceCreateRequest
 {
     Path = "./data/workflow.db",
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
 
-// Reuse this workflow ID when resuming this same business job.
-var result = ish.WorkflowCallbackStepRunHandler(
+var result = workflow.RunHostStep(
     new WorkflowCallbackStepRunRequest
     {
-        Handle = store.Handle,
-        WorkflowId = "run-123",
         StepName = "fetch_record",
         StepKey = "fetch-rec-123",
         Input = new { id = "rec-123" },
@@ -162,27 +148,25 @@ Console.WriteLine(JsonSerializer.Serialize(result.Output));
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.DurableWorkflow;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
-import io.github.ishharness.PersistenceStore;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
 try (var ish = IshClient.load();
-     var store = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder()
+     // Reuse this workflow ID when resuming this same business job.
+     var workflow = new DurableWorkflow(ish.ops(), "run-123", PersistenceCreateRequest.builder()
          .path("./data/workflow.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {
-  // Reuse this workflow ID when resuming this same business job.
   var request = WorkflowCallbackStepRunRequest.builder()
-      .handle(store.handle())
-      .workflowId("run-123")
       .stepName("fetch_record")
       .stepKey("fetch-rec-123")
       .input(Map.of("id", "rec-123"))
       .build();
-  var result = ish.ops().workflowCallbackStepRunHandler(request, input ->
+  var result = workflow.runHostStep(request, input ->
       Map.of("id", input.path("id").asText(), "status", "ready"));
   System.out.println(result.output());
 }
@@ -247,12 +231,11 @@ Retries may run a step function more than once. Saving workflow progress cannot
 make a separate service's action happen only once. Use an operation that safely
 accepts repeated requests, or send the same idempotency key on every retry.
 
-Python passes a list of `@step` functions to `DurableWorkflow`, or builds a
-graph with `add_step` and `add_edge`. TypeScript's `DurableWorkflow` adds
-`runHostStep` and `runStep` for single steps. Go, C#, and Java call
-`WorkflowCallbackStepRunHandler` (Java: `workflowCallbackStepRunHandler`) for a
-host step and run graphs from `WorkflowGraphBuilder`. All use the same Rust
-workflow and persistence engine.
+In every SDK, `DurableWorkflow` owns the workflow ID and its persistence store.
+Run one saved host step with `run_host_step` (`runHostStepAsync`, `RunHostStep`,
+`runHostStep`), or build a graph with `entry`, `add_step`, and `add_edge` and
+run it with `run` (`run_async` for `async` code). All use the same Rust workflow
+and persistence engine.
 
 Python's `@workflow` decorator and `Workflow` class are different: they wrap a
 function as a tool-like primitive that an agent can call. They do not create a

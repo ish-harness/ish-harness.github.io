@@ -24,23 +24,28 @@ The example below configures retries with exponential backoff.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import DurableWorkflow, SQLiteLogger, step
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+from ish import DurableWorkflow
 
 
-@step(retries=2, backoff_seconds=0.5, backoff_factor=2.0)
-async def fetch_record(state: dict) -> dict[str, str]:
+def fetch_record(input: dict) -> dict:
     # Make this safe to repeat if it changes an external system.
-    return {"id": state["record_id"], "status": "ready"}
+    return {"id": input["record_id"], "status": "ready"}
 
 
-record_pipeline = DurableWorkflow(
-    [fetch_record],
-    persistence=logger,
-    workflow_id="record_pipeline",
-)
-# result = await record_pipeline.run({"record_id": "rec-123"})
+workflow = DurableWorkflow("record_pipeline", path="./data/workflow.db")
+try:
+    record = workflow.run_host_step(
+        "fetch_record",
+        "fetch-rec-123",
+        fetch_record,
+        input={"record_id": "rec-123"},
+        retries=2,
+        backoff_seconds=0.5,
+        backoff_factor=2.0,
+    )
+    print(record["output"])
+finally:
+    workflow.close()
 ```
 
   </TabItem>
@@ -50,24 +55,23 @@ record_pipeline = DurableWorkflow(
 import { DurableWorkflow, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const wf = new DurableWorkflow(client, "record_pipeline", "./data/workflow.db");
-
-const record = await wf.runHostStep(
-  "fetch_record",
-  { record_id: "rec-123" },
+const wf = new DurableWorkflow(client, "record_pipeline", { path: "./data/workflow.db" });
+const record = await wf.runHostStepAsync(
+  {
+    stepName: "fetch_record",
+    stepKey: "fetch-rec-123",
+    input: { record_id: "rec-123" },
+    retries: 2,
+    backoffSeconds: 0.5,
+    backoffFactor: 2.0,
+  },
   async (input) => {
     const data = input as { record_id: string };
     // Make this safe to repeat if it changes an external system.
     return { id: data.record_id, status: "ready" };
   },
-  {
-    stepKey: "fetch-rec-123",
-    retries: 2,
-    backoffSeconds: 0.5,
-    backoffFactor: 2.0,
-  },
 );
-
+console.log(record.output);
 wf.close();
 client.close();
 ```
@@ -81,18 +85,16 @@ The Rust API uses typed workflow methods. See the [workflow API reference](../ap
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
+workflow, err := ish.NewDurableWorkflow(client, "record_pipeline", ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
 })
 if err != nil {
 	panic(err)
 }
-defer store.Close()
+defer workflow.Close()
 
-record, err := client.WorkflowCallbackStepRunHandler(ctx, ish.WorkflowCallbackStepRunRequest{
-	Handle:         store.Handle,
-	WorkflowId:     "record_pipeline",
+record, err := workflow.RunHostStep(ctx, ish.WorkflowCallbackStepRunRequest{
 	StepName:       "fetch_record",
 	StepKey:        "fetch-rec-123",
 	Input:          map[string]any{"record_id": "rec-123"},
@@ -113,17 +115,14 @@ record, err := client.WorkflowCallbackStepRunHandler(ctx, ish.WorkflowCallbackSt
 using Ish.Harness;
 
 using var ish = new IshClient();
-using var store = new PersistenceStore(ish, new PersistenceCreateRequest
+using var workflow = new DurableWorkflow(ish, "record_pipeline", new PersistenceCreateRequest
 {
     Path = "./data/workflow.db",
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
-
-var record = ish.WorkflowCallbackStepRunHandler(
+var record = workflow.RunHostStep(
     new WorkflowCallbackStepRunRequest
     {
-        Handle = store.Handle,
-        WorkflowId = "record_pipeline",
         StepName = "fetch_record",
         StepKey = "fetch-rec-123",
         Input = new { record_id = "rec-123" },
@@ -139,21 +138,19 @@ var record = ish.WorkflowCallbackStepRunHandler(
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.DurableWorkflow;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
-import io.github.ishharness.PersistenceStore;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
 try (var ish = IshClient.load();
-     var store = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder()
+     var workflow = new DurableWorkflow(ish.ops(), "record_pipeline", PersistenceCreateRequest.builder()
          .path("./data/workflow.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {
   var request = WorkflowCallbackStepRunRequest.builder()
-      .handle(store.handle())
-      .workflowId("record_pipeline")
       .stepName("fetch_record")
       .stepKey("fetch-rec-123")
       .input(Map.of("record_id", "rec-123"))
@@ -162,7 +159,7 @@ try (var ish = IshClient.load();
       .backoffFactor(2.0)
       .build();
   // Make this safe to repeat if it changes an external system.
-  var record = ish.ops().workflowCallbackStepRunHandler(request, input ->
+  var record = workflow.runHostStep(request, input ->
       Map.of("id", input.path("record_id").asText(), "status", "ready"));
   System.out.println(record.output());
 }
@@ -178,9 +175,9 @@ explicit step key when identity should remain stable as you reorder code.
 Reusing a key with changed input is rejected rather than returning an old
 result.
 
-TypeScript (`stepKey`), Go, C#, and Java (`StepKey` / `stepKey`) take the key
-on each host step, and these SDKs require it. A Python step list identifies each
-step by its name, position, and input.
+Every SDK takes the key on each host step (`step_key` in Python, `stepKey` in
+TypeScript and Java, `StepKey` in Go and C#), and requires it. A step in a graph
+run is identified by its name, position, and input.
 
 ## Use an existing step store
 
@@ -191,8 +188,8 @@ persistence store:
 
 | SDK | Adapter entry point |
 | --- | --- |
-| Python | `WorkflowAdapterPersistence(adapter)` |
-| TypeScript | `PersistenceStore.fromWorkflowAdapter(client, adapter)` |
+| Python | `open_workflow_adapter(adapter)` |
+| TypeScript | `openWorkflowAdapter(client, adapter)` |
 | Rust | `CallbackStepStore` |
 | Go | `client.OpenWorkflowStepStore(ctx, steps)` with an `ish.WorkflowStepStore` |
 | C# | `ish.OpenWorkflowStepStore(steps)` with an `IWorkflowStepStore` |

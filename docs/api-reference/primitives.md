@@ -15,12 +15,12 @@ language-idiomatic bindings:
 
 | Language | Tools | Durable steps |
 | --- | --- | --- |
-| Python | `@tool` decorator, or a plain function | `@step` functions in a `DurableWorkflow` |
-| TypeScript | `ToolDefinition` objects | `DurableWorkflow.runHostStep` |
+| Python | `@tool` decorator, or a plain function | `DurableWorkflow.add_step(..., retries=..., backoff_seconds=...)`, or `run_host_step` |
+| TypeScript | `ToolDefinition` objects | `DurableWorkflow.runHostStep` / `runHostStepAsync` |
 | Rust | `ToolBackend` implementations | `run_durable_step` (`ish-workflows` crate) |
 | Go | `ish.AgentTool` | `client.WorkflowCallbackStepRunHandler` |
 | C# | `AgentTool` | `ish.WorkflowCallbackStepRunHandler` |
-| Java | `AgentRequest.tool(...)` | `ops().workflowCallbackStepRunHandler` |
+| Java | `AgentRequest.addTool(IshClient.AgentTool.of(...))` | `ops().workflowCallbackStepRunHandler` |
 
 ## Tool definitions
 
@@ -176,14 +176,14 @@ var mapper = new ObjectMapper();
 var schema = mapper.readTree(
     "{\"type\":\"object\",\"properties\":{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"account_id\",\"status\"]}");
 
-request.tool(
-    "update_account",
-    "Update an account status after approval.",
-    schema,
-    (IshClient.ToolHandler) args -> Map.of(
-        "account_id", args.path("account_id").asText(),
-        "status", args.path("status").asText()),
-    new IshClient.AgentToolOptions().requiresApproval(true).readOnly(false));
+request.addTool(IshClient.AgentTool.of(
+        "update_account",
+        "Update an account status after approval.",
+        schema,
+        (IshClient.ToolHandler) args -> Map.of(
+            "account_id", args.path("account_id").asText(),
+            "status", args.path("status").asText()))
+    .options(new IshClient.AgentToolOptions().requiresApproval(true).readOnly(false)));
 ```
 
   </TabItem>
@@ -220,23 +220,27 @@ with two retries:
 
 ```python
 import asyncio
-from ish import DurableWorkflow, SQLiteLogger, step
+from ish import DurableWorkflow, PersistenceStore
 
 
-@step(retries=2, backoff_seconds=0.5)
 async def validate_record(state: dict) -> dict:
     return {**state, "status": "valid"}
 
 
 async def main() -> None:
-    logger = SQLiteLogger(db_path="./data/workflow.db")
-    record_check = DurableWorkflow([validate_record], name="record_check", persistence=logger)
+    store = PersistenceStore(path="./data/workflow.db")
+    record_check = (
+        DurableWorkflow.with_persistence_store(store, "record_check-rec-1")
+        .entry("validate_record")
+        .add_step("validate_record", validate_record, retries=2, backoff_seconds=0.5)
+        .add_edge("validate_record", "END")
+    )
     try:
-        result = await record_check.run({"record_id": "rec-1"}, workflow_id="record_check-rec-1")
-        print(result)  # {'record_id': 'rec-1', 'status': 'valid'}
+        result = await record_check.run_async({"record_id": "rec-1"})
+        print(result["state"])  # {'record_id': 'rec-1', 'status': 'valid'}
     finally:
-        await record_check.close()
-        await logger.close()
+        record_check.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -252,16 +256,20 @@ agent-callable primitive, not a durable workflow.
 import { DurableWorkflow, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const wf = new DurableWorkflow(client, "record_check", "./data/workflow.db");
+const wf = new DurableWorkflow(client, "record_check", { path: "./data/workflow.db" });
 
-const result = await wf.runHostStep(
-  "validate_record",
-  { record_id: "rec-1" },
+const result = await wf.runHostStepAsync(
+  {
+    stepName: "validate_record",
+    stepKey: "validate-rec-1",
+    input: { record_id: "rec-1" },
+    retries: 2,
+    backoffSeconds: 0.5,
+  },
   async (input) => {
     const { record_id } = input as { record_id: string };
     return { record_id, status: "valid" };
   },
-  { stepKey: "validate-rec-1", retries: 2, backoffSeconds: 0.5 },
 );
 console.log(result);
 

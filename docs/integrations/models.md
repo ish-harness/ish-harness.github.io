@@ -18,23 +18,18 @@ You can also supply a host callback for tests or custom providers. The language 
 
 ```python
 import asyncio
-from ish import (
-    Agent,
-    AnthropicModel,
-    GeminiModel,
-    ModelCascade,
-    OpenAICompatibleModel,
-)
+from ish import Agent, ModelCascade, ModelProviders
 
 async def main() -> None:
+    providers = ModelProviders()
     cascade = ModelCascade([
-        OpenAICompatibleModel(model="gpt-4o-mini"),
-        AnthropicModel(model="claude-sonnet-4-6"),
-        GeminiModel(model="gemini-2.5-flash"),
+        providers.openai_chat(model="gpt-4o-mini"),
+        providers.anthropic(model="claude-sonnet-4-6"),
+        providers.gemini(model="gemini-2.5-flash"),
     ])
 
     # Or connect directly to a custom OpenAI-compatible endpoint:
-    # model = OpenAICompatibleModel(
+    # model = providers.openai_compatible(
     #     model="Qwen/Qwen2.5-72B-Instruct",
     #     base_url="http://localhost:8000/v1",
     #     api_key="local-token",
@@ -42,7 +37,7 @@ async def main() -> None:
 
     agent = Agent(name="assistant", model=cascade, instructions="Be concise.")
     try:
-        result = await agent.run("Explain failover cascades in one sentence.")
+        result = await agent.run_async("Explain failover cascades in one sentence.")
         print(result.content)
     finally:
         agent.close()
@@ -64,7 +59,7 @@ const cascade = new ModelCascade([
 
 const agent = new Agent();
 try {
-  const result = await agent.run("Explain failover cascades in one sentence.", {
+  const result = await agent.runAsync("Explain failover cascades in one sentence.", {
     name: "assistant",
     model: cascade,
     instructions: "Be concise.",
@@ -125,16 +120,16 @@ func main() {
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	cascade, err := client.NewModelCascade([]ish.AgentRunRequestModel{
-		{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		{Provider: new(ish.AgentRunRequestModelProviderAnthropic), Name: new("claude-sonnet-4-6")},
-		{Provider: new(ish.AgentRunRequestModelProviderGemini), Name: new("gemini-2.5-flash")},
+	cascade, err := client.NewModelCascade([]ish.ModelConfig{
+		{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
+		{Provider: new(ish.ModelConfigProviderGemini), Name: new("gemini-2.5-flash")},
 	})
 	if err != nil { panic(err) }
 	model, err := cascade.Model()
 	if err != nil { panic(err) }
 
-	res, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	res, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 		Model:        model,
 		SystemPrompt: new("Be concise."),
 		UserPrompt:   new("Explain failover cascades in one sentence."),
@@ -152,16 +147,17 @@ using Ish.Harness;
 
 using var ish = new IshClient();
 
+var providers = new ModelProviders(ish);
 var cascade = new ModelCascade(ish,
 [
-    new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    new AgentModel { Provider = "anthropic", Name = "claude-sonnet-4-6" },
-    new AgentModel { Provider = "gemini", Name = "gemini-2.5-flash" },
+    providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
+    providers.Gemini(new ModelConfigRequest { Model = "gemini-2.5-flash" }),
 ]);
 
 var result = ish.Run(new AgentRunRequest
 {
-    Model = cascade.ToAgentModel(),
+    Model = cascade.ToModelConfig(),
     SystemPrompt = "Be concise.",
     UserPrompt = "Explain failover cascades in one sentence.",
 });
@@ -173,8 +169,8 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.AgentRunRequestModelProvidersItem;
-import io.github.ishharness.AgentRunRequestModelProvidersItemProvider;
+import io.github.ishharness.ModelConfigProvidersItem;
+import io.github.ishharness.ModelConfigProvidersItemProvider;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
 import java.util.List;
@@ -186,23 +182,23 @@ public class ModelProvidersExample {
           ModelCascade.fromOptions(
               ish,
               List.of(
-                  provider(AgentRunRequestModelProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
-                  provider(AgentRunRequestModelProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
-                  provider(AgentRunRequestModelProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
+                  provider(ModelConfigProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
+                  provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
+                  provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
       try (var request =
           new IshClient.AgentRequest("Explain failover cascades in one sentence.")
               .systemPrompt("Be concise.")
               .modelCascade(cascade)) {
-        JsonNode result = ish.runAgent(request);
+        JsonNode result = ish.run(request);
         System.out.println(result.path("content").asText());
       }
     }
   }
 
-  static AgentRunRequestModelProvidersItem provider(
-      AgentRunRequestModelProvidersItemProvider provider, String model) {
-    return AgentRunRequestModelProvidersItem.builder().provider(provider).model(model).build();
+  static ModelConfigProvidersItem provider(
+      ModelConfigProvidersItemProvider provider, String model) {
+    return ModelConfigProvidersItem.builder().provider(provider).model(model).build();
   }
 }
 ```
@@ -264,7 +260,7 @@ def generate(request: HostModelRequest) -> ModelResponse:
 async def main() -> None:
     agent = Agent(name="tester", model=HostModelProvider(generate))
     try:
-        result = await agent.run("Check pipeline")
+        result = await agent.run_async("Check pipeline")
         assert result.content == "Fixed test response"
     finally:
         agent.close()
@@ -280,7 +276,7 @@ import { Agent } from "ish-harness";
 
 const agent = new Agent();
 try {
-  const result = await agent.run("Check pipeline", {
+  const result = await agent.runAsync("Check pipeline", {
     name: "tester",
     model: {
       generate(_request) {
@@ -391,7 +387,7 @@ public class OfflineModelExample {
             new IshClient.AgentRequest("Check pipeline")
                 // The host model callback answers every model turn.
                 .modelProvider(req -> Map.of("content", "Fixed test response"))) {
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -422,7 +418,7 @@ The [control plane](./control-plane.md) exposes `model.decide` as the authentica
 
 Each SDK exposes a `DecisionsClient` that submits a decision request to the shared Rust runtime. Rust applications can use that same client directly; the C ABI also makes the operation available to native callers.
 
-Python takes the provider and model when you create the client. TypeScript, Go, C#, and Java take them in each request; Go, C#, and Java can also set defaults on the client.
+Every SDK can set the provider and model as client defaults (Python `DecisionsClient.with_defaults(...)`) or pass them in each request.
 
 Questions use Rust's tagged schema: `predicate` has `name` and `instructions`; `choice` adds a `choices` string array; `score` adds a `levels` string array. Answers are keyed by `name`.
 
@@ -430,9 +426,9 @@ Questions use Rust's tagged schema: `predicate` has `name` and `instructions`; `
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish.decisions import DecisionsClient
+from ish import DecisionsClient
 
-client = DecisionsClient(provider="openai", model="gpt-4o-mini")
+client = DecisionsClient.with_defaults(provider="openai", model="gpt-4o-mini")
 result = client.decide("Should we deploy?", [
     {"type": "predicate", "name": "safe", "instructions": "Is the build safe?"},
     {"type": "choice", "name": "environment", "instructions": "Choose a target.", "choices": ["staging", "production"]},

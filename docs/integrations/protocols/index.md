@@ -19,15 +19,14 @@ All six SDKs expose entry points for MCP, A2A, ACP, and AG-UI:
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish.integrations.protocols import (
+from ish import (
     A2ARouter,
     ACPServer,
     AGUIEvent,
     AGUIStream,
-    MCPClient,
-    MCPServer,
-    RemoteMCPClient,
-    load_mcp_tools,
+    McpClient,
+    McpServer,
+    McpToolSet,
 )
 ```
 
@@ -40,9 +39,9 @@ import {
   ACPServer,
   AGUIEvent,
   AGUIStream,
-  McpProtocol,
+  McpClient,
   McpServer,
-  McpTransportClient,
+  McpToolSet,
 } from "ish-harness";
 ```
 
@@ -61,11 +60,10 @@ use ish_harness::ish_invoke_json; // supports agui.event.* and agui.stream.* ope
 ```go
 import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
-// MCP:   client.McpTransportStartStdioHandle, client.McpTransportStartHttpHandle,
-//        ish.NewMcpServer, and the client.McpClient* operations
+// MCP:   ish.NewMcpClient, ish.NewMcpToolSet, ish.NewMcpServer
 // A2A:   ish.NewA2ARouter
 // ACP:   ish.NewACPServer
-// AG-UI: client.AguiEventValidate, client.AguiEventSse, client.AguiStreamCreateHandle
+// AG-UI: ish.NewAGUIEvent, ish.NewAGUIStream
 ```
 
 </TabItem>
@@ -74,11 +72,10 @@ import "github.com/ish-harness/ish-harness/sdks/go/ish"
 ```csharp
 using Ish.Harness;
 
-// MCP:   client.McpTransportStartStdioHandle, client.McpTransportStartHttpHandle,
-//        McpServer, and the client.McpClient* operations
+// MCP:   McpClient, McpToolSet, McpServer
 // A2A:   A2ARouter
 // ACP:   ACPServer
-// AG-UI: client.AguiEventValidate, client.AguiEventSse, client.AguiStreamCreateHandle
+// AG-UI: AGUIEvent, AGUIStream
 ```
 
 </TabItem>
@@ -87,11 +84,11 @@ using Ish.Harness;
 ```java
 import io.github.ishharness.A2ARouter;
 import io.github.ishharness.ACPServer;
+import io.github.ishharness.AGUIEvent;
+import io.github.ishharness.AGUIStream;
+import io.github.ishharness.McpClient;
 import io.github.ishharness.McpServer;
-
-// MCP transports: ish.ops().mcpTransportStartStdioHandle / mcpTransportStartHttpHandle,
-//                 and the ish.ops().mcpClient* operations
-// AG-UI:          ish.ops().aguiEventValidate / aguiEventSse / aguiStreamCreateHandle
+import io.github.ishharness.McpToolSet;
 ```
 
 </TabItem>

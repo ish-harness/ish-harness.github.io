@@ -35,24 +35,18 @@ flowchart LR
 ```python
 import asyncio
 import os
-from ish import (
-    Agent,
-    AnthropicModel,
-    GeminiModel,
-    ModelCascade,
-    OpenAICompatibleModel,
-    SQLiteLogger,
-)
+from ish import Agent, ModelCascade, ModelProviders, PersistenceStore
 
 
 async def main() -> None:
     os.makedirs("./data", exist_ok=True)
-    store = SQLiteLogger(db_path="./data/traces.db")
+    store = PersistenceStore(path="./data/traces.db")
 
+    providers = ModelProviders()
     cascade = ModelCascade([
-        OpenAICompatibleModel(model="gpt-4o-mini", timeout=20),
-        AnthropicModel(model="claude-sonnet-4-6", timeout=30),
-        GeminiModel(model="gemini-2.5-flash", timeout=30),
+        providers.openai_chat(model="gpt-4o-mini", timeout=20),
+        providers.anthropic(model="claude-sonnet-4-6", timeout=30),
+        providers.gemini(model="gemini-2.5-flash", timeout=30),
     ])
 
     agent = Agent(
@@ -64,7 +58,7 @@ async def main() -> None:
     )
 
     try:
-        result = await agent.run(
+        result = await agent.run_async(
             "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs."
         )
         print("Response:\n", result.content)
@@ -76,7 +70,7 @@ async def main() -> None:
         )
     finally:
         agent.close()
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -105,7 +99,7 @@ async function main(): Promise<void> {
 
   const agent = new Agent();
   try {
-    const result = await agent.run(
+    const result = await agent.runAsync(
       "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
       {
         name: "resilient-assistant",
@@ -212,10 +206,10 @@ func main() {
 	}
 	defer store.Close()
 
-	cascade, err := client.NewModelCascade([]ish.AgentRunRequestModel{
-		{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		{Provider: new(ish.AgentRunRequestModelProviderAnthropic), Name: new("claude-sonnet-4-6")},
-		{Provider: new(ish.AgentRunRequestModelProviderGemini), Name: new("gemini-2.5-flash")},
+	cascade, err := client.NewModelCascade([]ish.ModelConfig{
+		{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
+		{Provider: new(ish.ModelConfigProviderGemini), Name: new("gemini-2.5-flash")},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -225,7 +219,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	res, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{
+	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName:         new("resilient-assistant"),
 			Model:             model,
@@ -260,17 +254,18 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
 
+var providers = new ModelProviders(client);
 var cascade = new ModelCascade(client,
 [
-    new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    new AgentModel { Provider = "anthropic", Name = "claude-sonnet-4-6" },
-    new AgentModel { Provider = "gemini", Name = "gemini-2.5-flash" },
+    providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
+    providers.Gemini(new ModelConfigRequest { Model = "gemini-2.5-flash" }),
 ]);
 
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "resilient-assistant",
-    Model = cascade.ToAgentModel(),
+    Model = cascade.ToModelConfig(),
     SystemPrompt = "Answer clearly and concisely.",
     UserPrompt = "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
     MaxTurns = 4,
@@ -287,8 +282,8 @@ Console.WriteLine($"Trace: {result.GetProperty("trace_id").GetString()} | " +
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.AgentRunRequestModelProvidersItem;
-import io.github.ishharness.AgentRunRequestModelProvidersItemProvider;
+import io.github.ishharness.ModelConfigProvidersItem;
+import io.github.ishharness.ModelConfigProvidersItemProvider;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
 import io.github.ishharness.PersistenceCreateRequest;
@@ -299,9 +294,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 public class ModelCascadeTracingRecipe {
-  static AgentRunRequestModelProvidersItem provider(
-      AgentRunRequestModelProvidersItemProvider provider, String model) {
-    return AgentRunRequestModelProvidersItem.builder().provider(provider).model(model).build();
+  static ModelConfigProvidersItem provider(
+      ModelConfigProvidersItemProvider provider, String model) {
+    return ModelConfigProvidersItem.builder().provider(provider).model(model).build();
   }
 
   public static void main(String[] args) throws Exception {
@@ -312,9 +307,9 @@ public class ModelCascadeTracingRecipe {
              .mode(PersistenceCreateRequestMode.DISKSYNC)
              .build())) {
       var cascade = ModelCascade.fromOptions(client, List.of(
-          provider(AgentRunRequestModelProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
-          provider(AgentRunRequestModelProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
-          provider(AgentRunRequestModelProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
+          provider(ModelConfigProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
+          provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
+          provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
       try (var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
@@ -324,7 +319,7 @@ public class ModelCascadeTracingRecipe {
           .modelCascade(cascade)
           .persistenceHandle(store.handle())
           .maxTurns(4)) {
-        JsonNode result = client.runAgent(request);
+        JsonNode result = client.run(request);
         System.out.println("Response:\n" + result.path("content").asText());
         System.out.println("Trace: " + result.path("trace_id").asText());
       }

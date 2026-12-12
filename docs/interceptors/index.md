@@ -12,9 +12,9 @@ import TabItem from '@theme/TabItem';
 Lifecycle callbacks let an application observe or update an agent run around a
 model or tool call. Rust decides when each lifecycle event occurs.
 
-- **Python** registers a callback with `native_lifecycle`.
+- **Python** registers a callback with the `lifecycle` argument.
 - **TypeScript** uses the `lifecycle` agent option.
-- **Go** sets `Lifecycle` on `ish.AgentRequest`.
+- **Go** sets `Lifecycle` (a `func(ctx, request) (updated, mutated, err)`) on `ish.AgentRequest`.
 - **C#** sets `Lifecycle` on `AgentRunRequest`; **Java** calls `AgentRequest.lifecycle(...)`.
 
 These callbacks are host functions invoked by Rust, not a language-side
@@ -37,7 +37,7 @@ def observe(request: dict) -> None:
 agent = Agent(
     name="instrumented_assistant",
     model="gpt-4o-mini",
-    native_lifecycle=observe,
+    lifecycle=observe,
 )
 ```
 
@@ -67,7 +67,7 @@ const options: AgentOptions = {
 };
 
 const agent = new Agent();
-const result = await agent.run("Summarize system health.", options);
+const result = await agent.runAsync("Summarize system health.", options);
 console.log(result.content);
 agent.close();
 ```
@@ -131,10 +131,10 @@ let agent = Agent::builder(Arc::new(model))
 req := ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("instrumented_assistant"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Summarize system health."),
 	},
-	Lifecycle: func(request map[string]any) (any, bool, error) {
+	Lifecycle: func(_ context.Context, request map[string]any) (any, bool, error) {
 		event, _ := request["event"].(string)
 		ctxMap, _ := request["context"].(map[string]any)
 		fmt.Printf("[%s] entity=%v duration_ms=%v\n",
@@ -153,7 +153,7 @@ using Ish.Harness;
 using var request = new AgentRunRequest
 {
     AgentName = "instrumented_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Summarize system health.",
     Lifecycle = req =>
     {
@@ -196,8 +196,9 @@ events to them after the host callback. The built-in sinks record `after_model`,
 
 ### Compose Rust-managed observers
 
-Create a metrics or OpenTelemetry handle, then pass its handle and optional
-filters in `lifecycle_observers`. The same fields are available on the Python
+Create a `MetricsInterceptor` or `OTelInterceptor`, then pass its observer and optional
+filters in `lifecycle_observers`. Each interceptor's `observer(...)` (`Observer`)
+method returns that entry. The same fields are available on the Python
 `Agent` constructor and on the TypeScript, Go, C#, and Java agent requests
 (`lifecycle_observers` / `LifecycleObservers` / `lifecycleObservers`).
 
@@ -206,9 +207,9 @@ alive until the agent run has finished. The example below is Python; the
 [Observability](./observability) page shows the Go, C#, and Java forms.
 
 ```python
-from ish import Agent, Metrics, OTelInterceptor
+from ish import Agent, MetricsInterceptor, OTelInterceptor
 
-metrics = Metrics()
+metrics = MetricsInterceptor()
 traces = OTelInterceptor(export_to_memory=True)
 
 def observe(request: dict) -> None:
@@ -217,15 +218,12 @@ def observe(request: dict) -> None:
 agent = Agent(
     name="observed_assistant",
     model="gpt-4o-mini",
-    native_lifecycle=observe,
+    lifecycle=observe,
     lifecycle_observers=[
-        {
-            "kind": "metrics",
-            "handle": metrics.handle,
-            "events": ["after_model", "after_tool"],
-            "entity_types": ["model", "tool"],
-        },
-        {"kind": "otel_exporter", "handle": traces.handle},
+        metrics.observer(
+            events=["after_model", "after_tool"], entity_types=["model", "tool"]
+        ),
+        traces.observer(),
     ],
 )
 

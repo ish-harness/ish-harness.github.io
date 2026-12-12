@@ -20,10 +20,10 @@ skill tools and catalog prompt to the run.
 
 ```python
 import asyncio
-from ish import Agent, SkillRegistry
+from ish import Agent, SkillCatalog
 
-skills = SkillRegistry()
-skills.add_search_path("./.agents/skills")
+skills = SkillCatalog()
+skills.add_search_path(path="./.agents/skills")
 
 agent = Agent(
     model="gpt-4o-mini",
@@ -34,7 +34,7 @@ agent = Agent(
 
 async def main() -> None:
     try:
-        result = await agent.run("Review our deployment checklist and verify prerequisites.")
+        result = await agent.run_async("Review our deployment checklist and verify prerequisites.")
         print(result.content)
     finally:
         agent.close()
@@ -50,10 +50,10 @@ import { Agent, IshClient, SkillCatalog } from "ish-harness";
 
 const client = new IshClient();
 const catalog = new SkillCatalog(client);
-catalog.addSearchPath("./.agents/skills");
+catalog.addSearchPath({ path: "./.agents/skills" });
 
 const agent = new Agent();
-const result = await agent.run("Review our deployment checklist and verify prerequisites.", {
+const result = await agent.runAsync("Review our deployment checklist and verify prerequisites.", {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Help with the user's task. Use an available skill when relevant.",
   skill_catalog: catalog,
@@ -117,7 +117,7 @@ if _, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./.
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
 	Request: ish.AgentRunRequest{
-		Model:              &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:              &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt:       new("Help with the user's task. Use an available skill when relevant."),
 		UserPrompt:         new("Review our deployment checklist and verify prerequisites."),
 		SkillCatalogHandle: &catalog.Handle,
@@ -142,7 +142,7 @@ catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./.agents/skills"
 
 using var request = new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Help with the user's task. Use an available skill when relevant.",
     UserPrompt = "Review our deployment checklist and verify prerequisites.",
     SkillCatalogHandle = catalog.Handle,
@@ -170,7 +170,7 @@ try (var client = IshClient.load();
          .provider("openai_chat")) {
     catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./.agents/skills").build());
     request.skillCatalogHandle(catalog.handle()).maxActiveSkills(5);
-    var result = client.runAgent(request);
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```

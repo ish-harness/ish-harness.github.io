@@ -41,8 +41,8 @@ def main() -> None:
         policy = mem.get("deployment_policy", scope="agent")
         print("Policy:", policy)
 
-        for entry in mem.search("rollout"):
-            print(f"[{entry.scope}] {entry.key} = {entry.content}")
+        for entry in mem.search("rollout")["results"]:
+            print(f"[{entry['scope']}] {entry['key']} = {entry['content']}")
     finally:
         mem.close()
 
@@ -60,15 +60,15 @@ const client = new IshClient();
 const mem = new MemoryStore(client);
 
 try {
-  mem.store("deployment_policy", "Review migrations before rollout", "agent");
-  mem.store("primary_region", "eu-west-1", "project");
-  mem.store("rollback_check", "Keep the previous image available", "agent");
-  mem.store("service_owner", "platform-team", "project");
+  mem.store({ key: "deployment_policy", content: "Review migrations before rollout", scope: "agent" });
+  mem.store({ key: "primary_region", content: "eu-west-1", scope: "project" });
+  mem.store({ key: "rollback_check", content: "Keep the previous image available", scope: "agent" });
+  mem.store({ key: "service_owner", content: "platform-team", scope: "project" });
 
-  console.log("Policy:", mem.get("deployment_policy", "agent"));
+  console.log("Policy:", mem.get({ key: "deployment_policy", scope: "agent" }));
 
-  const { entries } = mem.search("rollout");
-  for (const entry of entries) {
+  const { results } = mem.search({ query: "rollout" }) as { results: { scope: string; key: string; content: string }[] };
+  for (const entry of results) {
     console.log(`[${entry.scope}] ${entry.key} = ${entry.content}`);
   }
 } finally {

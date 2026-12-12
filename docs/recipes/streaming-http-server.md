@@ -10,15 +10,15 @@ import TabItem from '@theme/TabItem';
 
 > **Step 10 of 10** — Finally, expose your hardened agent behind bearer-token auth, bind validation, and HTTP/SSE endpoints. Previous: [Step 9: Durable Workflow & Crash Replay](./durable-workflow).
 
-Expose an agent over HTTP with **Rust-validated bind addresses, bearer-token auth, body-size limits, and SSE streaming** using each SDK's HTTP server adapter: `HTTPServer` in Python, `AgentHttpServer` in TypeScript, Go, C# and Java, and the optional `ish-server` crate (built on hyper) in Rust.
+Expose an agent over HTTP with **Rust-validated bind addresses, bearer-token auth, body-size limits, and SSE streaming** using each SDK's HTTP server adapter: `AgentHttpServer` in Python, TypeScript, Go, C#, and Java, and the optional `ish-server` crate (built on hyper) in Rust.
 
-:::note[Packaging]
-In C#, `AgentHttpServer` ships in the separate `Ish.Harness.AspNetCore` package. The Rust `spawn_studio_server` refuses to start unless the `ISH_ADMIN_API_KEY` environment variable is set.
+:::note[How it runs]
+In every SDK, `AgentHttpServer` is a handle over the Rust HTTP server, which owns the socket. The Rust `spawn_studio_server` refuses to start unless the `ISH_ADMIN_API_KEY` environment variable is set.
 :::
 
 ```mermaid
 flowchart LR
-    Client["HTTP / SSE Client"] -->|"POST /run or /stream + Bearer Token"| Server["AgentHttpServer / HTTPServer"]
+    Client["HTTP / SSE Client"] -->|"POST /run or /stream + Bearer Token"| Server["AgentHttpServer"]
     Server -->|"Validate Bind, Auth & Route"| Policy["Rust HTTP Policy"]
     Server -->|"Run / Stream"| Agent["Agent (ish-core)"]
 ```
@@ -32,26 +32,27 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent, OpenAICompatibleModel
-from ish.integrations.server import HTTPServer
+from ish import Agent, AgentHttpServer, HttpAgentAdapter, HttpServerOptions, IshClient
 
 
 async def main() -> None:
     agent = Agent(
         name="api_agent",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         instructions="Serve agent requests over HTTP clearly and concisely.",
     )
-    server = HTTPServer(
-        agent=agent,
-        host="127.0.0.1",
-        port=8000,
-        auth_token="dev-token",
+    # Rust validates the bind address, auth, routes, body limits and SSE framing.
+    server = AgentHttpServer(
+        IshClient(),
+        # Each stream event becomes one SSE frame on POST /stream.
+        HttpAgentAdapter(run=agent.run_async, stream=agent.stream_async),
+        HttpServerOptions(host="127.0.0.1", port=8000, auth_token="dev-token"),
     )
     try:
-        print("HTTP server listening on http://127.0.0.1:8000")
-        await server.serve_forever()
+        print("HTTP server listening at", server.start()["url"])
+        await asyncio.sleep(3600)  # serve until the process is stopped
     finally:
+        await server.stop()
         agent.close()
 
 
@@ -77,11 +78,10 @@ async function main(): Promise<void> {
   const server = new AgentHttpServer(
     client,
     {
-      name: "api_agent",
-      run: (prompt, signal) => agent.run(prompt, options, signal),
+      run: (prompt, signal) => agent.runAsync(prompt, options, signal),
       // Each StreamEvent becomes one SSE frame on POST /stream.
       stream: async function* (prompt, signal) {
-        for await (const event of agent.stream(prompt, options, signal)) {
+        for await (const event of agent.streamAsync(prompt, options, signal)) {
           yield { ...event } as JsonValue;
         }
       },
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
     { host: "127.0.0.1", port: 8000, authToken: "dev-token" },
   );
 
-  const { host, port } = await server.start();
+  const { host, port } = server.start();
   console.log(`HTTP server listening on http://${host}:${port}`);
 }
 
@@ -140,11 +140,10 @@ func main() {
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client)
 	request := func(prompt string) ish.AgentRequest {
 		return ish.AgentRequest{Request: ish.AgentRunRequest{
 			AgentName:    new("api_agent"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Serve agent requests over HTTP clearly and concisely."),
 			UserPrompt:   new(prompt),
 		}}
@@ -152,15 +151,15 @@ func main() {
 
 	server, err := ish.NewAgentHttpServer(client, ish.HTTPAgentAdapter{
 		Run: func(ctx context.Context, prompt string) (any, error) {
-			return agent.Run(ctx, request(prompt))
+			return client.Run(ctx, request(prompt))
 		},
 		Stream: func(ctx context.Context, prompt string, write ish.HTTPStreamWriter) error {
-			_, err := agent.Stream(ctx, request(prompt), func(event map[string]any) { _ = write(event) })
+			_, err := client.Stream(ctx, request(prompt), func(event map[string]any) error { return write(event) })
 			return err
 		},
-	}, ish.AgentHttpServerOptions{
-		Host:                  "127.0.0.1",
-		Port:                  8000,
+	}, ish.HttpServerOptions{
+		Host:                  new("127.0.0.1"),
+		Port:                  new(int64(8000)),
 		AuthToken:             new("dev-token"),
 		MaxBodyBytes:          new(int64(1 << 20)),
 		RequestTimeoutSeconds: new(15.0),
@@ -168,13 +167,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	addr, err := server.Start() // returns the bound address
+	started, err := server.Start()
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer server.Close(context.Background())
+	defer server.Stop()
 
-	fmt.Printf("HTTP server listening at http://%s\n", addr)
+	fmt.Printf("HTTP server listening at %s\n", *started.Url)
 	select {} // serve until the process is stopped
 }
 ```
@@ -185,19 +184,18 @@ func main() {
 ```csharp
 using System;
 using System.Text.Json.Nodes;
-using Ish.Harness; // AgentHttpServer ships in the optional Ish.Harness.AspNetCore package
+using Ish.Harness;
 
 using var client = new IshClient();
 
 var adapter = new HttpAgentAdapter
 {
-    Name = "api_agent",
     RunAsync = async (prompt, ct) =>
     {
         var result = await client.RunAsync(new AgentRunRequest
         {
             AgentName = "api_agent",
-            Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+            Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
             SystemPrompt = "Serve agent requests over HTTP clearly and concisely.",
             UserPrompt = prompt,
         }, ct);
@@ -205,9 +203,14 @@ var adapter = new HttpAgentAdapter
     },
 };
 
-await using var server = new AgentHttpServer(client, adapter, "127.0.0.1", 8000, authToken: "dev-token");
-Uri address = await server.StartAsync();
-Console.WriteLine($"HTTP server listening on {address}");
+using var server = new AgentHttpServer(client, adapter, new HttpServerOptions
+{
+    Host = "127.0.0.1",
+    Port = 8000,
+    AuthToken = "dev-token",
+});
+var started = server.Start();
+Console.WriteLine($"HTTP server listening at {started.Url}");
 await Task.Delay(Timeout.Infinite); // serve until the process is stopped
 ```
 
@@ -217,26 +220,33 @@ await Task.Delay(Timeout.Infinite); // serve until the process is stopped
 ```java
 import io.github.ishharness.AgentHttpServer;
 import io.github.ishharness.HttpAgentAdapter;
+import io.github.ishharness.HttpServerOptions;
 import io.github.ishharness.IshClient;
 
 public class StreamingHttpServerRecipe {
   public static void main(String[] args) throws Exception {
     try (var client = IshClient.load()) {
-      var adapter = new HttpAgentAdapter("api_agent", prompt -> {
-        try (var request = new IshClient.AgentRequest(
-                "gpt-4o-mini",
-                "Serve agent requests over HTTP clearly and concisely.",
-                prompt)
-            .provider("openai_chat")) {
-          return client.runAgent(request);
-        }
-      });
+      var adapter = new HttpAgentAdapter(
+          (prompt, cancellation) -> {
+            try (var request = new IshClient.AgentRequest(
+                    "gpt-4o-mini",
+                    "Serve agent requests over HTTP clearly and concisely.",
+                    prompt)
+                .provider("openai_chat")) {
+              return client.run(request);
+            }
+          },
+          null, null, null, null, null); // stream, events, lookupApproval, resume, onApprovalRequired
 
-      try (var server = new AgentHttpServer(client, adapter, "127.0.0.1", 8000, "dev-token",
-          1_048_576, null)) {
-        server.start();
-        System.out.println("HTTP server listening on port " + server.port());
+      var options = HttpServerOptions.builder()
+          .host("127.0.0.1").port(8000L).authToken("dev-token").maxBodyBytes(1_048_576L).build();
+      var server = new AgentHttpServer(client, adapter, options);
+      try {
+        var started = server.start();
+        System.out.println("HTTP server listening at " + started.url());
         Thread.currentThread().join(); // serve until the process is stopped
+      } finally {
+        server.stop();
       }
     }
   }

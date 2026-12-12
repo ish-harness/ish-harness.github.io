@@ -17,24 +17,23 @@ The integration layer connects agents to external models, tools, sandboxes, dura
 
 ```python
 import asyncio
-from ish import Agent, OpenAICompatibleModel, SQLiteLogger, filesystem_tools
+from ish import Agent, PersistenceStore, filesystem_tools
 
 async def main() -> None:
-    logger = SQLiteLogger(db_path="./data/traces.db")
-    await logger.initialize()
+    store = PersistenceStore(path="./data/traces.db")
     agent = Agent(
         name="workspace_assistant",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+        model="gpt-4o-mini",
         instructions="Inspect workspace files and summarize changes.",
         tools=filesystem_tools(root_dir="./workspace"),
-        persistence=logger,
+        persistence=store,
     )
     try:
-        result = await agent.run("List files in the workspace.")
+        result = await agent.run_async("List files in the workspace.")
         print(result.content)
     finally:
         agent.close()
-        await logger.close()
+        store.close()
 
 asyncio.run(main())
 ```
@@ -46,12 +45,12 @@ asyncio.run(main())
 import { Agent, IshClient, PersistenceStore, Sandbox } from "ish-harness";
 
 const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
+const sandbox = new Sandbox(client, { rootDir: "./workspace" });
 const store = new PersistenceStore(client, { path: "./data/traces.db", mode: "DiskSync" });
 const agent = new Agent();
 
 try {
-  const result = await agent.run("List files in the workspace.", {
+  const result = await agent.runAsync("List files in the workspace.", {
     name: "workspace_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Inspect workspace files and summarize changes.",
@@ -143,7 +142,7 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 		AgentName:         new("workspace_assistant"),
-		Model:             &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt:      new("Inspect workspace files and summarize changes."),
 		UserPrompt:        new("List files in the workspace."),
 		Tools:             tools,
@@ -171,7 +170,7 @@ using var store = new PersistenceStore(ish, new PersistenceCreateRequest
 
 var result = ish.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect workspace files and summarize changes.",
     UserPrompt = "List files in the workspace.",
     Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
@@ -218,7 +217,7 @@ public class IntegrationExample {
       for (var tool : sandbox.agentTools()) {
         request.operationTool((JsonNode) mapper.valueToTree(tool));
       }
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }

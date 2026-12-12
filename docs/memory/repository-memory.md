@@ -18,7 +18,7 @@ Rather than inventing a proprietary rule format, ISH implements the open
 | SDK | Repository memory type |
 | --- | --- |
 | Python, TypeScript, Rust | `AgentsMdMemory` |
-| Go, C#, Java | An `AgentsMdHandle` from `AgentsMdCreateHandle` (`agentsMdCreateHandle` in Java) |
+| Go, C#, Java | An `AgentsMdMemory` from `AgentsMdCreateHandle` (`agentsMdCreateHandle` in Java) |
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -28,7 +28,7 @@ import asyncio
 
 from ish import Agent, AgentsMdMemory
 
-repo_mem = AgentsMdMemory("AGENTS.md")
+repo_mem = AgentsMdMemory(path="AGENTS.md")
 
 agent = Agent(
     name="developer",
@@ -38,7 +38,7 @@ agent = Agent(
 
 
 async def main() -> None:
-    result = await agent.run("Review the diff for rule compliance.")
+    result = await agent.run_async("Review the diff for rule compliance.")
     print(result.content)
 
 
@@ -52,10 +52,10 @@ asyncio.run(main())
 import { Agent, AgentsMdMemory, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const repoMem = new AgentsMdMemory(client, "AGENTS.md");
+const repoMem = new AgentsMdMemory(client, { path: "AGENTS.md" });
 
 const agent = new Agent();
-const result = await agent.run("Review the diff for rule compliance.", {
+const result = await agent.runAsync("Review the diff for rule compliance.", {
   name: "developer",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: repoMem.load(),
@@ -112,7 +112,7 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 		AgentName:    new("developer"),
-		Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new(rules.Content),
 		UserPrompt:   new("Review the diff for rule compliance."),
 	}})
@@ -135,7 +135,7 @@ using var repoMem = client.AgentsMdCreateHandle(new AgentsMdCreateRequest { Path
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "developer",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = repoMem.Load(new AgentsMdLoadRequest()).Content,
     UserPrompt = "Review the diff for rule compliance.",
 });
@@ -158,7 +158,7 @@ try (var client = IshClient.load();
              "Review the diff for rule compliance.")
              .agentName("developer")
              .provider("openai_chat")) {
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```
@@ -238,9 +238,9 @@ on disk. These snippets continue the example above (`repo_mem` / `repoMem`).
   <TabItem value="python" label="Python" default>
 
 ```python
-repo_mem.append("Keep validation rules in the shared runtime.")
+repo_mem.append(content="Keep validation rules in the shared runtime.")
 repo_mem.append_pitfall(
-    "Do not use bare except blocks in API endpoint handlers.",
+    pitfall="Do not use bare except blocks in API endpoint handlers.",
     context="api",
 )
 print(repo_mem.load())

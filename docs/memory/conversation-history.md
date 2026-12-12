@@ -25,20 +25,19 @@ prior dialogue before sending the next request:
 
 ```python
 import asyncio
-from ish import Agent, SQLiteLogger
+from ish import Agent, PersistenceStore
 
 
 async def main():
-    store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
-    await store.initialize()
+    store = PersistenceStore(path="./data/agent-state.sqlite3")
     agent = Agent(name="assistant", model="gpt-4o-mini", persistence=store)
 
-    await agent.run("My project is called Quartz.", session_id="project-chat-7")
-    answer = await agent.run(
+    await agent.run_async("My project is called Quartz.", session_id="project-chat-7")
+    answer = await agent.run_async(
         "What is my project called?", session_id="project-chat-7"
     )
     print(answer.content)
-    await store.close()
+    store.close()
 
 
 asyncio.run(main())

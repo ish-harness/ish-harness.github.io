@@ -58,11 +58,10 @@ agent = Agent(
 import { Agent, GuardrailChecker, IshClient, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
-const guardrail = new GuardrailChecker(
-  client,
-  ["rm -rf"],
-  ["DROP TABLE", "SHUTDOWN"],
-);
+const guardrail = new GuardrailChecker(client, {
+  deniedCommands: ["rm -rf"],
+  blockedKeywords: ["DROP TABLE", "SHUTDOWN"],
+});
 
 const options: AgentOptions = {
   name: "secured_agent",
@@ -70,7 +69,7 @@ const options: AgentOptions = {
   lifecycle: ({ event, context }) => {
     if (event === "before_tool") {
       const payload = JSON.stringify(context.input_payload ?? {});
-      const violation = guardrail.check(payload);
+      const violation = guardrail.check({ payload });
       if (violation) {
         throw new Error(`Action blocked (${violation.type}): ${violation.message}`);
       }
@@ -79,7 +78,7 @@ const options: AgentOptions = {
 };
 
 const agent = new Agent();
-const result = await agent.run("Inspect recent logs.", options);
+const result = await agent.runAsync("Inspect recent logs.", options);
 console.log(result.content);
 
 agent.close();
@@ -142,7 +141,7 @@ if err != nil {
 }
 defer guardrail.Close()
 
-lifecycle := func(req map[string]any) (any, bool, error) {
+lifecycle := func(_ context.Context, req map[string]any) (any, bool, error) {
 	if req["event"] == "before_tool" {
 		ctxMap, _ := req["context"].(map[string]any)
 		raw, _ := json.Marshal(ctxMap["input_payload"])
@@ -160,7 +159,7 @@ lifecycle := func(req map[string]any) (any, bool, error) {
 result, err := client.Run(context.Background(), ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("secured_agent"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Inspect recent logs."),
 	},
 	Lifecycle: lifecycle,
@@ -187,7 +186,7 @@ using var guardrail = client.GuardrailCreateHandle(new GuardrailCreateRequest
 using var request = new AgentRunRequest
 {
     AgentName = "secured_agent",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Inspect recent logs.",
     Lifecycle = req =>
     {
@@ -241,7 +240,7 @@ try (var client = IshClient.load();
              }
              return null;
          })) {
-    var result = client.runAgent(request);
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```
@@ -298,7 +297,7 @@ Use permission rules for filesystem and command access, data policies for sensit
 ## Sanitize tool arguments
 
 For an application-specific check, use the host lifecycle callback (Python uses
-`native_lifecycle`). Rust invokes it at the documented stage. A `before_tool`
+`lifecycle`). Rust invokes it at the documented stage. A `before_tool`
 callback can also return an updated context to normalize tool arguments
 (`input_payload`) before the tool receives them:
 
@@ -331,7 +330,7 @@ def sanitize_email_arguments(request: dict) -> dict | None:
 agent = Agent(
     name="email_assistant",
     model="gpt-4o-mini",
-    native_lifecycle=sanitize_email_arguments,
+    lifecycle=sanitize_email_arguments,
 )
 ```
 
@@ -403,7 +402,7 @@ impl LifecycleObserver for EmailSanitizerInterceptor {
 <TabItem value="go" label="Go">
 
 ```go
-lifecycle := func(req map[string]any) (any, bool, error) {
+lifecycle := func(_ context.Context, req map[string]any) (any, bool, error) {
 	ctxMap, _ := req["context"].(map[string]any)
 	if req["event"] == "before_tool" && ctxMap["entity_name"] == "send_email" {
 		if args, ok := ctxMap["input_payload"].(map[string]any); ok {
@@ -419,7 +418,7 @@ lifecycle := func(req map[string]any) (any, bool, error) {
 agentReq := ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName: new("email_assistant"),
-		Model:     &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:     &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	},
 	Lifecycle: lifecycle,
 }
@@ -453,7 +452,7 @@ LifecycleHook sanitizeEmail = req =>
 using var request = new AgentRunRequest
 {
     AgentName = "email_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     Lifecycle = sanitizeEmail,
 };
 ```
@@ -516,15 +515,14 @@ if not decision["allowed"]:
 import { Agent, IshClient, PermissionsManager, Sandbox, type AgentOptions } from "ish-harness";
 
 const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
-const permissions = new PermissionsManager(
-  client,
-  [
+const sandbox = new Sandbox(client, { rootDir: "./workspace" });
+const permissions = new PermissionsManager(client, {
+  rules: [
     { paths: [".env*", "secrets/**"], operations: ["*"], mode: "deny" },
     { paths: ["**"], operations: ["read", "write"], mode: "allow" },
   ],
-  "deny",
-);
+  defaultMode: "deny",
+});
 
 const options: AgentOptions = {
   name: "sandboxed_bot",
@@ -538,10 +536,10 @@ const options: AgentOptions = {
       !Array.isArray(context.input_payload) &&
       typeof context.input_payload.path === "string"
     ) {
-      const allowed = permissions.checkFileTool(
-        context.entity_name,
-        context.input_payload.path,
-      );
+      const allowed = permissions.checkFileTool({
+        toolName: context.entity_name,
+        path: context.input_payload.path,
+      });
       if (allowed === false) {
         throw new Error(`Permission denied for ${context.entity_name}`);
       }
@@ -550,7 +548,7 @@ const options: AgentOptions = {
 };
 
 const agent = new Agent();
-const result = await agent.run("List workspace files.", options);
+const result = await agent.runAsync("List workspace files.", options);
 console.log(result.content);
 
 agent.close();
@@ -622,11 +620,11 @@ defer permissions.Close()
 result, err := client.Run(ctx, ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("sandboxed_bot"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("List workspace files."),
 		Tools:      tools,
 	},
-	Lifecycle: func(req map[string]any) (any, bool, error) {
+	Lifecycle: func(_ context.Context, req map[string]any) (any, bool, error) {
 		ctxMap, _ := req["context"].(map[string]any)
 		if req["event"] == "before_tool" {
 			args, _ := ctxMap["input_payload"].(map[string]any)
@@ -672,7 +670,7 @@ using var permissions = new PermissionsManager(client, new PermissionsCreateRequ
 using var request = new AgentRunRequest
 {
     AgentName = "sandboxed_bot",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
     UserPrompt = "List workspace files.",
     Lifecycle = req =>
@@ -755,7 +753,7 @@ try (var client = IshClient.load();
         }
         return null;
     });
-    var result = client.runAgent(request);
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```

@@ -114,7 +114,7 @@ fn build_coordinator(
     model: Arc<OpenAIModel>,
     parent_tools: Vec<Arc<dyn ToolBackend>>,
 ) -> Result<Agent, String> {
-    let model_dyn: Arc<dyn ish_harness::ModelBackend> = model.clone();
+    let model_dyn: Arc<dyn ish_harness::models::ModelBackend> = model.clone();
     let definitions = json!([
         {
             "name": "service_researcher",
@@ -153,11 +153,10 @@ fn build_coordinator(
   <TabItem value="go" label="Go">
 
 ```go
-coordinator := ish.NewAgent(client)
-result, err := coordinator.Run(ctx, ish.AgentRequest{
+result, err := client.Run(ctx, ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:    new("coordinator"),
-		Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Delegate service checks when useful and summarize the result."),
 		UserPrompt:   new("Check the status of billing-api."),
 		Subagents: []ish.AgentRunRequestSubagentsItem{{
@@ -199,7 +198,7 @@ using var schema = JsonDocument.Parse(
 var request = new AgentRunRequest
 {
     AgentName = "coordinator",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Delegate service checks when useful and summarize the result.",
     UserPrompt = "Check the status of billing-api.",
     Tools =
@@ -253,12 +252,12 @@ var request = new IshClient.AgentRequest(
         "Check the status of billing-api.")
     .provider("openai_chat")
     .agentName("coordinator")
-    .tool(
+    .addTool(IshClient.AgentTool.of(
         "lookup_status",
         "Return the current status for a service.",
         schema,
-        args -> args.path("service").asText() + ": operational")
-    .subagents(List.of(child));
+        args -> args.path("service").asText() + ": operational"))
+    .addSubagent(child);
 ```
 
   </TabItem>
@@ -320,9 +319,9 @@ checking whether its external work took effect. SQLite claims and leases are
 available for workers using the job-store APIs; `AsyncDelegationFleet` itself
 schedules callbacks in the current host process.
 
-In Go, C#, and Java, pass the name-to-handler map when you create the fleet;
-subagents cannot be added to a running fleet. Python and TypeScript also offer
-`register_subagent` / `registerSubagent`.
+Pass the name-to-handler map when you create the fleet, or add a subagent to a
+running fleet with `register_subagent` (Python), `registerSubagent`
+(TypeScript and Java), or `RegisterSubagent` (Go and C#).
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -349,7 +348,7 @@ async def main() -> None:
             tools=fleet.get_tools(),
         )
         try:
-            result = await coordinator.run("Check billing-api in the background.")
+            result = await coordinator.run_async("Check billing-api in the background.")
             print(result.content)
         finally:
             coordinator.close()
@@ -370,7 +369,7 @@ const fleet = new AsyncDelegationFleet(client, {
 }, "async-jobs.sqlite");
 
 const coordinator = new Agent();
-const result = await coordinator.run("Check billing-api in the background.", {
+const result = await coordinator.runAsync("Check billing-api in the background.", {
   name: "fleet_coordinator",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Launch background checks and summarize results once completed.",
@@ -424,7 +423,7 @@ func main() {
 	}
 	defer client.Close()
 
-	// Subagents are fixed when the fleet is created.
+	// The initial subagents are passed when the fleet is created.
 	fleet, err := ish.NewAsyncDelegationFleet(client, map[string]ish.AsyncSubagentHandler{
 		"service_researcher": func(ctx context.Context, prompt string) (string, error) {
 			return fmt.Sprintf("Checked: %s -> operational", prompt), nil
@@ -442,7 +441,7 @@ func main() {
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName:    new("fleet_coordinator"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Launch background checks and summarize results once completed."),
 			UserPrompt:   new("Check billing-api in the background."),
 		},
@@ -462,7 +461,7 @@ func main() {
 using Ish.Harness;
 
 using var ish = new IshClient();
-// Subagents are fixed when the fleet is created.
+// The initial subagents are passed when the fleet is created.
 using var fleet = new AsyncDelegationFleet(
     ish,
     new Dictionary<string, Func<CancellationToken, string, ValueTask<string>>>
@@ -475,7 +474,7 @@ using var fleet = new AsyncDelegationFleet(
 var request = new AgentRunRequest
 {
     AgentName = "fleet_coordinator",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Launch background checks and summarize results once completed.",
     UserPrompt = "Check billing-api and auth-api in the background.",
     Tools = fleet.GetTools(),
@@ -492,7 +491,7 @@ import io.github.ishharness.AsyncDelegationFleet;
 import io.github.ishharness.IshClient;
 import java.util.Map;
 
-// Subagents are fixed when the fleet is created.
+// The initial subagents are passed when the fleet is created.
 Map<String, AsyncDelegationFleet.SubagentHandler> subagents = Map.of(
     "service_researcher", (prompt, job) -> "Checked: " + prompt + " -> operational");
 
@@ -505,7 +504,7 @@ try (var ish = IshClient.load();
          .provider("openai_chat")
          .agentName("fleet_coordinator")) {
   fleet.addTools(request);
-  var result = ish.runAgent(request);
+  var result = ish.run(request);
   System.out.println(result.path("content").asText());
 }
 ```

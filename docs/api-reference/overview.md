@@ -180,12 +180,14 @@ Use the README for the SDK you are using as the primary API reference:
 
 ## Conformance scope
 
-- **ABI:** version 1.113, with 431 registered operations and 431 published
+- **ABI:** version 1.118, with 461 registered operations and 461 published
   request schemas.
-- **Differential suite:** 162 shared cases across Rust, Python, TypeScript,
-  Go, C#, and Java (959 comparisons).
+- **Differential suite:** 172 shared cases across Rust, Python, TypeScript,
+  Go, C#, and Java (1019 case-and-SDK pairs; five cases run on a subset of the
+  SDKs).
 - **API inventories:** 2,438 Rust declarations and 2,396 Python and TypeScript
-  declarations, all mapped with zero unmapped items.
+  declarations, all mapped with zero unmapped items. Go, C#, and Java are
+  generated and checked by `sdks/generator/check_generated.py`.
 
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest

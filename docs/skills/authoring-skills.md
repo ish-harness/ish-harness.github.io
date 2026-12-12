@@ -17,16 +17,16 @@ The example below loads a skill folder, searches it, builds the catalog prompt, 
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SkillRegistry
+from ish import SkillCatalog
 
-catalog = SkillRegistry()
-result = catalog.add_search_path("./skills")
+catalog = SkillCatalog()
+result = catalog.add_search_path(path="./skills")
 print("Loaded:", result.loaded)
 print("Diagnostics:", result.diagnostics)
 
-matches = catalog.search("financial", limit=5)
+matches = catalog.search(query="financial", limit=5)
 prompt = catalog.get_catalog_prompt(max_items=10)
-activation = catalog.activate_current("pdf-financial-extractor", max_active=5)
+activation = catalog.activate("pdf-financial-extractor", max_active=5)
 ```
 
 </TabItem>
@@ -38,12 +38,12 @@ import { IshClient, SkillCatalog } from "ish-harness";
 const client = new IshClient();
 const catalog = new SkillCatalog(client);
 
-const result = catalog.addSearchPath("./skills");
+const result = catalog.addSearchPath({ path: "./skills" });
 console.log("Loaded:", result.loaded, "Diagnostics:", result.diagnostics);
 
-const matches = catalog.search("financial", 5);
-const prompt = catalog.catalogPrompt(10);
-const activation = catalog.activateCurrent("pdf-financial-extractor", 5);
+const matches = catalog.search({ query: "financial", limit: 5 });
+const prompt = catalog.getCatalogPrompt({ maxItems: 10 });
+const activation = catalog.activate({ name: "pdf-financial-extractor", maxActive: 5 });
 
 catalog.close();
 client.close();
@@ -284,5 +284,5 @@ Files under `scripts/` remain ordinary skill resources. Discovery, listing, read
 
 ## Skill loading
 
-Once your `SKILL.md` directories are in place, load them with `SkillCatalog` (`SkillRegistry` in Python) to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly. The example at the top of this page shows each call.
+Once your `SKILL.md` directories are in place, load them with `SkillCatalog` to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly. The example at the top of this page shows each call.
 

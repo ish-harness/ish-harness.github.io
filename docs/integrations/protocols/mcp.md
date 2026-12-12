@@ -15,27 +15,26 @@ MCP is a standard way to connect agents to external tools, resources, and prompt
 
 Connect to a local stdio or remote HTTP MCP server, discover its tool catalog, and wire those tools into an agent run. The examples start `mcp_server.py` from the [server section](#serve-tools-resources-and-prompts) below.
 
-A stdio server starts with a cleared environment that keeps only `PATH`, temporary-directory, locale, `TERM`, and .NET runtime variables. Pass the variables your server needs, such as an API key, through `env`: the Python `MCPClient` argument, the TypeScript `McpTransportClient.stdio` option, the Rust `start_stdio` argument, or the Go, C#, and Java stdio start request.
+A stdio server starts with a cleared environment that keeps only `PATH`, temporary-directory, locale, `TERM`, and .NET runtime variables. Pass the variables your server needs, such as an API key, through `env`: the `env` argument of the Python `McpClient` and `McpToolSet`, the `env` option of the TypeScript constructors, the Rust `start_stdio` argument, or the `Env` field of the Go, C#, and Java start request.
 
-In Python and TypeScript, the transport client has `list_tools`/`listTools` and `call_tool`/`callTool` helpers. In Go, C#, and Java, the transport is a handle whose `Call` method takes an action (`list_tools`, `call_tool`, `list_resources`, `read_resource`, `list_prompts`, `get_prompt`, or `request`) and returns Rust's result fields, such as `tools` or `text`.
+Every SDK has an `McpClient` over a stdio (`command`) or HTTP (`url`) transport. It has `list_tools`, `call_tool`, `list_resources`, `read_resource`, `list_prompts`, `get_prompt`, `request`, and `notify` methods (`listTools`, `callTool`, and so on in TypeScript, Go, C#, and Java), and `agent_tools()` returns the server's tools as agent tool descriptors that Rust calls itself, with no host callback. Keep the client open for the whole run. Python also has `McpToolSet`, which starts the transport and lists the same tools through `tools()`.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
 import asyncio
-from ish import Agent, OpenAICompatibleModel
-from ish.integrations.protocols import load_mcp_tools
+from ish import Agent, McpToolSet
 
 async def main() -> None:
-    async with await load_mcp_tools(command=["python3", "mcp_server.py"]) as tools:
+    with McpToolSet(command=["python3", "mcp_server.py"]) as tool_set:
         agent = Agent(
             name="mcp_user",
-            model=OpenAICompatibleModel(model="gpt-4o-mini"),
+            model="gpt-4o-mini",
             instructions="Use connected MCP tools when needed.",
-            tools=list(tools),
+            tools=tool_set.tools(),  # Rust calls the MCP server itself
         )
-        result = await agent.run("Add 40 and 2 using the MCP tool.")
+        result = await agent.run_async("Add 40 and 2 using the MCP tool.")
         print(result.content)
 
 asyncio.run(main())
@@ -45,24 +44,17 @@ asyncio.run(main())
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, McpTransportClient, type JsonObject } from "ish-harness";
+import { Agent, IshClient, McpClient } from "ish-harness";
 
 const client = new IshClient();
-const mcp = McpTransportClient.stdio(client, ["python3", "mcp_server.py"]);
+const mcp = new McpClient(client, { command: ["python3", "mcp_server.py"] });
 
 try {
-  const bridgedTools = mcp.listTools().map((tool) => ({
-    name: String(tool.name),
-    description: String(tool.description ?? ""),
-    parameters: (tool.inputSchema ?? { type: "object" }) as JsonObject,
-    execute: (args: unknown) => mcp.callTool(String(tool.name), args as JsonObject),
-  }));
-
-  const result = await new Agent().run("Add 40 and 2 using the MCP tool.", {
+  const result = await new Agent().runAsync("Add 40 and 2 using the MCP tool.", {
     name: "mcp_user",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Use connected MCP tools when needed.",
-    tools: bridgedTools,
+    tools: mcp.agentTools(), // Rust calls the MCP server itself
     max_turns: 4,
   });
   console.log(result.content);
@@ -107,6 +99,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -117,45 +110,27 @@ func main() {
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	mcp, _, err := client.McpTransportStartStdioHandle(ish.McpTransportStartStdioRequest{
+	mcp, err := ish.NewMcpClient(client, ish.McpTransportStartRequest{
 		Command: []string{"python3", "mcp_server.py"},
 		Timeout: new(30.0),
 	})
 	if err != nil { panic(err) }
 	defer mcp.Close()
 
-	listed, err := mcp.Call(ish.McpTransportCallRequest{Action: ish.McpTransportCallRequestActionListTools})
+	// The server's tools as agent tool descriptors: Rust calls the MCP server itself.
+	descriptors, err := mcp.AgentTools()
 	if err != nil { panic(err) }
-	catalog, _ := listed.Extra["tools"].([]any)
+	raw, _ := json.Marshal(descriptors)
+	var tools []ish.AgentRunRequestToolsItem
+	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
 
-	var agentTools []ish.AgentTool
-	for _, entry := range catalog {
-		item, _ := entry.(map[string]any)
-		name, _ := item["name"].(string)
-		desc, _ := item["description"].(string)
-		schema, _ := item["inputSchema"].(map[string]any)
-		agentTools = append(agentTools, ish.AgentTool{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: name, Description: &desc, Parameters: schema},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
-				res, err := mcp.Call(ish.McpTransportCallRequest{
-					Action: ish.McpTransportCallRequestActionCallTool,
-					Params: map[string]any{"name": name, "arguments": args},
-				})
-				if err != nil { return nil, err }
-				return res.Extra["text"], nil
-			},
-		})
-	}
-
-	res, err := ish.NewAgent(client).Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
-			SystemPrompt: new("Use connected MCP tools when needed."),
-			UserPrompt:   new("Add 40 and 2 using the MCP tool."),
-			MaxTurns:     new(int64(4)),
-		},
-		Tools: agentTools,
-	})
+	res, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		SystemPrompt: new("Use connected MCP tools when needed."),
+		UserPrompt:   new("Add 40 and 2 using the MCP tool."),
+		Tools:        tools,
+		MaxTurns:     new(int64(4)),
+	}})
 	if err != nil { panic(err) }
 	fmt.Println(res.Content)
 }
@@ -166,47 +141,21 @@ func main() {
 
 ```csharp
 using System;
-using System.Collections.Generic;
-using System.Text.Json;
-using System.Threading.Tasks;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var mcp = client.McpTransportStartStdioHandle(new McpTransportStartStdioRequest
+using var mcp = new McpClient(client, new McpTransportStartRequest
 {
     Command = ["python3", "mcp_server.py"],
     Timeout = 30,
 });
 
-var listed = mcp.Call(new McpTransportCallRequest { Action = McpTransportCallRequestAction.ListTools });
-var catalog = JsonSerializer.SerializeToElement(listed.Extra!["tools"]);
-var agentTools = new List<AgentTool>();
-foreach (var entry in catalog.EnumerateArray())
-{
-    var toolName = entry.GetProperty("name").GetString()!;
-    agentTools.Add(new AgentTool
-    {
-        Name = toolName,
-        Description = entry.TryGetProperty("description", out var d) ? d.GetString() : toolName,
-        Parameters = entry.GetProperty("inputSchema").Clone(),
-        Execute = (args, _) =>
-        {
-            var result = mcp.Call(new McpTransportCallRequest
-            {
-                Action = McpTransportCallRequestAction.CallTool,
-                Params = new Dictionary<string, object?> { ["name"] = toolName, ["arguments"] = args },
-            });
-            return ValueTask.FromResult(result.Extra?["text"]);
-        },
-    });
-}
-
 var run = client.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use connected MCP tools when needed.",
     UserPrompt = "Add 40 and 2 using the MCP tool.",
-    Tools = agentTools,
+    Tools = AgentTool.FromDescriptors(mcp.AgentTools()), // Rust calls the MCP server itself
     MaxTurns = 4,
 });
 Console.WriteLine(run.GetProperty("content").GetString());
@@ -219,53 +168,33 @@ Console.WriteLine(run.GetProperty("content").GetString());
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.McpTransportCallRequest;
-import io.github.ishharness.McpTransportCallRequestAction;
-import io.github.ishharness.McpTransportStartStdioRequest;
+import io.github.ishharness.McpClient;
+import io.github.ishharness.McpTransportStartRequest;
 import java.util.List;
-import java.util.Map;
 
 public class McpClientExample {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
     try (var ish = IshClient.load();
         var mcp =
-            ish.ops()
-                .mcpTransportStartStdioHandle(
-                    McpTransportStartStdioRequest.builder()
-                        .command(List.of("python3", "mcp_server.py"))
-                        .timeout(30.0)
-                        .build())) {
-      var request =
-          new IshClient.AgentRequest(
-                  "gpt-4o-mini",
-                  "Use connected MCP tools when needed.",
-                  "Add 40 and 2 using the MCP tool.")
-              .provider("openai_chat")
-              .maxTurns(4);
-
-      var listed =
-          mcp.call(McpTransportCallRequest.builder().action(McpTransportCallRequestAction.LIST_TOOLS).build());
-      for (JsonNode entry : mapper.valueToTree(listed.extra().get("tools"))) {
-        String name = entry.path("name").asText();
-        String desc = entry.path("description").asText(name);
-        JsonNode schema = entry.path("inputSchema");
-        request.tool(
-            name,
-            desc,
-            schema,
-            (IshClient.ToolHandler)
-                arguments ->
-                    mcp.call(
-                            McpTransportCallRequest.builder()
-                                .action(McpTransportCallRequestAction.CALL_TOOL)
-                                .params(Map.of("name", name, "arguments", arguments))
-                                .build())
-                        .extra()
-                        .get("text"));
+            new McpClient(
+                ish.ops(),
+                McpTransportStartRequest.builder()
+                    .command(List.of("python3", "mcp_server.py"))
+                    .timeout(30.0)
+                    .build());
+        var request =
+            new IshClient.AgentRequest(
+                    "gpt-4o-mini",
+                    "Use connected MCP tools when needed.",
+                    "Add 40 and 2 using the MCP tool.")
+                .provider("openai_chat")
+                .maxTurns(4)) {
+      // The server's tools as agent tool descriptors: Rust calls the MCP server itself.
+      for (var tool : mcp.agentTools()) {
+        request.operationTool((JsonNode) mapper.valueToTree(tool));
       }
-
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -285,39 +214,36 @@ Inspect and fetch server-hosted resources and reusable prompt templates over std
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish.integrations.protocols import RemoteMCPClient
+from ish import McpClient
 
-async def main() -> None:
-    async with RemoteMCPClient(
-        url="https://mcp.example.com/mcp",
-        headers={"Authorization": "Bearer token"},
-    ) as client:
-        resources = await client.list_resources()
-        doc = await client.read_resource(resources[0]["uri"])
-        prompts = await client.list_prompts()
-        rendered = await client.get_prompt(prompts[0]["name"], {"topic": "sandboxes"})
-        print(doc, rendered)
-
-asyncio.run(main())
+with McpClient(
+    url="https://mcp.example.com/mcp",
+    headers={"Authorization": "Bearer token"},
+) as client:
+    resources = client.list_resources()
+    doc = client.read_resource(resources[0]["uri"])
+    prompts = client.list_prompts()
+    rendered = client.get_prompt(prompts[0]["name"], arguments={"topic": "sandboxes"})
+    print(doc, rendered)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, McpTransportClient } from "ish-harness";
+import { IshClient, McpClient } from "ish-harness";
 
 const client = new IshClient();
-const mcp = McpTransportClient.http(client, "https://mcp.example.com/mcp", {
+const mcp = new McpClient(client, {
+  url: "https://mcp.example.com/mcp",
   headers: { Authorization: "Bearer token" },
 });
 
 try {
   const resources = mcp.listResources();
-  const doc = mcp.readResource(String(resources[0].uri));
+  const doc = mcp.readResource({ uri: String(resources[0].uri) });
   const prompts = mcp.listPrompts();
-  const rendered = mcp.getPrompt(String(prompts[0].name), { topic: "sandboxes" });
+  const rendered = mcp.getPrompt({ name: String(prompts[0].name), arguments: { topic: "sandboxes" } });
   console.log(doc, rendered);
 } finally {
   mcp.close();
@@ -378,32 +304,27 @@ func main() {
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	mcp, _, err := client.McpTransportStartHttpHandle(ish.McpTransportStartHttpRequest{
-		Url:     "https://mcp.example.com/mcp",
+	mcp, err := ish.NewMcpClient(client, ish.McpTransportStartRequest{
+		Url:     new("https://mcp.example.com/mcp"),
 		Headers: map[string]string{"Authorization": "Bearer token"},
 		Timeout: new(30.0),
 	})
 	if err != nil { panic(err) }
 	defer mcp.Close()
 
-	resources, err := mcp.Call(ish.McpTransportCallRequest{Action: ish.McpTransportCallRequestActionListResources})
+	resources, err := mcp.ListResources()
 	if err != nil { panic(err) }
-	first := resources.Extra["resources"].([]any)[0].(map[string]any)
-	doc, err := mcp.Call(ish.McpTransportCallRequest{
-		Action: ish.McpTransportCallRequestActionReadResource,
-		Params: map[string]any{"uri": first["uri"]},
-	})
+	doc, err := mcp.ReadResource(ish.McpTransportReadResourceRequest{Uri: resources[0]["uri"].(string)})
 	if err != nil { panic(err) }
 
-	prompts, err := mcp.Call(ish.McpTransportCallRequest{Action: ish.McpTransportCallRequestActionListPrompts})
+	prompts, err := mcp.ListPrompts()
 	if err != nil { panic(err) }
-	prompt := prompts.Extra["prompts"].([]any)[0].(map[string]any)
-	rendered, err := mcp.Call(ish.McpTransportCallRequest{
-		Action: ish.McpTransportCallRequestActionGetPrompt,
-		Params: map[string]any{"name": prompt["name"], "arguments": map[string]any{"topic": "sandboxes"}},
+	rendered, err := mcp.GetPrompt(ish.McpTransportGetPromptRequest{
+		Name:      prompts[0]["name"].(string),
+		Arguments: map[string]string{"topic": "sandboxes"},
 	})
 	if err != nil { panic(err) }
-	fmt.Println(doc.Extra["resource"], rendered.Extra["prompt"])
+	fmt.Println(doc, rendered)
 }
 ```
 
@@ -413,96 +334,63 @@ func main() {
 ```csharp
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var mcp = client.McpTransportStartHttpHandle(new McpTransportStartHttpRequest
+using var mcp = new McpClient(client, new McpTransportStartRequest
 {
     Url = "https://mcp.example.com/mcp",
     Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" },
     Timeout = 30,
 });
 
-var resources = JsonSerializer.SerializeToElement(
-    mcp.Call(new McpTransportCallRequest { Action = McpTransportCallRequestAction.ListResources }).Extra!["resources"]);
-var doc = mcp.Call(new McpTransportCallRequest
-{
-    Action = McpTransportCallRequestAction.ReadResource,
-    Params = new Dictionary<string, object?> { ["uri"] = resources[0].GetProperty("uri").GetString() },
-});
+var resources = mcp.ListResources();
+var doc = mcp.ReadResource(new McpTransportReadResourceRequest { Uri = (string)resources[0]["uri"]! });
 
-var prompts = JsonSerializer.SerializeToElement(
-    mcp.Call(new McpTransportCallRequest { Action = McpTransportCallRequestAction.ListPrompts }).Extra!["prompts"]);
-var rendered = mcp.Call(new McpTransportCallRequest
+var prompts = mcp.ListPrompts();
+var rendered = mcp.GetPrompt(new McpTransportGetPromptRequest
 {
-    Action = McpTransportCallRequestAction.GetPrompt,
-    Params = new Dictionary<string, object?>
-    {
-        ["name"] = prompts[0].GetProperty("name").GetString(),
-        ["arguments"] = new Dictionary<string, string> { ["topic"] = "sandboxes" },
-    },
+    Name = (string)prompts[0]["name"]!,
+    Arguments = new Dictionary<string, string> { ["topic"] = "sandboxes" },
 });
-Console.WriteLine($"{doc.Extra?["resource"]}\n{rendered.Extra?["prompt"]}");
+Console.WriteLine($"{doc}\n{rendered}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.McpTransportCallRequest;
-import io.github.ishharness.McpTransportCallRequestAction;
-import io.github.ishharness.McpTransportStartHttpRequest;
+import io.github.ishharness.McpClient;
+import io.github.ishharness.McpTransportGetPromptRequest;
+import io.github.ishharness.McpTransportReadResourceRequest;
+import io.github.ishharness.McpTransportStartRequest;
 import java.util.Map;
 
 public class McpResourcesAndPromptsExample {
   public static void main(String[] args) {
-    var mapper = new ObjectMapper();
     try (var ish = IshClient.load();
         var mcp =
-            ish.ops()
-                .mcpTransportStartHttpHandle(
-                    McpTransportStartHttpRequest.builder()
-                        .url("https://mcp.example.com/mcp")
-                        .headers(Map.of("Authorization", "Bearer token"))
-                        .timeout(30.0)
-                        .build())) {
-      JsonNode resources =
-          mapper.valueToTree(
-              mcp.call(
-                      McpTransportCallRequest.builder()
-                          .action(McpTransportCallRequestAction.LIST_RESOURCES)
-                          .build())
-                  .extra()
-                  .get("resources"));
+            new McpClient(
+                ish.ops(),
+                McpTransportStartRequest.builder()
+                    .url("https://mcp.example.com/mcp")
+                    .headers(Map.of("Authorization", "Bearer token"))
+                    .timeout(30.0)
+                    .build())) {
+      var resources = mcp.listResources();
       var doc =
-          mcp.call(
-              McpTransportCallRequest.builder()
-                  .action(McpTransportCallRequestAction.READ_RESOURCE)
-                  .params(Map.of("uri", resources.get(0).path("uri").asText()))
-                  .build());
+          mcp.readResource(
+              McpTransportReadResourceRequest.builder().uri((String) resources.get(0).get("uri")).build());
 
-      JsonNode prompts =
-          mapper.valueToTree(
-              mcp.call(
-                      McpTransportCallRequest.builder()
-                          .action(McpTransportCallRequestAction.LIST_PROMPTS)
-                          .build())
-                  .extra()
-                  .get("prompts"));
+      var prompts = mcp.listPrompts();
       var rendered =
-          mcp.call(
-              McpTransportCallRequest.builder()
-                  .action(McpTransportCallRequestAction.GET_PROMPT)
-                  .params(
-                      Map.of(
-                          "name", prompts.get(0).path("name").asText(),
-                          "arguments", Map.of("topic", "sandboxes")))
+          mcp.getPrompt(
+              McpTransportGetPromptRequest.builder()
+                  .name((String) prompts.get(0).get("name"))
+                  .arguments(Map.of("topic", "sandboxes"))
                   .build());
-      System.out.println(doc.extra().get("resource") + "\n" + rendered.extra().get("prompt"));
+      System.out.println(doc + "\n" + rendered);
     }
   }
 }
@@ -517,13 +405,13 @@ Expose custom tools, read-only resources, and prompt definitions over stdio, or 
 
 | SDK | Serve over stdio | Handle one request |
 | --- | --- | --- |
-| Python | `serve_stdio()` or `await run_stdio()` | `await handle_request(request)` |
-| TypeScript | `runStdio()` | `handleRequest(request)` |
+| Python | `serve_stdio()` or `await serve_stdio_async()` | `handle_request(request)` or `await handle_request_async(request)` |
+| TypeScript | `serveStdio()` or `await serveStdioAsync()` | `handleRequest(request)` or `await handleRequestAsync(request)` |
 | Go | `ServeStdio(ctx, in, out)` | `HandleRequest(ctx, request)` |
 | C# | `ServeStdio()` / `ServeStdioAsync(...)` | `HandleRequest(request)` |
 | Java | `serveStdio(in, out)` | `handleRequest(request)` |
 
-In Go, C#, and Java, you register each tool, resource, and prompt with a descriptor map and a handler. The handler receives Rust's action, with tool and prompt arguments under `arguments`. Go decodes JSON numbers in those arguments as `json.Number`; convert them with `Int64()` or `Float64()`.
+Every SDK registers each tool, resource, template, and prompt with a descriptor map and a handler (`add_tool`, `addTool`, `AddTool`, and so on). A tool, template, or prompt handler receives the call's arguments object; a resource handler receives `{"uri"}`. Go decodes JSON numbers in those arguments as `json.Number`; convert them with `Int64()` or `Float64()`.
 
 The Rust example calls the dispatch functions directly.
 
@@ -531,39 +419,38 @@ The Rust example calls the dispatch functions directly.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import tool
-from ish.integrations.protocols import (
-    MCPPromptDefinition,
-    MCPResourceDefinition,
-    MCPServer,
+from ish import McpServer
+
+server = McpServer("example-mcp", "1.0.0")
+
+# A tool, template, or prompt handler receives the call's arguments; a resource handler receives {"uri"}.
+server.add_tool(
+    {
+        "name": "add",
+        "description": "Add two integers",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+            "required": ["a", "b"],
+        },
+    },
+    lambda arguments: arguments["a"] + arguments["b"],
 )
 
-@tool
-def add(a: int, b: int) -> int:
-    """Add two integers."""
-    return a + b
+server.add_resource(
+    {"uri": "docs://guide", "name": "guide", "mimeType": "text/plain"},
+    lambda action: "Use MCP tools and resources safely.",
+)
 
-server = MCPServer(
-    tools=[add],
-    resources=[
-        MCPResourceDefinition(
-            uri="docs://guide",
-            name="guide",
-            description="Project guide",
-            mimeType="text/plain",
-            read=lambda _uri: "Use MCP tools and resources safely.",
-        )
-    ],
-    prompts=[
-        MCPPromptDefinition(
-            name="review",
-            description="Review a topic",
-            arguments=[{"name": "topic", "required": True}],
-            handler=lambda topic: {
-                "messages": [{"role": "user", "content": {"type": "text", "text": f"Review {topic}"}}]
-            },
-        )
-    ],
+server.add_prompt(
+    {
+        "name": "review",
+        "description": "Review a topic",
+        "arguments": [{"name": "topic", "required": True}],
+    },
+    lambda arguments: {
+        "messages": [{"role": "user", "content": {"type": "text", "text": f"Review {arguments['topic']}"}}]
+    },
 )
 
 if __name__ == "__main__":
@@ -577,41 +464,38 @@ if __name__ == "__main__":
 import { IshClient, McpServer } from "ish-harness";
 
 const client = new IshClient();
-const server = new McpServer(client, {
-  name: "example-mcp",
-  version: "1.0.0",
-  tools: [
-    {
-      name: "add",
-      description: "Add two integers",
-      inputSchema: {
-        type: "object",
-        properties: { a: { type: "integer" }, b: { type: "integer" } },
-        required: ["a", "b"],
-      },
-      handler: ({ a, b }) => Number(a) + Number(b),
-    },
-  ],
-  resources: [
-    {
-      uri: "docs://guide",
-      name: "guide",
-      read: (uri) => ({ contents: [{ uri, text: "Use MCP tools and resources safely." }] }),
-    },
-  ],
-  prompts: [
-    {
-      name: "review",
-      description: "Review a topic",
-      arguments: [{ name: "topic", required: true }],
-      handler: ({ topic }) => ({
-        messages: [{ role: "user", content: { type: "text", text: `Review ${topic}` } }],
-      }),
-    },
-  ],
-});
+const server = new McpServer(client, "example-mcp", "1.0.0");
 
-await server.runStdio();
+// A tool, template, or prompt handler receives the call's arguments; a resource handler receives { uri }.
+server.addTool(
+  {
+    name: "add",
+    description: "Add two integers",
+    inputSchema: {
+      type: "object",
+      properties: { a: { type: "integer" }, b: { type: "integer" } },
+      required: ["a", "b"],
+    },
+  },
+  (args: any) => Number(args.a) + Number(args.b),
+);
+
+server.addResource({ uri: "docs://guide", name: "guide", mimeType: "text/plain" }, (action: any) => ({
+  contents: [{ uri: action.uri, text: "Use MCP tools and resources safely." }],
+}));
+
+server.addPrompt(
+  {
+    name: "review",
+    description: "Review a topic",
+    arguments: [{ name: "topic", required: true }],
+  },
+  (args: any) => ({
+    messages: [{ role: "user", content: { type: "text", text: `Review ${args.topic}` } }],
+  }),
+);
+
+server.serveStdio(); // reads JSON-RPC from stdin and writes responses to stdout
 client.close();
 ```
 
@@ -665,8 +549,8 @@ func main() {
 
 	mcp := ish.NewMcpServer(client, "example-mcp", "1.0.0")
 
-	// Tool handlers receive Rust's action map; arguments are under "arguments"
-	// and JSON numbers arrive as json.Number.
+	// A tool, template, or prompt handler receives the call's arguments;
+	// a resource handler receives {"uri"}. JSON numbers arrive as json.Number.
 	err = mcp.AddTool(map[string]any{
 		"name":        "add",
 		"description": "Add two integers",
@@ -678,8 +562,7 @@ func main() {
 			},
 			"required": []string{"a", "b"},
 		},
-	}, func(ctx context.Context, action map[string]any) (any, error) {
-		args, _ := action["arguments"].(map[string]any)
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		a, err := args["a"].(json.Number).Int64()
 		if err != nil { return nil, err }
 		b, err := args["b"].(json.Number).Int64()
@@ -698,8 +581,7 @@ func main() {
 		"name":        "review",
 		"description": "Review a topic",
 		"arguments":   []map[string]any{{"name": "topic", "required": true}},
-	}, func(ctx context.Context, action map[string]any) (any, error) {
-		args, _ := action["arguments"].(map[string]any)
+	}, func(ctx context.Context, args map[string]any) (any, error) {
 		return map[string]any{"messages": []map[string]any{
 			{"role": "user", "content": map[string]any{"type": "text", "text": fmt.Sprintf("Review %v", args["topic"])}},
 		}}, nil
@@ -729,7 +611,7 @@ using Ish.Harness;
 using var client = new IshClient();
 var server = new McpServer(client, "example-mcp", "1.0.0");
 
-// Handlers receive Rust's action; tool and prompt arguments are under "arguments".
+// A tool or prompt handler receives the call's arguments; a resource handler receives {"uri"}.
 server.AddTool(
     new Dictionary<string, object?>
     {
@@ -738,11 +620,7 @@ server.AddTool(
         ["inputSchema"] = JsonDocument.Parse(
             """{"type":"object","properties":{"a":{"type":"integer"},"b":{"type":"integer"}},"required":["a","b"]}""").RootElement,
     },
-    (action, _) =>
-    {
-        var args = action.GetProperty("arguments");
-        return args.GetProperty("a").GetInt32() + args.GetProperty("b").GetInt32();
-    });
+    (args, _) => args.GetProperty("a").GetInt32() + args.GetProperty("b").GetInt32());
 
 server.AddResource(
     new Dictionary<string, object?> { ["uri"] = "docs://guide", ["name"] = "guide", ["mimeType"] = "text/plain" },
@@ -755,14 +633,14 @@ server.AddPrompt(
         ["description"] = "Review a topic",
         ["arguments"] = new[] { new { name = "topic", required = true } },
     },
-    (action, _) => new
+    (args, _) => new
     {
         messages = new[]
         {
             new
             {
                 role = "user",
-                content = new { type = "text", text = $"Review {action.GetProperty("arguments").GetProperty("topic").GetString()}" },
+                content = new { type = "text", text = $"Review {args.GetProperty("topic").GetString()}" },
             },
         },
     });
@@ -784,7 +662,7 @@ public class McpServerExample {
     try (var ish = IshClient.load()) {
       var server = new McpServer(ish.ops(), "example-mcp", "1.0.0");
 
-      // Handlers receive Rust's action; tool and prompt arguments are under "arguments".
+      // A tool or prompt handler receives the call's arguments; a resource handler receives {"uri"}.
       server.addTool(
           Map.of(
               "name", "add",
@@ -794,10 +672,7 @@ public class McpServerExample {
                       "type", "object",
                       "properties", Map.of("a", Map.of("type", "integer"), "b", Map.of("type", "integer")),
                       "required", List.of("a", "b"))),
-          action -> {
-            var arguments = (Map<?, ?>) action.get("arguments");
-            return ((Number) arguments.get("a")).longValue() + ((Number) arguments.get("b")).longValue();
-          });
+          arguments -> ((Number) arguments.get("a")).longValue() + ((Number) arguments.get("b")).longValue());
 
       server.addResource(
           Map.of("uri", "docs://guide", "name", "guide", "mimeType", "text/plain"),
@@ -808,15 +683,13 @@ public class McpServerExample {
               "name", "review",
               "description", "Review a topic",
               "arguments", List.of(Map.of("name", "topic", "required", true))),
-          action -> {
-            var arguments = (Map<?, ?>) action.get("arguments");
-            return Map.of(
-                "messages",
-                List.of(
-                    Map.of(
-                        "role", "user",
-                        "content", Map.of("type", "text", "text", "Review " + arguments.get("topic")))));
-          });
+          arguments ->
+              Map.of(
+                  "messages",
+                  List.of(
+                      Map.of(
+                          "role", "user",
+                          "content", Map.of("type", "text", "text", "Review " + arguments.get("topic"))))));
 
       server.serveStdio(System.in, System.out); // JSON-RPC over stdin/stdout
     }

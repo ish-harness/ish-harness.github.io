@@ -19,12 +19,11 @@ store the same records in a database or service it already operates.
 
 ```python
 import asyncio
-from ish import Agent, SQLiteLogger
+from ish import Agent, PersistenceStore
 
 
 async def main() -> None:
-    persistence = SQLiteLogger(db_path="./data/traces.db")
-    await persistence.initialize()
+    persistence = PersistenceStore(path="./data/traces.db")
 
     agent = Agent(
         name="audited_assistant",
@@ -32,12 +31,12 @@ async def main() -> None:
         persistence=persistence,
     )
     try:
-        result = await agent.run("Summarize today's deployment checklist.")
+        result = await agent.run_async("Summarize today's deployment checklist.")
         print(result.content)
-        await persistence.flush()
+        persistence.flush()
     finally:
         agent.close()
-        await persistence.close()
+        persistence.close()
 
 
 asyncio.run(main())
@@ -57,7 +56,7 @@ const store = new PersistenceStore(client, {
 const agent = new Agent();
 
 try {
-  const result = await agent.run("Summarize today's deployment checklist.", {
+  const result = await agent.runAsync("Summarize today's deployment checklist.", {
     name: "audited_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     persistence_handle: store.handle,
@@ -114,7 +113,7 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 		AgentName:         new("audited_assistant"),
-		Model:             &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		PersistenceHandle: &store.Handle,
 		UserPrompt:        new("Summarize today's deployment checklist."),
 	}})
@@ -142,7 +141,7 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "audited_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     PersistenceHandle = store.Handle,
     UserPrompt = "Summarize today's deployment checklist.",
 });
@@ -171,7 +170,7 @@ try (var client = IshClient.load();
          .provider("openai_chat")
          .agentName("audited_assistant")
          .persistenceHandle(store.handle())) {
-  var result = client.runAgent(request);
+  var result = client.run(request);
   store.flush();
   System.out.println(result.path("content").asText());
 }
@@ -252,8 +251,7 @@ For a database-file example for each store, see [Short-Term Dialogue](../memory/
 
 ## Use another storage backend
 
-The built-in backend is SQLite (`SQLiteLogger` in Python, `PersistenceStore` in
-the other SDKs). To use PostgreSQL, SQL Server, Redis, or another
+The built-in backend is SQLite (`PersistenceStore` in every SDK). To use PostgreSQL, SQL Server, Redis, or another
 application-managed backend, implement a
 [custom storage connector](./enterprise-sql).
 

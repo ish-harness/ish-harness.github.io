@@ -16,7 +16,7 @@ continues from the saved snapshot.
 The flow has two halves:
 
 1. **Pause.** A tool marked `requires_approval` stops the run and saves a
-   snapshot. Python raises `ApprovalRequired`, which carries the
+   snapshot. Python raises `ApprovalRequiredError`, which carries the
    `snapshot_id`.
 2. **Resume.** Rust's approval-resume operations inspect the snapshot, claim
    it, record the decision, and mark the attempt finished. Your application
@@ -29,7 +29,7 @@ Give the agent a persistence store so the snapshot outlives the process:
 ```python
 import asyncio
 
-from ish import Agent, ApprovalRequired, SQLiteLogger, tool
+from ish import Agent, ApprovalRequiredError, PersistenceStore, tool
 
 
 @tool(
@@ -48,17 +48,16 @@ async def remove_report(path: str) -> str:
 
 
 async def main() -> None:
-    store = SQLiteLogger(db_path="./data/traces.db")
-    await store.initialize()
+    store = PersistenceStore(path="./data/traces.db")
     agent = Agent(name="cleaner", model="gpt-4o-mini", tools=[remove_report], persistence=store)
     try:
-        result = await agent.run("Remove the temporary report.")
+        result = await agent.run_async("Remove the temporary report.")
         print(result.content)
-    except ApprovalRequired as signal:
+    except ApprovalRequiredError as signal:
         print(f"Review the pending action for snapshot {signal.snapshot_id}")
     finally:
         agent.close()
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -86,8 +85,8 @@ agent from the returned state.
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
-Python exposes the same operations through `ApprovalResumeSupport` in
-`ish.integrations` (`inspect`, `begin`, `save_progress`, `finish`, `settle`).
+Python exposes the same operations through `ApprovalResumeSession(snapshot_id, ...)`
+(`inspect`, `state`, `save_progress`, `finish`, `settle`).
 When you serve an agent with the Python HTTP server, `POST /resume/{snapshot_id}`
 (or `POST /v1/approvals/{snapshot_id}`) with `{"approved": bool, "feedback": ...}`
 calls the served agent's own `resume(snapshot_id, approved, feedback)` method.
@@ -96,30 +95,35 @@ calls the served agent's own `resume(snapshot_id, approved, feedback)` method.
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ApprovalResumeSupport, IshClient, PersistenceStore } from "ish-harness";
+import { ApprovalResumeSession, IshClient, PersistenceStore } from "ish-harness";
 
 const client = new IshClient();
 const store = new PersistenceStore(client, {
   path: "./data/traces.db",
   mode: "DiskSync",
 });
-const approval = new ApprovalResumeSupport(client, store.handle);
+const approval = new ApprovalResumeSession(
+  client,
+  {
+    snapshotId: "snap_01",
+    approved: false,
+    feedback: "Keep the report and explain why it is no longer needed.",
+  },
+  store,
+);
 
-const inspection = approval.inspect("snap_01", {
+const inspection = approval.inspect({
   verifyEnvironment: true,
   onDrift: "warn",
   baseDir: ".",
 });
 if (!inspection.blocked) {
-  const session = approval.begin("snap_01", {
-    approved: false,
-    feedback: "Keep the report and explain why it is no longer needed.",
-  });
-  // Continue the agent from session.plan; record progress with approval.saveProgress(...).
-  console.log(session.plan);
-  approval.finish(session, "completed");
+  // Continue the agent from the plan in approval.state(); record progress with approval.saveProgress(...).
+  console.log(approval.state());
+  approval.finish({ status: "completed" });
 }
 
+approval.close();
 store.close();
 client.close();
 ```

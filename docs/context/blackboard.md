@@ -40,7 +40,7 @@ async def main() -> None:
         instructions="Use the context tools to check the case status and invoice total.",
         context=context,
     )
-    result = await agent.run("Summarize the current case information.")
+    result = await agent.run_async("Summarize the current case information.")
     print(result.content)
 
 
@@ -55,17 +55,19 @@ import { Agent, ContextStore, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const context = new ContextStore(client);
-let rev = context.set("case_status", "under_review", { author: "coordinator" });
-context.set("invoice_total", 1250.0, { author: "coordinator" });
+let rev = context.set({ key: "case_status", value: "under_review", author: "coordinator" });
+context.set({ key: "invoice_total", value: 1250.0, author: "coordinator" });
 
 // Only update if the value has not changed since it was read.
-rev = context.set("case_status", "ready_for_audit", {
+rev = context.set({
+  key: "case_status",
+  value: "ready_for_audit",
   author: "coordinator",
   expectedRev: rev,
 });
 
 const agent = new Agent();
-const result = await agent.run("Summarize the current case information.", {
+const result = await agent.runAsync("Summarize the current case information.", {
   name: "reviewer",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions:
@@ -148,7 +150,7 @@ func main() {
 		Context: store,
 		Request: ish.AgentRunRequest{
 			AgentName:    new("reviewer"),
-			Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use the context tools to check the case status and invoice total."),
 			UserPrompt:   new("Summarize the current case information."),
 		},
@@ -183,7 +185,7 @@ context.Set(new ContextSetRequest
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "reviewer",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use the context tools to check the case status and invoice total.",
     UserPrompt = "Summarize the current case information.",
     Context = context,
@@ -217,7 +219,7 @@ try (var client = IshClient.load();
           .agentName("reviewer")
           .provider("openai_chat")
           .context(context);
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```
@@ -262,8 +264,8 @@ sequenceDiagram
 ## Attaching Blackboard context across the 6 SDKs
 
 All six SDKs expose `ContextStore` through shared Rust operations; method
-signatures and return shapes vary by language (in Python, `ContextStore` and
-`Context` name the same class). Go, C#, and Java take typed request objects,
+signatures and return shapes vary by language (Python has only
+`ContextStore`; there is no `Context` alias). Go, C#, and Java take typed request objects,
 such as `ContextSetRequest`, for each operation.
 
 When a `ContextStore` is attached to an agent, it exposes tools for searching,
@@ -325,26 +327,32 @@ import { ContextStore, DocumentIndex, IshClient } from "ish-harness";
 const client = new IshClient();
 const source = '{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}';
 
-const index = new DocumentIndex(client, source);
+const index = new DocumentIndex(client, { source });
 console.log(index.inspect());
-console.log(index.search("ledger retry", 4));
-console.log(index.compare([
-  { label: "service", query: "ledger" },
-  { label: "errors", query: "503" },
-], 1));
+console.log(index.search({ query: "ledger retry", limit: 4 }));
+console.log(index.compare({
+  queries: [
+    { label: "service", query: "ledger" },
+    { label: "errors", query: "503" },
+  ],
+  limitEach: 1,
+}));
 console.log(index.read({ path: "$.service.retries" }));
 console.log(index.stats());
 index.close();
 
 const store = new ContextStore(client);
-store.set("config", source);
-console.log(store.inspectDocument("config"));
-console.log(store.searchDocument("config", "ledger retry", 4));
-console.log(store.compareDocument("config", [
-  { label: "service", query: "ledger" },
-  { label: "errors", query: "503" },
-]));
-console.log(store.readDocument("config", { path: "$.service.retries" }));
+store.set({ key: "config", value: source });
+console.log(store.inspectDocument({ key: "config" }));
+console.log(store.searchDocument({ key: "config", query: "ledger retry", limit: 4 }));
+console.log(store.compareDocument({
+  key: "config",
+  queries: [
+    { label: "service", query: "ledger" },
+    { label: "errors", query: "503" },
+  ],
+}));
+console.log(store.readDocument({ key: "config", path: "$.service.retries" }));
 store.close();
 client.close();
 ```

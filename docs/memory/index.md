@@ -42,9 +42,9 @@ print(mem.get("deployment_review", scope="agent"))
 import { IshClient, MemoryStore } from "ish-harness";
 
 const client = new IshClient();
-const mem = new MemoryStore(client);
-mem.store("deployment_review", "Check migrations before rollout", "agent");
-console.log(mem.get("deployment_review", "agent"));
+const mem = new MemoryStore(client, { defaultScope: "agent" });
+mem.store({ key: "deployment_review", content: "Check migrations before rollout" });
+console.log(mem.get({ key: "deployment_review" }));
 mem.close();
 client.close();
 ```
@@ -136,24 +136,17 @@ to `./data/agent-state.sqlite3`; the file and its parent directory are created
 by the SQLite persistence layer as needed:
 
 ```python
-import asyncio
-from ish import MemoryStore, SQLiteLogger
+from ish import MemoryStore, PersistenceStore
 
-
-async def main() -> None:
-    store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
-    await store.initialize()
-    memory = MemoryStore(
-        persistence=store, namespace="deployment-reviewer", scope="agent"
-    )
-    try:
-        memory.store("deployment_review", "Check migrations before rollout")
-    finally:
-        memory.close()
-        await store.close()
-
-
-asyncio.run(main())
+store = PersistenceStore(path="./data/agent-state.sqlite3")
+memory = MemoryStore(
+    persistence=store, namespace="deployment-reviewer", default_scope="agent"
+)
+try:
+    memory.store("deployment_review", "Check migrations before rollout")
+finally:
+    memory.close()
+    store.close()
 ```
 
 On a later process start, open the same database file and recreate the memory
@@ -170,7 +163,7 @@ is not required by the store.
 
 | SDK | Durable constructor |
 | --- | --- |
-| Python | `MemoryStore(persistence=store, namespace="deployment-reviewer", scope="agent")` |
+| Python | `MemoryStore(persistence=store, namespace="deployment-reviewer", default_scope="agent")` |
 | TypeScript | `new MemoryStore(client, "agent", { persistence: store, namespace: "deployment-reviewer" })` |
 | Go | `ish.NewMemoryStore(client, ish.MemoryCreateRequest{DefaultScope: new("agent"), Namespace: new("deployment-reviewer")}, store)` |
 | C# | `new MemoryStore(client, new MemoryCreateRequest { DefaultScope = "agent", Namespace = "deployment-reviewer" }, store)` |

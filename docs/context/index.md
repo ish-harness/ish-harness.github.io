@@ -37,8 +37,8 @@ import { ContextStore, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const context = new ContextStore(client);
-const rev = context.set("case_status", "under_review", { author: "coordinator" });
-console.log(context.get("case_status")?.value, "rev:", rev);
+const rev = context.set({ key: "case_status", value: "under_review", author: "coordinator" });
+console.log(context.get({ key: "case_status" })?.value, "rev:", rev);
 context.close();
 client.close();
 ```
@@ -132,7 +132,7 @@ try (var client = IshClient.load();
 stable namespace. Durable mode stores portable JSON entries through Rust's
 shared persistence engine. With SQLite, those entries are stored in the
 `app_records` table under the `context_entries` collection in the database file
-opened by `SQLiteLogger` / `PersistenceStore`. With a `StorageConnector`, they
+opened by `PersistenceStore`. With a `StorageConnector`, they
 are written to the connector's configured database or record service under the
 same logical collection.
 
@@ -144,21 +144,20 @@ For example, in Python, this persists portable context values in
 after a restart to restore them:
 
 ```python
-import asyncio
-from ish import ContextStore, SQLiteLogger
+from ish import ContextStore, PersistenceStore
 
 
-async def main():
-    store = SQLiteLogger(db_path="./data/agent-state.sqlite3")
-    await store.initialize()
+def main():
+    store = PersistenceStore(path="./data/agent-state.sqlite3")
     context = ContextStore(persistence=store, namespace="tenant-42")
     try:
         context.set("case_status", {"state": "under_review"})
     finally:
-        await store.close()
+        context.close()
+        store.close()
 
 
-asyncio.run(main())
+main()
 ```
 
 The default `ContextStore()` constructor does not create a database or persist
@@ -168,7 +167,7 @@ it only configures the rooted file area.
 | SDK | Durable constructor |
 | --- | --- |
 | Python | `ContextStore(persistence=store, namespace="tenant-42")` |
-| TypeScript | `new ContextStore(client, "./artifacts", { persistence: store, namespace: "tenant-42" })` |
+| TypeScript | `new ContextStore(client, { storageDir: "./artifacts", namespace: "tenant-42" }, store)` |
 | Go | `ish.NewContextStore(client, ish.ContextCreateRequest{StorageDir: new("./artifacts"), Namespace: new("tenant-42")}, store)` |
 | C# | `new ContextStore(client, new ContextCreateRequest { StorageDir = "./artifacts", Namespace = "tenant-42" }, store)` |
 | Java | `new ContextStore(client.ops(), ContextCreateRequest.builder().storageDir("./artifacts").namespace("tenant-42").build(), store)` |
@@ -245,7 +244,7 @@ the prompt explicitly.
 | --- | --- | --- | --- |
 | Continue short-term dialogue | Session history | User, assistant, and tool messages | Saved when a persistence store and `session_id` are supplied; otherwise current agent/run state |
 | Share facts and documents | `ContextStore` (Blackboard) | Named JSON values and searchable documents | In memory by default; optionally durable in a persistence store under a namespace |
-| Exchange updates between workers | `SharedScratchpad` | Small values with conflict-resolving updates | In memory; synchronize or persist explicitly |
+| Exchange updates between workers | `Scratchpad` | Small values with conflict-resolving updates | In memory; synchronize or persist explicitly |
 | Notify an agent or queue work | `EventBus` / mailbox | Events and targeted messages | EventBus is process-local; SQLite mailbox survives restart |
 | Recall scoped facts | `MemoryStore` | Searchable notes by scope | In memory by default; optionally durable in a persistence store under a namespace |
 | Load repository guidance | `AgentsMdMemory` | `AGENTS.md` instructions and recorded pitfalls | Repository file on disk |

@@ -46,7 +46,7 @@ const options: AgentOptions = {
   compaction_turn_threshold: 12,
   context_window_tokens: 32_768,
 };
-const result = await agent.run("Continue the current task.", options);
+const result = await agent.runAsync("Continue the current task.", options);
 console.log(result.content);
 agent.close();
 ```
@@ -76,7 +76,7 @@ let agent = Agent::builder(Arc::new(model))
 
 ```go
 result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
-	Model:                   &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:                   &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt:            new("Help with the task and preserve important facts from the conversation."),
 	UserPrompt:              new("Continue the current task."),
 	ContextCompaction:       new(true),
@@ -94,7 +94,7 @@ using Ish.Harness;
 using var client = new IshClient();
 var result = client.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Help with the task and preserve important facts from the conversation.",
     UserPrompt = "Continue the current task.",
     ContextCompaction = true,
@@ -119,7 +119,7 @@ try (var client = IshClient.load();
              .contextCompaction(true)
              .compactionTurnThreshold(12)
              .contextWindowTokens(32_768)) {
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```
@@ -152,8 +152,7 @@ Every SDK also exposes the standalone Rust message compactor:
 
 | SDK | Entry point |
 | --- | --- |
-| Python, TypeScript | `ContextCompactor.compact` |
-| Go, C#, Java | The `context.compact_messages` operation (`ContextCompactMessages` / `contextCompactMessages`) |
+| Python, TypeScript, Go, C#, Java | `ContextCompactor.compact` (the `context.compact_messages` operation) |
 | Rust | `ish_harness::context::compact_messages` and `compact_messages_recoverable` |
 
 Defaults are `max_messages = 40`, `keep_first = 2`, and `keep_last = 20`.
@@ -162,14 +161,16 @@ Defaults are `max_messages = 40`, `keep_first = 2`, and `keep_last = 20`.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ChatMessage, ContextCompactor
+from ish import ContextCompactor
 
 messages = [
-    ChatMessage(role="user", content="first"),
-    ChatMessage(role="assistant", content="middle"),
-    ChatMessage(role="user", content="last"),
+    {"role": "user", "content": "first"},
+    {"role": "assistant", "content": "middle"},
+    {"role": "user", "content": "last"},
 ]
-compacted = ContextCompactor.compact(messages, max_messages=2, keep_first=1, keep_last=1)
+compacted = ContextCompactor().compact(
+    messages=messages, max_messages=2, keep_first=1, keep_last=1
+)
 ```
 
   </TabItem>
@@ -179,15 +180,16 @@ compacted = ContextCompactor.compact(messages, max_messages=2, keep_first=1, kee
 import { ContextCompactor, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const compacted = ContextCompactor.compact(
-  client,
-  [
+const compacted = new ContextCompactor(client).compact({
+  messages: [
     { role: "user", content: "first" },
     { role: "assistant", content: "middle" },
     { role: "user", content: "last" },
   ],
-  { max_messages: 2, keep_first: 1, keep_last: 1 },
-);
+  maxMessages: 2,
+  keepFirst: 1,
+  keepLast: 1,
+});
 client.close();
 ```
 
@@ -210,7 +212,7 @@ let compacted = compact_messages(messages, 2, 1, 1);
   <TabItem value="go" label="Go">
 
 ```go
-compacted, err := client.ContextCompactMessages(ish.ContextCompactMessagesRequest{
+compacted, err := ish.NewContextCompactor(client).Compact(ish.ContextCompactMessagesRequest{
 	Messages: []ish.ContextCompactMessagesRequestMessagesItem{
 		{Role: "user", Content: new("first")},
 		{Role: "assistant", Content: new("middle")},
@@ -233,7 +235,7 @@ fmt.Println(string(*compacted)) // the compacted messages as JSON
 using Ish.Harness;
 
 using var client = new IshClient();
-var compacted = client.ContextCompactMessages(new ContextCompactMessagesRequest
+var compacted = new ContextCompactor(client).Compact(new ContextCompactMessagesRequest
 {
     Messages =
     [
@@ -253,12 +255,13 @@ Console.WriteLine(compacted); // the compacted messages as JSON
 
 ```java
 import io.github.ishharness.ContextCompactMessagesRequest;
+import io.github.ishharness.ContextCompactor;
 import io.github.ishharness.ContextCompactMessagesRequestMessagesItem;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
 try (var client = IshClient.load()) {
-  var compacted = client.ops().contextCompactMessages(ContextCompactMessagesRequest.builder()
+  var compacted = new ContextCompactor(client.ops()).compact(ContextCompactMessagesRequest.builder()
       .messages(List.of(
           ContextCompactMessagesRequestMessagesItem.builder().role("user").content("first").build(),
           ContextCompactMessagesRequestMessagesItem.builder().role("assistant").content("middle").build(),

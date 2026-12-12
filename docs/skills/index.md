@@ -20,10 +20,10 @@ pass the catalog's handle on the agent request (`SkillCatalogHandle` /
 
 ```python
 import asyncio
-from ish import Agent, SkillRegistry
+from ish import Agent, SkillCatalog
 
-registry = SkillRegistry()
-registry.add_search_path("./my-skills")
+registry = SkillCatalog()
+registry.add_search_path(path="./my-skills")
 
 agent = Agent(
     name="repository_helper",
@@ -34,7 +34,7 @@ agent = Agent(
 
 async def main() -> None:
     try:
-        result = await agent.run("Review the repository using relevant skills.")
+        result = await agent.run_async("Review the repository using relevant skills.")
         print(result.content)
     finally:
         agent.close()
@@ -50,10 +50,10 @@ import { Agent, IshClient, SkillCatalog } from "ish-harness";
 
 const client = new IshClient();
 const catalog = new SkillCatalog(client);
-catalog.addSearchPath("./my-skills");
+catalog.addSearchPath({ path: "./my-skills" });
 
 const agent = new Agent();
-const result = await agent.run("Review the repository using relevant skills.", {
+const result = await agent.runAsync("Review the repository using relevant skills.", {
   name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   skill_catalog: catalog,
@@ -117,7 +117,7 @@ if _, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./m
 result, err := client.Run(context.Background(), ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:          new("repository_helper"),
-		Model:              &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:              &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt:         new("Review the repository using relevant skills."),
 		SkillCatalogHandle: &catalog.Handle,
 		MaxActiveSkills:    new(int64(5)),
@@ -142,7 +142,7 @@ catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./my-skills" });
 using var request = new AgentRunRequest
 {
     AgentName = "repository_helper",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Review the repository using relevant skills.",
     SkillCatalogHandle = catalog.Handle,
     MaxActiveSkills = 5,
@@ -169,7 +169,7 @@ try (var client = IshClient.load();
          .agentName("repository_helper")) {
     catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./my-skills").build());
     request.skillCatalogHandle(catalog.handle()).maxActiveSkills(5);
-    var result = client.runAgent(request);
+    var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
 ```
@@ -241,4 +241,4 @@ Create a folder with a `SKILL.md` file. Add a short YAML header with a unique `n
 
 ## Use skills in an agent
 
-Add the skill folder to a `SkillCatalog` or Python `SkillRegistry`, then attach that catalog (or, in Go, C#, and Java, its handle) to the agent. The agent can search the compact catalog, read a skill when it is relevant, and activate its instructions. Use `max_active_skills` to limit active skills and `requires_skill` to gate tools. See [using skills with agents](./agent-integration) for SDK examples and activation behavior.
+Add the skill folder to a `SkillCatalog`, then attach that catalog (or, in Go, C#, and Java, its handle) to the agent. The agent can search the compact catalog, read a skill when it is relevant, and activate its instructions. Use `max_active_skills` to limit active skills and `requires_skill` to gate tools. See [using skills with agents](./agent-integration) for SDK examples and activation behavior.

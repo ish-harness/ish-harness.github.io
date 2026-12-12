@@ -61,7 +61,7 @@ const options: AgentOptions = {
   tombstone_observations: true,
   tombstone_threshold: 150,
 };
-const result = await agent.run("Review the latest logs.", options);
+const result = await agent.runAsync("Review the latest logs.", options);
 console.log(result.content);
 agent.close();
 ```
@@ -98,7 +98,7 @@ let agent = Agent::builder(Arc::new(model))
 
 ```go
 result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
-	Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt: new("Inspect logs and report the relevant findings."),
 	UserPrompt:   new("Review the latest logs."),
 	// ContextOffload takes the Rust schema's keys.
@@ -123,7 +123,7 @@ using Ish.Harness;
 using var client = new IshClient();
 var result = client.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect logs and report the relevant findings.",
     UserPrompt = "Review the latest logs.",
     ContextOffload = new ContextOffloadOptions
@@ -157,7 +157,7 @@ try (var client = IshClient.load();
              .contextOffload(32_000, ".offload", 800)
              .tombstoneObservations(true)
              .tombstoneThreshold(150)) {
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```

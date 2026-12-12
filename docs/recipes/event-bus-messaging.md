@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 Use the Rust event bus to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
 
-Python, TypeScript and Rust wrap it in an `EventBus` class. Go, C# and Java use an events handle from `EventsCreateHandle` and read a subscription with `EventsPoll` (`eventsCreateHandle` and `eventsPoll` in Java).
+Every SDK wraps it in an `EventBus` class (`ish.NewEventBus` in Go) that owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
 
 ```mermaid
 flowchart LR
@@ -35,13 +35,14 @@ from ish import EventBus
 
 def main() -> None:
     bus = EventBus()
-    subscription = bus.subscribe("build.*")
+    subscription = bus.subscribe(pattern="build.*")
 
-    bus.publish_sync("build.api", {"status": "complete", "artifact": "api-v2"}, source="builder")
-    bus.publish_sync("build.web", {"status": "complete", "artifact": "web-v2"}, source="builder")
+    bus.publish("build.api", payload={"status": "complete", "artifact": "api-v2"}, source="builder")
+    bus.publish("build.web", payload={"status": "complete", "artifact": "web-v2"}, source="builder")
 
     page = bus.poll(subscription)
-    print("Received events:", page)
+    print("Received events:", page["messages"])
+    bus.close()
 
 
 main()
@@ -57,12 +58,12 @@ const client = new IshClient();
 const bus = new EventBus(client);
 
 try {
-  const subscription = bus.subscribe("build.*");
-  bus.publish("build.api", { status: "complete", artifact: "api-v2" }, "builder");
-  bus.publish("build.web", { status: "complete", artifact: "web-v2" }, "builder");
+  const subscription = bus.subscribe({ pattern: "build.*" });
+  bus.publish({ topic: "build.api", payload: { status: "complete", artifact: "api-v2" }, source: "builder" });
+  bus.publish({ topic: "build.web", payload: { status: "complete", artifact: "web-v2" }, source: "builder" });
 
-  const page = bus.poll(subscription);
-  console.log("Received events:", page);
+  const page = bus.poll({ subscription });
+  console.log("Received events:", page.messages);
 } finally {
   bus.close();
   client.close();
@@ -116,7 +117,7 @@ func main() {
 	}
 	defer client.Close()
 
-	bus, _, err := client.EventsCreateHandle(ish.EventsCreateRequest{})
+	bus, err := ish.NewEventBus(client, ish.EventsCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func main() {
 		Source:  new("builder"),
 	})
 
-	page, err := client.EventsPoll(ish.EventsPollRequest{Subscription: subscription.Subscription})
+	page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -154,9 +155,9 @@ using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var bus = client.EventsCreateHandle(new EventsCreateRequest());
+using var bus = new EventBus(client, new EventsCreateRequest());
 
-var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" }).Subscription!;
+var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
 
 bus.Publish(new EventsPublishRequest
 {
@@ -171,7 +172,7 @@ bus.Publish(new EventsPublishRequest
     Source = "builder",
 });
 
-var page = client.EventsPoll(new EventsPollRequest { Subscription = subscription });
+var page = bus.Poll(new EventsPollRequest { Subscription = subscription });
 Console.WriteLine($"Received events: {string.Join(", ", page.Messages)}");
 ```
 
@@ -180,6 +181,8 @@ Console.WriteLine($"Received events: {string.Join(", ", page.Messages)}");
 
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.EventBus;
+import io.github.ishharness.EventsCreateRequest;
 import io.github.ishharness.EventsPollRequest;
 import io.github.ishharness.EventsPublishRequest;
 import io.github.ishharness.EventsSubscribeRequest;
@@ -189,9 +192,8 @@ public class EventBusMessagingRecipe {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
     try (var client = IshClient.load();
-         var bus = client.ops().eventsCreateHandle()) {
-      String subscription = bus.subscribe(
-          EventsSubscribeRequest.builder().pattern("build.*").build()).subscription();
+         var bus = new EventBus(client.ops(), EventsCreateRequest.builder().build())) {
+      String subscription = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
 
       bus.publish(EventsPublishRequest.builder()
           .topic("build.api")
@@ -204,8 +206,7 @@ public class EventBusMessagingRecipe {
           .source("builder")
           .build());
 
-      var page = client.ops().eventsPoll(
-          EventsPollRequest.builder().subscription(subscription).build());
+      var page = bus.poll(EventsPollRequest.builder().subscription(subscription).build());
       System.out.println("Received events: " + page.messages());
     }
   }

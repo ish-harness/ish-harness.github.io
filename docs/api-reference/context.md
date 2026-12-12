@@ -18,8 +18,7 @@ import TabItem from '@theme/TabItem';
 
 Every SDK calls the same Rust-backed operations for this state. Method names,
 signatures, and return shapes differ by language, so this overview does not
-claim complete parity across SDKs. Python also keeps `Context` as an older name
-for `ContextStore`.
+claim complete parity across SDKs.
 
 See [Context storage](../context) for the database-backed constructor and
 [SQLite WAL](../persistence/sqlite-wal) for the tables used when persistence is
@@ -36,7 +35,7 @@ from ish import ContextStore
 
 context = ContextStore()
 rev = context.set("case_status", "under_review", author="coordinator")
-print(rev, context.get("case_status"))
+print(rev, context.get("case_status")["value"])
 ```
 
   </TabItem>
@@ -47,8 +46,8 @@ import { ContextStore, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const context = new ContextStore(client);
-const rev = context.set("case_status", "under_review", { author: "coordinator" });
-console.log(context.get("case_status")?.value, rev);
+const rev = context.set({ key: "case_status", value: "under_review", author: "coordinator" });
+console.log(context.get({ key: "case_status" })?.value, rev);
 
 context.close();
 client.close();
@@ -135,10 +134,10 @@ flowchart LR
 
 `set` returns the new revision. What `get` returns depends on the language:
 
-- **Python** returns the decoded value directly. Metadata and `revision` are
-  exposed through `list_entries()`.
-- **TypeScript and Rust** return the `ContextEntry` record (`value`,
-  `revision`, `author`, `description`, `timestamp`).
+- **Python** returns the entry as a dict (`value`, `revision`, `author`,
+  `description`, `timestamp`, `key`), or `None` when the key is absent.
+- **TypeScript** takes a `{ key }` request and returns the entry object with the
+  same fields, or `null`. **Rust** returns the `ContextEntry` record.
 - **Go, C#, and Java** take a `ContextGetRequest` and return the typed
   `ContextGetResponseEntry` with the same fields. Go and C# return `nil` /
   `null` when the key is absent.
@@ -175,16 +174,13 @@ held by Rust. For other kinds of state, use the dedicated stores:
 
 - **Large or binary payloads.** [`BlobTable`](../context/scratchpad-and-storage)
   stores content-addressed bytes referenced by `$BLOB:<sha256>` handles. It is
-  `BlobTable` in Python, TypeScript, and Rust, and the `data.blob.create` handle
-  (`DataBlobCreateHandle` / `dataBlobCreateHandle`) in Go, C#, and Java.
-- **Opaque byte objects by reference.** The Rust-backed `ObjectTable`
-  (TypeScript and Rust) is the `data.object.create` handle (`DataObjectCreateHandle` /
-  `dataObjectCreateHandle`) in Go, C#, and Java.
+  `BlobTable` in every SDK (`ish.NewBlobTable` in Go).
+- **Opaque byte objects by reference.** The Rust-backed `ObjectTable` is
+  available in every SDK (`ish.NewObjectTable` in Go).
 - **Multi-writer state.** Use a last-writer-wins scratchpad when independent
   writers need `(timestamp, node_id)` convergence instead of strict revision
-  checks: `SharedScratchpad` in Python, `LwwScratchpad` in TypeScript and
-  Rust, and `ScratchpadCreateHandle` / `scratchpadCreateHandle` in Go, C#, and
-  Java.
+  checks: `Scratchpad` in every SDK (`ish.NewScratchpad` in Go) and
+  `LwwScratchpad` in Rust.
 
 See [context architecture](../context), [Blackboard and progressive retrieval](../context/blackboard),
 [scratchpad and storage](../context/scratchpad-and-storage), and

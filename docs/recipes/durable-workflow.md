@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 When a multi-step job calls external APIs or writes state, restarting from scratch can duplicate side effects. A durable workflow persists each completed step (`workflow_id` + `step_key` + input) to SQLite WAL. Re-running after a crash replays the saved outputs without re-executing completed steps.
 
-Python and TypeScript use the `DurableWorkflow` class. Rust builds a declarative `Workflow` and runs it with `run_declarative`. Go, C# and Java run each host step through `WorkflowCallbackStepRunHandler` (`workflowCallbackStepRunHandler` in Java) against a persistence store.
+Python builds a workflow graph on `DurableWorkflow`, so one run replays every completed step. TypeScript, Go, C#, and Java run each host step with `DurableWorkflow.runHostStep` (blocking) or `runHostStepAsync` (`RunHostStep` and `RunHostStepAsync` in Go and C#) against a persistence store. Rust builds a declarative `Workflow` and runs it with `run_declarative`.
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
 ```python
 import asyncio
 import os
-from ish import DurableWorkflow, SQLiteLogger
+from ish import DurableWorkflow, PersistenceStore
 
 calls = 0
 
@@ -45,24 +45,27 @@ async def load_record(state: dict) -> dict:
     return {**state, "record": {"id": state["record_id"], "status": "ready"}}
 
 
-def build_pipeline(store: SQLiteLogger) -> DurableWorkflow:
-    wf = DurableWorkflow(persistence=store, workflow_id="run-123", entry="load_record")
-    wf.add_step("load_record", load_record).add_edge("load_record", "END")
-    return wf
+def build_pipeline(store: PersistenceStore) -> DurableWorkflow:
+    return (
+        DurableWorkflow.with_persistence_store(store, "run-123")
+        .entry("load_record")
+        .add_step("load_record", load_record)
+        .add_edge("load_record", "END")
+    )
 
 
 async def main() -> None:
     os.makedirs("./data", exist_ok=True)
-    store = SQLiteLogger(db_path="./data/workflow.db")
+    store = PersistenceStore(path="./data/workflow.db")
     try:
-        first = await build_pipeline(store).run({"record_id": "rec-123"})
+        first = await build_pipeline(store).run_async({"record_id": "rec-123"})
         # A restarted process rebuilds the same workflow_id and replays saved steps.
-        replayed = await build_pipeline(store).run({"record_id": "rec-123"})
+        replayed = await build_pipeline(store).run_async({"record_id": "rec-123"})
         print("First run:", first)
         print("Replayed run:", replayed)
         print("load_record executed", calls, "time(s)")
     finally:
-        await store.close()
+        store.close()
 
 
 asyncio.run(main())
@@ -78,28 +81,17 @@ import { DurableWorkflow, IshClient } from "ish-harness";
 async function main(): Promise<void> {
   fs.mkdirSync("./data", { recursive: true });
   const client = new IshClient();
-  const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
+  const wf = new DurableWorkflow(client, "run-123", { path: "./data/workflow.db" });
 
-  const options = { stepKey: "load-rec-123" };
-  const input = { record_id: "rec-123" };
+  const step = { stepName: "load_record", stepKey: "load-rec-123", input: { record_id: "rec-123" } };
 
   try {
-    const first = await wf.runHostStep(
-      "load_record",
-      input,
-      async () => ({ id: "rec-123", status: "ready" }),
-      options,
-    );
+    const first = await wf.runHostStepAsync(step, async () => ({ id: "rec-123", status: "ready" }));
 
     // Same workflow ID, step key, and input returns the stored output without re-running.
-    const replayed = await wf.runHostStep(
-      "load_record",
-      input,
-      async () => {
-        throw new Error("Should not execute on replay");
-      },
-      options,
-    );
+    const replayed = await wf.runHostStepAsync(step, async () => {
+      throw new Error("Should not execute on replay");
+    });
 
     console.log("First:", first);
     console.log("Replayed:", replayed);
@@ -201,16 +193,20 @@ func main() {
 	}
 	defer store.Close()
 
+	wf, err := ish.NewDurableWorkflowWithPersistenceStore(store, "run-123")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer wf.Close()
+
 	ctx := context.Background()
 	step := ish.WorkflowCallbackStepRunRequest{
-		Handle:     store.Handle,
-		WorkflowId: "run-123",
-		StepName:   "load_record",
-		StepKey:    "load-rec-123",
-		Input:      map[string]any{"record_id": "rec-123"},
+		StepName: "load_record",
+		StepKey:  "load-rec-123",
+		Input:    map[string]any{"record_id": "rec-123"},
 	}
 
-	first, err := client.WorkflowCallbackStepRunHandler(ctx, step, func(_ context.Context, _ any) (any, error) {
+	first, err := wf.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
 		return map[string]any{"id": "rec-123", "status": "ready"}, nil
 	})
 	if err != nil {
@@ -218,7 +214,7 @@ func main() {
 	}
 
 	// Same workflow ID, step key and input: Rust returns the stored output without re-running.
-	replayed, err := client.WorkflowCallbackStepRunHandler(ctx, step, func(_ context.Context, _ any) (any, error) {
+	replayed, err := wf.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
 		return nil, fmt.Errorf("should not execute on replay")
 	})
 	if err != nil {
@@ -246,19 +242,19 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
 
+using var wf = new DurableWorkflow(client, "run-123", store);
+
 var step = new WorkflowCallbackStepRunRequest
 {
-    Handle = store.Handle,
-    WorkflowId = "run-123",
     StepName = "load_record",
     StepKey = "load-rec-123",
     Input = new { record_id = "rec-123" },
 };
 
-var first = client.WorkflowCallbackStepRunHandler(step, _ => new { id = "rec-123", status = "ready" });
+var first = wf.RunHostStep(step, _ => new { id = "rec-123", status = "ready" });
 
 // Same workflow ID, step key and input: Rust returns the stored output without re-running.
-var replayed = client.WorkflowCallbackStepRunHandler(step, _ =>
+var replayed = wf.RunHostStep(step, _ =>
     throw new InvalidOperationException("Should not execute on replay"));
 
 Console.WriteLine($"First: {first.Output}");
@@ -270,6 +266,7 @@ Console.WriteLine($"Replayed: {replayed.Output}");
 
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.DurableWorkflow;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
@@ -286,20 +283,19 @@ public class DurableWorkflowRecipe {
          var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
              .path("./data/workflow.db")
              .mode(PersistenceCreateRequestMode.DISKSYNC)
-             .build())) {
+             .build());
+         var wf = new DurableWorkflow(store, "run-123")) {
       var step = WorkflowCallbackStepRunRequest.builder()
-          .handle(store.handle())
-          .workflowId("run-123")
           .stepName("load_record")
           .stepKey("load-rec-123")
           .input(mapper.createObjectNode().put("record_id", "rec-123"))
           .build();
 
-      var first = client.ops().workflowCallbackStepRunHandler(step, input ->
+      var first = wf.runHostStep(step, input ->
           mapper.createObjectNode().put("id", "rec-123").put("status", "ready"));
 
       // Same workflow ID, step key and input: Rust returns the stored output without re-running.
-      var replayed = client.ops().workflowCallbackStepRunHandler(step, input -> {
+      var replayed = wf.runHostStep(step, input -> {
         throw new IllegalStateException("Should not execute on replay");
       });
 

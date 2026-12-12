@@ -17,8 +17,8 @@ These callbacks are host adapters, not a Python-only interceptor registry:
 
 | Language | Where the callback goes |
 | --- | --- |
-| Python | `native_lifecycle=` on `Agent` |
-| TypeScript | `lifecycle` in the `AgentOptions` passed to `run` / `stream` |
+| Python | `lifecycle=` on `Agent` |
+| TypeScript | `lifecycle` in the `AgentOptions` passed to `runAsync` / `streamAsync` (or `run` / `stream`) |
 | Rust | a `LifecycleObserver` in `RunnerConfig::lifecycle_observer` |
 | Go | `Lifecycle` on `ish.AgentRequest` |
 | C# | `Lifecycle` (or `AsyncLifecycle`) on `AgentRunRequest` |
@@ -42,7 +42,7 @@ def audit_tools(request: dict) -> None:
 agent = Agent(
     name="audited_agent",
     model="gpt-4o-mini",
-    native_lifecycle=audit_tools,
+    lifecycle=audit_tools,
 )
 ```
 
@@ -52,7 +52,7 @@ agent = Agent(
 ```typescript
 import type { AgentOptions } from "ish-harness";
 
-// Pass these options to agent.run(prompt, options).
+// Pass these options to agent.runAsync(prompt, options).
 const options: AgentOptions = {
   name: "audited_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -100,13 +100,13 @@ let config = RunnerConfig {
   <TabItem value="go" label="Go">
 
 ```go
-result, err := ish.NewAgent(client).Run(ctx, ish.AgentRequest{
+result, err := client.Run(ctx, ish.AgentRequest{
 	Request: ish.AgentRunRequest{
 		AgentName:  new("audited_agent"),
-		Model:      &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Run diagnostics."),
 	},
-	Lifecycle: func(request map[string]any) (any, bool, error) {
+	Lifecycle: func(ctx context.Context, request map[string]any) (any, bool, error) {
 		if request["event"] == "before_tool" {
 			ctxMap, _ := request["context"].(map[string]any)
 			fmt.Println("Calling", ctxMap["entity_name"])
@@ -122,10 +122,11 @@ result, err := ish.NewAgent(client).Run(ctx, ish.AgentRequest{
 ```csharp
 using Ish.Harness;
 
+using var ish = new IshClient();
 var request = new AgentRunRequest
 {
     AgentName = "audited_agent",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Run diagnostics.",
     Lifecycle = req =>
     {

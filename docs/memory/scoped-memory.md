@@ -38,8 +38,8 @@ policy = mem.get("deployment_policy", scope="agent")
 print(policy)
 
 # Substring search across scopes
-for entry in mem.search("rollout"):
-    print(f"[{entry.scope}] {entry.key} = {entry.value}")
+for entry in mem.search("rollout")["results"]:
+    print(f"[{entry['scope']}] {entry['key']} = {entry['content']}")
 ```
 
   </TabItem>
@@ -51,15 +51,17 @@ import { IshClient, MemoryStore } from "ish-harness";
 const client = new IshClient();
 const mem = new MemoryStore(client);
 
-mem.store("deployment_policy", "Review migrations before rollout", "agent");
-mem.store("primary_region", "eu-west-1", "project");
-mem.store("rollback_check", "Keep the previous image available", "agent");
-mem.store("service_owner", "platform-team", "project");
+mem.store({ key: "deployment_policy", content: "Review migrations before rollout", scope: "agent" });
+mem.store({ key: "primary_region", content: "eu-west-1", scope: "project" });
+mem.store({ key: "rollback_check", content: "Keep the previous image available", scope: "agent" });
+mem.store({ key: "service_owner", content: "platform-team", scope: "project" });
 
-const policy = mem.get("deployment_policy", "agent");
+const policy = mem.get({ key: "deployment_policy", scope: "agent" });
 console.log(policy);
-const { entries } = mem.search("rollout");
-for (const entry of entries) {
+const { results } = mem.search({ query: "rollout" }) as {
+  results: { scope: string; key: string; content: string }[];
+};
+for (const entry of results) {
   console.log(`[${entry.scope}] ${entry.key} = ${entry.content}`);
 }
 
@@ -251,7 +253,8 @@ The argument order differs by SDK:
 | SDK | Store call |
 | --- | --- |
 | Rust | `MemoryStore::store(scope, key, content)` (scope first) |
-| Python, TypeScript | `store(key, content, scope)` |
+| Python | `store(key, content, scope=...)` |
+| TypeScript | `store({ key, content, scope })` |
 | Go, C#, Java | A `MemoryStoreRequest` with `Key`, `Content`, and `Scope` fields (builder methods in Java) |
 
 An unscoped `get(key)` returns the value from the most recently written scope
@@ -293,8 +296,8 @@ instructions and pass the memory tools on the run:
 
 | SDK | Prompt block | Tools |
 | --- | --- | --- |
-| Python | `mem.get_system_prompt_block()` | `Agent(tools=mem.get_tools())` |
-| TypeScript | `mem.systemPromptBlock()` | `tools: mem.agentTools()` |
+| Python | `mem.get_system_prompt_block()` | `Agent(tools=mem.agent_tools())` |
+| TypeScript | `mem.getSystemPromptBlock()` | `tools: mem.agentTools()` |
 | Go | `mem.GetSystemPromptBlock()` | Decode `mem.AgentTools()` into `[]ish.AgentRunRequestToolsItem` |
 | C# | `mem.GetSystemPromptBlock()` | `AgentTool.FromDescriptors(mem.AgentTools())` |
 | Java | `mem.getSystemPromptBlock()` | Register each `mem.agentTools()` descriptor with `request.operationTool(...)` |
@@ -319,10 +322,10 @@ async def main() -> None:
             "Use saved deployment guidance. Save stable new rollout rules when useful.\n\n"
             + mem.get_system_prompt_block()
         ),
-        tools=mem.get_tools(),
+        tools=mem.agent_tools(),
     )
     try:
-        result = await agent.run("What should be checked before deployment?")
+        result = await agent.run_async("What should be checked before deployment?")
         print(result.content)
     finally:
         agent.close()
@@ -340,13 +343,13 @@ import { Agent, IshClient, MemoryStore } from "ish-harness";
 
 const client = new IshClient();
 const mem = new MemoryStore(client);
-mem.store("deployment_policy", "Review migrations before rollout", "agent");
+mem.store({ key: "deployment_policy", content: "Review migrations before rollout", scope: "agent" });
 
 const agent = new Agent();
-const result = await agent.run("What should be checked before deployment?", {
+const result = await agent.runAsync("What should be checked before deployment?", {
   name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: `Use saved deployment guidance. Save stable new rollout rules when useful.\n\n${mem.systemPromptBlock()}`,
+  instructions: `Use saved deployment guidance. Save stable new rollout rules when useful.\n\n${mem.getSystemPromptBlock()}`,
   tools: mem.agentTools(),
 });
 console.log(result.content);
@@ -432,7 +435,7 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
 		AgentName:    new("assistant"),
-		Model:        &ish.AgentRunRequestModel{Provider: new(ish.AgentRunRequestModelProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use saved deployment guidance. Save stable new rollout rules when useful.\n\n" + promptBlock),
 		Tools:        tools,
 		UserPrompt:   new("What should be checked before deployment?"),
@@ -457,7 +460,7 @@ mem.Store(new MemoryStoreRequest { Key = "deployment_policy", Content = "Review 
 var result = client.Run(new AgentRunRequest
 {
     AgentName = "assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = $"Use saved deployment guidance. Save stable new rollout rules when useful.\n\n{mem.GetSystemPromptBlock()}",
     Tools = AgentTool.FromDescriptors(mem.AgentTools()),
     UserPrompt = "What should be checked before deployment?",
@@ -487,7 +490,7 @@ try (var client = IshClient.load();
   for (var tool : mem.agentTools()) {
     request.operationTool(IshJson.parse(IshJson.text(tool)));
   }
-  var result = client.runAgent(request);
+  var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
 ```

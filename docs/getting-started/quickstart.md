@@ -55,7 +55,7 @@ async def main() -> None:
         max_turns=8,
     )
     try:
-        result = await agent.run(
+        result = await agent.run_async(
             "What is the difference between a list and a tuple in Python?"
         )
         print(result.content)
@@ -76,7 +76,7 @@ import { Agent } from "ish-harness";
 async function main(): Promise<void> {
   const agent = new Agent();
   try {
-    const result = await agent.run(
+    const result = await agent.runAsync(
       "What is the difference between a list and a tuple in Python?",
       {
         name: "assistant",
@@ -145,12 +145,11 @@ func main() {
 	}
 	defer client.Close()
 
-	agent := ish.NewAgent(client)
-	result, err := agent.Run(context.Background(), ish.AgentRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName: new("assistant"),
-			Model: &ish.AgentRunRequestModel{
-				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
+			Model: &ish.ModelConfig{
+				Provider: new(ish.ModelConfigProviderOpenaiChat),
 				Name:     new("gpt-4o-mini"),
 			},
 			SystemPrompt: new("Answer clearly and briefly."),
@@ -175,7 +174,7 @@ using var ish = new IshClient();
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer clearly and briefly.",
     UserPrompt = "What is the difference between a list and a tuple in Python?",
     MaxTurns = 8,
@@ -202,7 +201,7 @@ public final class Quickstart {
           .agentName("assistant")
           .maxTurns(8);
 
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }
@@ -253,7 +252,7 @@ async def main() -> None:
         tools=[lookup_order],
     )
     try:
-        result = await agent.run("Where is order A-104?")
+        result = await agent.run_async("Where is order A-104?")
         print(result.content)
     finally:
         agent.close()
@@ -270,7 +269,7 @@ import { Agent } from "ish-harness";
 
 const agent = new Agent();
 try {
-  const result = await agent.run("Where is order A-104?", {
+  const result = await agent.runAsync("Where is order A-104?", {
     name: "order_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Use the order lookup tool when relevant.",
@@ -394,12 +393,11 @@ func main() {
 		},
 	}
 
-	agent := ish.NewAgent(client)
-	result, err := agent.Run(context.Background(), ish.AgentRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Request: ish.AgentRunRequest{
 			AgentName: new("order_assistant"),
-			Model: &ish.AgentRunRequestModel{
-				Provider: new(ish.AgentRunRequestModelProviderOpenaiChat),
+			Model: &ish.ModelConfig{
+				Provider: new(ish.ModelConfigProviderOpenaiChat),
 				Name:     new("gpt-4o-mini"),
 			},
 			SystemPrompt: new("Use the order lookup tool when relevant."),
@@ -428,7 +426,7 @@ using var schemaDoc = JsonDocument.Parse(
 var result = ish.Run(new AgentRunRequest
 {
     AgentName = "order_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use the order lookup tool when relevant.",
     UserPrompt = "Where is order A-104?",
     Tools =
@@ -470,13 +468,13 @@ public final class OrderAssistant {
               "Where is order A-104?")
           .provider("openai_chat")
           .agentName("order_assistant")
-          .tool(
+          .addTool(IshClient.AgentTool.of(
               "lookup_order",
               "Look up the current status of an order.",
               schema,
-              toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared.");
+              toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
 
-      JsonNode result = ish.runAgent(request);
+      JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
   }

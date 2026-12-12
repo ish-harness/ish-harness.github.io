@@ -9,8 +9,8 @@ import TabItem from '@theme/TabItem';
 
 # SQLite database storage
 
-`SqliteWalLogger` (called `SQLiteLogger` in Python and `PersistenceStore` in
-TypeScript, Go, C#, and Java) stores records in the SQLite database file you
+`SqliteWalLogger` (called `PersistenceStore` in Python, TypeScript, Go, C#, and
+Java) stores records in the SQLite database file you
 configure. SQLite uses a write-ahead log (WAL), a recovery file that helps it
 restore committed changes after an interruption. The database stores traces,
 conversation history, workflow progress, approvals, and namespaced context and
@@ -25,21 +25,14 @@ optional standalone `ish-server` binary also accepts a database path through
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import SQLiteLogger
+from ish import PersistenceStore
 
+store = PersistenceStore(path="./data/traces.db")
 
-async def main() -> None:
-    logger = SQLiteLogger(db_path="./data/traces.db")
-    await logger.initialize()
-
-    await logger.start_trace("tr_example", agent_name="planner", input_prompt="Audit repo")
-    await logger.finish_trace("tr_example", status="completed")
-    await logger.flush()
-    await logger.close()
-
-
-asyncio.run(main())
+store.start_trace(trace_id="tr_example", agent_name="planner", input_prompt="Audit repo")
+store.finish_trace(trace_id="tr_example", status="completed")
+store.flush()
+store.close()
 ```
 
   </TabItem>
@@ -56,7 +49,7 @@ const store = new PersistenceStore(client, {
   overflowPolicy: "Block",
 });
 
-store.startTrace("tr_example", "planner", "Audit repo");
+store.startTrace({ traceId: "tr_example", agentName: "planner", inputPrompt: "Audit repo" });
 store.logSpan({
   spanId: "sp_01",
   traceId: "tr_example",
@@ -65,7 +58,7 @@ store.logSpan({
   durationMs: 12.4,
   output: { count: 4 },
 });
-store.finishTrace("tr_example", "completed");
+store.finishTrace({ traceId: "tr_example", status: "completed" });
 store.flush();
 
 store.close();
@@ -291,9 +284,9 @@ records its duration; adding a write to a buffer does not count as a completed
 commit. The percentile methods summarize those storage samples. They do not
 measure model latency or total agent run time.
 
-`SQLiteLogger` exposes `diagnostics`, `clear_diagnostics()`,
+`PersistenceStore` exposes `diagnostics`, `clear_diagnostics()`,
 `set_diagnostic_capacity()`, and `get_commit_latency_percentiles()` in Python.
-The other SDKs expose corresponding typed methods on `PersistenceStore`. They
+The other SDKs expose the same operations under their own casing. They
 use the same persistence behavior in every language. Host code can also add a
 diagnostic message through `record_diagnostic` or its language-specific name.
 
@@ -311,7 +304,7 @@ Pass the persistence store into agent runs:
 
 | SDK | Setting |
 | --- | --- |
-| Python | `Agent(persistence=logger)` |
+| Python | `Agent(persistence=store)` |
 | TypeScript | `persistence_handle: store.handle` |
 | Go | `AgentRunRequest.PersistenceHandle: &store.Handle` (a `*string`) |
 | C# | `AgentRunRequest.PersistenceHandle = store.Handle` |
