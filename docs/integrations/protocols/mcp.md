@@ -102,7 +102,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -123,9 +122,8 @@ func main() {
 	// The server's tools as agent tool descriptors: Rust calls the MCP server itself.
 	descriptors, err := mcp.AgentTools()
 	if err != nil { panic(err) }
-	raw, _ := json.Marshal(descriptors)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
+	tools, err := ish.ToolFromDescriptors(descriptors)
+	if err != nil { panic(err) }
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
@@ -188,9 +186,7 @@ public class McpClientExample {
                     .build())) {
       var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use connected MCP tools when needed.", "Add 40 and 2 using the MCP tool.") .maxTurns(4);
       // The server's tools as agent tool descriptors: Rust calls the MCP server itself.
-      for (var tool : mcp.agentTools()) {
-        request.operationTool((JsonNode) mapper.valueToTree(tool));
-      }
+      request.addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(mcp.agentTools())));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -559,30 +555,30 @@ func main() {
 			},
 			"required": []string{"a", "b"},
 		},
-	}, func(ctx context.Context, args map[string]any) (any, error) {
+	}, ish.HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		a, err := args["a"].(json.Number).Int64()
 		if err != nil { return nil, err }
 		b, err := args["b"].(json.Number).Int64()
 		if err != nil { return nil, err }
 		return a + b, nil
-	})
+	}))
 	if err != nil { panic(err) }
 
 	err = mcp.AddResource(map[string]any{"uri": "docs://guide", "name": "guide", "mimeType": "text/plain"},
-		func(ctx context.Context, action map[string]any) (any, error) {
+		ish.HostFunc(func(ctx context.Context, action map[string]any) (any, error) {
 			return map[string]any{"contents": []map[string]any{{"uri": "docs://guide", "text": "Use MCP safely."}}}, nil
-		})
+		}))
 	if err != nil { panic(err) }
 
 	err = mcp.AddPrompt(map[string]any{
 		"name":        "review",
 		"description": "Review a topic",
 		"arguments":   []map[string]any{{"name": "topic", "required": true}},
-	}, func(ctx context.Context, args map[string]any) (any, error) {
+	}, ish.HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		return map[string]any{"messages": []map[string]any{
 			{"role": "user", "content": map[string]any{"type": "text", "text": fmt.Sprintf("Review %v", args["topic"])}},
 		}}, nil
-	})
+	}))
 	if err != nil { panic(err) }
 
 	resp, err := mcp.HandleRequest(context.Background(), map[string]any{

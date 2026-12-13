@@ -73,12 +73,9 @@ async def main() -> None:
             max_turns=6,
         ),
     )
-    try:
-        result = await reviewer.run_async("Produce an audit summary for the current case.")
-        print("Audit Summary:\n", result.content)
-        context.set("audit_summary", result.content, author="audit-reviewer")
-    finally:
-        reviewer.close()
+    result = await reviewer.run_async("Produce an audit summary for the current case.")
+    print("Audit Summary:\n", result.content)
+    context.set("audit_summary", result.content, author="audit-reviewer")
 
     print("Final case_status rev:", rev)
     print("Stored audit_summary:", context.get("audit_summary")["value"])

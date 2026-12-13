@@ -91,7 +91,7 @@ The Rust API reference documents the lower-level replay helpers and their exact 
 workflow, err := ish.NewDurableWorkflow(client, "run-123", ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
-})
+}, nil)
 if err != nil {
 	panic(err)
 }
@@ -101,16 +101,16 @@ step := ish.WorkflowCallbackStepRunRequest{
 	StepKey:  "load-rec-123",
 	Input:    map[string]any{"record_id": "rec-123"},
 }
-first, err := workflow.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
+first, err := workflow.RunHostStep(ctx, step, ish.ExecutorFunc(func(_ context.Context, _ any) (any, error) {
 	return map[string]any{"id": "rec-123", "status": "ready"}, nil
-})
+}))
 if err != nil {
 	panic(err)
 }
 // Same workflow ID, step key, and input returns the stored output without re-running.
-replayed, err := workflow.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
+replayed, err := workflow.RunHostStep(ctx, step, ish.ExecutorFunc(func(_ context.Context, _ any) (any, error) {
 	return nil, fmt.Errorf("should not execute on replay")
-})
+}))
 if err != nil {
 	panic(err)
 }
@@ -274,12 +274,12 @@ result, err := effect.Execute(
 		Arguments:      map[string]any{"amount_cents": 2500},
 		CapabilityTier: ish.TransactionalSideEffectRunRequestCapabilityTierStatusLookup,
 	},
-	func(ctx context.Context, args any) (any, error) {
+	ish.ExecutorFunc(func(ctx context.Context, args any) (any, error) {
 		return chargeAPI(ctx, args, "order-42-charge")
-	},
-	func(ctx context.Context, _ any) (any, error) {
+	}),
+	ish.ExecutorFunc(func(ctx context.Context, _ any) (any, error) {
 		return lookupChargeStatus(ctx, "order-42-charge") // returns nil, nil if not found
-	},
+	}),
 )
 ```
 

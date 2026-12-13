@@ -165,23 +165,21 @@ func main() {
 			SystemPrompt: new("Use the supplied tool when computing values."),
 			UserPrompt:   new("Double 21."),
 		Tools: []ish.Tool{{
-			Descriptor: ish.AgentRunRequestToolsItem{
-				Name:        "double",
-				Description: new("Double an integer."),
-				Parameters: map[string]any{
-					"type":       "object",
-					"properties": map[string]any{"value": map[string]any{"type": "integer"}},
-					"required":   []string{"value"},
-				},
+			Name:        "double",
+			Description: new("Double an integer."),
+			Parameters: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"value": map[string]any{"type": "integer"}},
+				"required":   []string{"value"},
 			},
 			// Tool arguments decode numbers as json.Number.
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 				v, err := args["value"].(json.Number).Int64()
 				if err != nil {
 					return nil, err
 				}
 				return v * 2, nil
-			},
+			}),
 		}},
 	})
 	if err != nil {
@@ -235,7 +233,7 @@ public class Main {
         "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}");
 
     try (var ish = new IshClient()) {
-      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use the supplied tool when computing values.", "Double 21.") .agentName("math_assistant") .addTool(IshClient.Tool.of( "double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2));
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use the supplied tool when computing values.", "Double 21.") .agentName("math_assistant") .addTool(new IshClient.Tool("double") .description("Double an integer.") .parameters(schema) .execute(toolArgs -> toolArgs.path("value").asLong() * 2));
       System.out.println(ish.run(request).path("content").asText());
     }
   }

@@ -115,10 +115,10 @@ func main() {
 	if err != nil { panic(err) }
 	defer router.Close()
 
-	err = router.RegisterEndpoint("reviewer", func(ctx context.Context, msg map[string]any) (any, error) {
+	err = router.RegisterEndpoint("reviewer", ish.HostFunc(func(ctx context.Context, msg map[string]any) (any, error) {
 		payload, _ := msg["payload"].(map[string]any)
 		return map[string]any{"status": "approved", "pr": payload["pr"]}, nil
-	})
+	}))
 	if err != nil { panic(err) }
 
 	message, err := router.CreateMessage(ish.A2aMessageCreateRequest{
@@ -163,21 +163,14 @@ Console.WriteLine($"History count: {router.History().Count}");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.A2ARouter;
-import io.github.ishharness.A2aCreateRequest;
-import io.github.ishharness.A2aMessageCreateRequest;
 import io.github.ishharness.IshClient;
 import java.util.Map;
 
 public class A2aExample {
   public static void main(String[] args) {
-    var mapper = new ObjectMapper();
     try (var ish = new IshClient();
-        var router =
-            new A2ARouter(
-                ish, A2aCreateRequest.builder().maxMessages(100L).maxBytes(1024L * 1024).build())) {
+        var router = new A2ARouter(ish, 100L, 1024L * 1024)) {
       router.registerEndpoint(
           "reviewer",
           message -> {
@@ -185,19 +178,11 @@ public class A2aExample {
             return Map.of("status", "approved", "pr", payload.get("pr"));
           });
 
-      var created =
-          router.createMessage(
-              A2aMessageCreateRequest.builder()
-                  .sender("planner")
-                  .recipient("reviewer")
-                  .action("delegate")
-                  .payload(Map.of("pr", 42))
-                  .build());
       Map<String, Object> message =
-          mapper.convertValue(created.message(), new TypeReference<Map<String, Object>>() {});
+          router.createMessage("planner", "reviewer", "delegate", Map.of("pr", 42), null);
       var response = router.send(message);
       System.out.println("Response: " + response.status() + " " + response.result());
-      System.out.println("History count: " + router.history().messages().size());
+      System.out.println("History count: " + router.history(null, null).size());
     }
   }
 }

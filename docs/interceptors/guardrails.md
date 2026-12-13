@@ -133,7 +133,7 @@ let guardrail = SecurityGuardrail {
 <TabItem value="go" label="Go">
 
 ```go
-guardrail, _, err := client.GuardrailCreateHandle(ish.GuardrailCreateRequest{
+guardrail, err := ish.NewGuardrailChecker(client, ish.GuardrailCreateRequest{
 	DeniedCommands:  []string{"rm -rf"},
 	BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
 })
@@ -146,12 +146,12 @@ lifecycle := func(_ context.Context, req map[string]any) (any, bool, error) {
 	if req["event"] == "before_tool" {
 		ctxMap, _ := req["context"].(map[string]any)
 		raw, _ := json.Marshal(ctxMap["input_payload"])
-		res, err := guardrail.Check(ish.GuardrailCheckRequest{Payload: string(raw)})
+		violation, err := guardrail.Check(ish.GuardrailCheckRequest{Payload: string(raw)})
 		if err != nil {
 			return nil, false, err
 		}
-		if res.Violation != nil {
-			return nil, false, fmt.Errorf("action blocked (%v): %v", res.Violation.Type, res.Violation.Message)
+		if violation != nil {
+			return nil, false, fmt.Errorf("action blocked (%v): %v", violation.Type, violation.Message)
 		}
 	}
 	return nil, false, nil
@@ -176,7 +176,7 @@ fmt.Println(result.Content)
 using Ish.Harness;
 
 using var client = new IshClient();
-using var guardrail = client.GuardrailCreateHandle(new GuardrailCreateRequest
+using var guardrail = new GuardrailChecker(client, new GuardrailCreateRequest
 {
     DeniedCommands = ["rm -rf"],
     BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
@@ -195,7 +195,7 @@ var request = new AgentRequest
                 ? input.GetRawText()
                 : "{}";
             var check = guardrail.Check(new GuardrailCheckRequest { Payload = payload });
-            if (check.Violation is { } v)
+            if (check is { } v)
             {
                 throw new InvalidOperationException($"Action blocked ({v.Type}): {v.Message}");
             }
@@ -213,16 +213,17 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import io.github.ishharness.GuardrailCheckRequest;
+import io.github.ishharness.GuardrailChecker;
 import io.github.ishharness.GuardrailCreateRequest;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
 try (var client = new IshClient();
-     var guardrail = client.guardrailCreateHandle(GuardrailCreateRequest.builder()
+     var guardrail = new GuardrailChecker(client, GuardrailCreateRequest.builder()
          .deniedCommands(List.of("rm -rf"))
          .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
          .build())) {
-  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help safely inspect database diagnostics.", "Check table row counts.") .agentName("secured_agent") .lifecycle(req -> { if ("before_tool".equals(req.path("event").asText())) { String payload = req.path("context").path("input_payload").toString(); var violation = guardrail.check(GuardrailCheckRequest.builder().payload(payload).build()).violation(); if (violation != null) { throw new SecurityException( "Action blocked (" + violation.type().value() + "): " + violation.message()); } } return null; });
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help safely inspect database diagnostics.", "Check table row counts.") .agentName("secured_agent") .lifecycle(req -> { if ("before_tool".equals(req.path("event").asText())) { String payload = req.path("context").path("input_payload").toString(); var violation = guardrail.check(GuardrailCheckRequest.builder().payload(payload).build()); if (violation != null) { throw new SecurityException( "Action blocked (" + violation.type().value() + "): " + violation.message()); } } return null; });
     var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
@@ -486,7 +487,7 @@ rules = [
     PermissionRule(paths=["**"], operations=["read", "write"], mode="allow"),
 ]
 permissions = PermissionsManager(rules=rules, default_mode="deny")
-decision = permissions.explain_tool("read_file", "secrets/api-key")
+decision = permissions.explain_file_tool("read_file", "secrets/api-key")
 if not decision["allowed"]:
     raise PermissionError(decision["reason"])
 ```
@@ -581,14 +582,13 @@ descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
-raw, _ := json.Marshal(descriptors)
-var tools []ish.AgentRunRequestToolsItem
-if err := json.Unmarshal(raw, &tools); err != nil {
+tools, err := ish.ToolFromDescriptors(descriptors)
+if err != nil {
 	panic(err)
 }
 
 permissions, err := ish.NewPermissionsManager(client, ish.PermissionsCreateRequest{
-	Rules: []ish.PermissionsCreateRequestRulesItem{
+	Rules: []ish.PermissionRule{
 		{Paths: []string{".env*", "secrets/**"}, Operations: []string{"*"}, Mode: new("deny")},
 		{Paths: []string{"**"}, Operations: []string{"read", "write"}, Mode: new("allow")},
 	},
@@ -641,8 +641,8 @@ using var permissions = new PermissionsManager(client, new PermissionsCreateRequ
 {
     Rules =
     [
-        new PermissionsCreateRequestRulesItem { Paths = [".env*", "secrets/**"], Operations = ["*"], Mode = "deny" },
-        new PermissionsCreateRequestRulesItem { Paths = ["**"], Operations = ["read", "write"], Mode = "allow" },
+        new PermissionRule { Paths = [".env*", "secrets/**"], Operations = ["*"], Mode = "deny" },
+        new PermissionRule { Paths = ["**"], Operations = ["read", "write"], Mode = "allow" },
     ],
     DefaultMode = "deny",
 });
@@ -687,11 +687,11 @@ Console.WriteLine(result.GetProperty("content").GetString());
 <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.IshJson;
 import io.github.ishharness.PermissionsCheckFileToolRequest;
 import io.github.ishharness.PermissionsCreateRequest;
-import io.github.ishharness.PermissionsCreateRequestRulesItem;
+import io.github.ishharness.PermissionRule;
 import io.github.ishharness.PermissionsManager;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
@@ -701,16 +701,14 @@ try (var client = new IshClient();
      var sandbox = new Sandbox(client, SandboxCreateRequest.builder().rootDir("./workspace").build());
      var permissions = new PermissionsManager(client, PermissionsCreateRequest.builder()
          .rules(List.of(
-             PermissionsCreateRequestRulesItem.builder()
+             PermissionRule.builder()
                  .paths(List.of(".env*", "secrets/**")).operations(List.of("*")).mode("deny").build(),
-             PermissionsCreateRequestRulesItem.builder()
+             PermissionRule.builder()
                  .paths(List.of("**")).operations(List.of("read", "write")).mode("allow").build()))
          .defaultMode("deny")
          .build())) {
   var request = new IshClient.AgentRequest( "gpt-4o-mini", "Stay inside workspace files.", "List workspace files.") .agentName("sandboxed_bot");
-    for (var tool : sandbox.agentTools()) {
-        request.operationTool(IshJson.MAPPER.valueToTree(tool));
-    }
+    request.addTools(IshClient.Tool.fromDescriptors(new ObjectMapper().valueToTree(sandbox.agentTools())));
     request.lifecycle(req -> {
         if ("before_tool".equals(req.path("event").asText())) {
             var ctx = req.path("context");

@@ -403,7 +403,7 @@ agent = Agent(
         agent_name="release_review",
         model="gpt-4o-mini",
         instructions="Summarize release readiness.",
-        persistence=store,
+        persistence_handle=store,
     ),
 )
 ```

@@ -133,7 +133,7 @@ func main() {
 	server, err := ish.NewAgentHttpServer(client, ish.HTTPAgentAdapter{
 		Run: func(ctx context.Context, prompt string) (any, error) { return client.Run(ctx, request(prompt)) },
 		Stream: func(ctx context.Context, prompt string, write ish.HTTPStreamWriter) error {
-			_, err := client.Stream(ctx, request(prompt), func(event map[string]any) error { return write(event) })
+			_, err := client.StreamTo(ctx, request(prompt), ish.EventFunc(func(event ish.StreamEvent) error { return write(event) }))
 			return err
 		},
 	}, ish.HttpServerOptions{
@@ -205,7 +205,8 @@ public class ServerExample {
                   return ish.run(request);
                 }
               },
-              null, null, null, null, null); // stream, events, lookupApproval, resume, onApprovalRequired
+              null, null, null, null, null, // stream, events, lookupApproval, resume, onApprovalRequired
+              null, null, null, null, null, null); // the async forms of the six callbacks
 
       var options =
           HttpServerOptions.builder().host("127.0.0.1").port(8000L).authToken("dev-token").build();

@@ -119,23 +119,21 @@ impl ToolBackend for UpdateAccountTool {
 
 ```go
 updateAccountTool := ish.Tool{
-	Descriptor: ish.AgentRunRequestToolsItem{
-		Name:             "update_account",
-		Description:      new("Update an account status after approval."),
-		RequiresApproval: new(true),
-		ReadOnly:         new(false),
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"account_id": map[string]any{"type": "string"},
-				"status":     map[string]any{"type": "string"},
-			},
-			"required": []string{"account_id", "status"},
+	Name:             "update_account",
+	Description:      new("Update an account status after approval."),
+	RequiresApproval: new(true),
+	ReadOnly:         new(false),
+	Parameters: map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"account_id": map[string]any{"type": "string"},
+			"status":     map[string]any{"type": "string"},
 		},
+		"required": []string{"account_id", "status"},
 	},
-	Execute: func(ctx context.Context, args map[string]any) (any, error) {
+	Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
-	},
+	}),
 }
 ```
 
@@ -176,14 +174,14 @@ var mapper = new ObjectMapper();
 var schema = mapper.readTree(
     "{\"type\":\"object\",\"properties\":{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"account_id\",\"status\"]}");
 
-request.addTool(IshClient.Tool.of(
-        "update_account",
-        "Update an account status after approval.",
-        schema,
-        (IshClient.ToolHandler) args -> Map.of(
+request.addTool(new IshClient.Tool("update_account")
+    .description("Update an account status after approval.")
+    .parameters(schema)
+    .execute((IshClient.ToolHandler) args -> Map.of(
             "account_id", args.path("account_id").asText(),
             "status", args.path("status").asText()))
-    .options(new IshClient.AgentToolOptions().requiresApproval(true).readOnly(false)));
+    .requiresApproval(true)
+    .readOnly(false));
 ```
 
   </TabItem>
@@ -230,9 +228,9 @@ async def validate_record(state: dict) -> dict:
 async def main() -> None:
     store = PersistenceStore(path="./data/workflow.db")
     record_check = (
-        DurableWorkflow.with_persistence_store(store, "record_check-rec-1")
+        DurableWorkflow("record_check-rec-1", persistence=store)
         .entry("validate_record")
-        .add_step("validate_record", validate_record, retries=2, backoff_seconds=0.5)
+        .add_step("validate_record", validate_record)
         .add_edge("validate_record", "END")
     )
     try:
@@ -329,10 +327,10 @@ result, err := client.WorkflowCallbackStepRunHandler(ctx, ish.WorkflowCallbackSt
 	Input:          map[string]any{"record_id": "rec-1"},
 	Retries:        new(int64(2)),
 	BackoffSeconds: new(0.5),
-}, func(_ context.Context, input any) (any, error) {
+}, ish.ExecutorFunc(func(_ context.Context, input any) (any, error) {
 	m := input.(map[string]any)
 	return map[string]any{"record_id": m["record_id"], "status": "valid"}, nil
-})
+}))
 if err != nil {
 	panic(err)
 }
@@ -371,6 +369,7 @@ Console.WriteLine(result.Output);
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.Callbacks;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceStore;
@@ -389,7 +388,7 @@ try (var client = new IshClient();
       .retries(2L)
       .backoffSeconds(0.5)
       .build();
-  var result = client.workflowCallbackStepRunHandler(request, input ->
+  var result = client.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input ->
       Map.of("record_id", input.path("record_id").asText(), "status", "valid"));
   System.out.println(result.output());
 }

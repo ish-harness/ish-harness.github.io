@@ -82,14 +82,14 @@ let agent = Agent::builder(cascade).name("assistant").build()?;
   <TabItem value="go" label="Go">
 
 ```go
-cascade, err := client.NewModelCascade([]ish.ModelConfig{
+cascade, err := ish.NewModelCascade([]ish.ModelConfig{
 	{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
 })
 if err != nil {
 	panic(err)
 }
-model, err := cascade.Model()
+model, err := cascade.ToModelConfig()
 if err != nil {
 	panic(err)
 }
@@ -109,7 +109,7 @@ using Ish.Harness;
 
 using var ish = new IshClient();
 var providers = new ModelProviders(ish);
-var cascade = new ModelCascade(ish,
+var cascade = new ModelCascade(
 [
     providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
@@ -127,25 +127,27 @@ var request = new AgentRequest
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelCascade;
 import io.github.ishharness.ModelConfigProvidersItem;
 import io.github.ishharness.ModelConfigProvidersItemProvider;
 import java.util.List;
 
-var cascade = ModelCascade.fromOptions(client, List.of(
-    ModelConfigProvidersItem.builder()
+var json = new ObjectMapper();
+var cascade = new ModelCascade(List.of(
+    json.valueToTree(ModelConfigProvidersItem.builder()
         .provider(ModelConfigProvidersItemProvider.OPENAI_CHAT)
         .model("gpt-4o-mini")
-        .build(),
-    ModelConfigProvidersItem.builder()
+        .build()),
+    json.valueToTree(ModelConfigProvidersItem.builder()
         .provider(ModelConfigProvidersItemProvider.ANTHROPIC)
         .model("claude-sonnet-4-6")
-        .build()));
+        .build())));
 
 var request = new IshClient.AgentRequest("Hello")
     .agentName("assistant")
-    .modelCascade(cascade);
+    .model(cascade.toModelConfig());
 ```
 
   </TabItem>
@@ -176,7 +178,7 @@ model:
 from ish import Agent, AgentRequest, HostModelProvider
 
 model = HostModelProvider(lambda request: {"content": "fixture response"})
-agent = Agent(request=AgentRequest(agent_name="tester", model=model))
+agent = Agent(request=AgentRequest(agent_name="tester", model_provider=model))
 result = agent.run("Check pipeline")
 print(result.content)  # fixture response
 ```
@@ -231,9 +233,9 @@ let agent = Agent::builder(Arc::new(MockModel::new(vec![response]))).build()?;
 ```go
 res, err := client.Run(context.Background(), ish.AgentRequest{
 	AgentName: new("tester"), UserPrompt: new("Check pipeline"),
-	Model: func(ctx context.Context, req map[string]any) (map[string]any, error) {
-		return map[string]any{"content": "fixture response"}, nil
-	},
+	ModelProvider: ish.NewHostModelProvider(ish.HostModelFunc(func(ctx context.Context, req ish.HostModelRequest) (ish.ModelResponse, error) {
+		return ish.ModelResponse{Content: new("fixture response")}, nil
+	}), nil),
 })
 if err != nil {
 	panic(err)
@@ -251,7 +253,7 @@ var request = new AgentRequest
 {
     AgentName = "tester",
     UserPrompt = "Check pipeline",
-    ModelCallback = (_, _) => new { content = "fixture response" },
+    ModelProvider = new HostModelProvider((_, _) => new ModelResponse { Content = "fixture response" }),
 };
 ```
 
@@ -259,12 +261,15 @@ var request = new AgentRequest
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.HostModelHandler;
+import io.github.ishharness.HostModelProvider;
 import io.github.ishharness.IshClient;
-import java.util.Map;
+import io.github.ishharness.ModelResponse;
 
 var request = new IshClient.AgentRequest("Check pipeline")
     .agentName("tester")
-    .modelProvider(req -> Map.of("content", "fixture response"));
+    .modelProvider(new HostModelProvider((HostModelHandler) (req, cancellation) ->
+        ModelResponse.builder().content("fixture response").build()));
 ```
 
   </TabItem>

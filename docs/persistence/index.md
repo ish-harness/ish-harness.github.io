@@ -29,7 +29,7 @@ async def main() -> None:
         request=AgentRequest(
             agent_name="audited_assistant",
             model="gpt-4o-mini",
-            persistence=persistence,
+            persistence_handle=persistence,
         ),
     )
     try:

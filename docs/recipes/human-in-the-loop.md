@@ -78,22 +78,21 @@ async def run_ops_workflow() -> None:
         await sandbox.delete(relative_path)
         return {"deleted": True, "path": relative_path, "reason": reason}
 
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="ops-cleanup-agent",
-            model="gpt-4o-mini",
-            persistence=store,
-            tools=[list_workspace, delete_workspace_file],
-            instructions=(
-                "Inspect files in the workspace first. Only delete files when "
-                "confirmed stale, and explain your actions clearly."
-            ),
-            max_turns=6,
+    request = AgentRequest(
+        agent_name="ops-cleanup-agent",
+        model="gpt-4o-mini",
+        persistence_handle=store,
+        tools=[list_workspace, delete_workspace_file],
+        instructions=(
+            "Inspect files in the workspace first. Only delete files when "
+            "confirmed stale, and explain your actions clearly."
         ),
+        max_turns=6,
     )
+    agent = Agent(request=request)
 
     try:
-        fingerprint = capture_environment_fingerprint("./workspace")
+        fingerprint = capture_environment_fingerprint(base_dir="./workspace")
         try:
             result = await agent.run_async(PROMPT)
         except ApprovalRequiredError as signal:
@@ -102,7 +101,7 @@ async def run_ops_workflow() -> None:
             print(f"[PAUSED] Pending action: {action['name']} {action['arguments']}")
 
             # Check the workspace for drift while the run was paused.
-            drift = verify_environment_integrity(fingerprint, "./workspace")
+            drift = verify_environment_integrity(base_dir="./workspace", file_hashes=fingerprint.file_hashes)
             if drift:
                 print("Workspace drift warning:", drift)
 
@@ -110,10 +109,13 @@ async def run_ops_workflow() -> None:
             # rejecting re-runs with the operator's feedback instead.
             approved = False
             if approved:
-                result = await agent.run_async(
-                    PROMPT,
-                    approved_actions=[{"name": action["name"], "arguments": action["arguments"]}],
-                )
+                approved_agent = Agent(request=AgentRequest(
+                    {
+                        **request,
+                        "approved_actions": [{"name": action["name"], "arguments": action["arguments"]}],
+                    }
+                ))
+                result = await approved_agent.run_async(PROMPT)
             else:
                 result = await agent.run_async(
                     PROMPT
@@ -334,37 +336,33 @@ func main() {
 
 	tools := []ish.Tool{
 		{
-			Descriptor: ish.AgentRunRequestToolsItem{
-				Name:        "list_workspace",
-				Description: new("List files currently inside the workspace."),
-				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-				ReadOnly:    new(true),
-			},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			Name:        "list_workspace",
+			Description: new("List files currently inside the workspace."),
+			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			ReadOnly:    new(true),
+			Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 				return sandbox.List(ish.SandboxLsRequest{Path: new(".")})
-			},
+			}),
 		},
 		{
-			Descriptor: ish.AgentRunRequestToolsItem{
-				Name:             "delete_workspace_file",
-				Description:      new("Delete a file inside the workspace after human approval."),
-				RequiresApproval: new(true),
-				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"relative_path": map[string]any{"type": "string"},
-						"reason":        map[string]any{"type": "string"},
-					},
-					"required": []string{"relative_path", "reason"},
+			Name:             "delete_workspace_file",
+			Description:      new("Delete a file inside the workspace after human approval."),
+			RequiresApproval: new(true),
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"relative_path": map[string]any{"type": "string"},
+					"reason":        map[string]any{"type": "string"},
 				},
+				"required": []string{"relative_path", "reason"},
 			},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 				path, _ := args["relative_path"].(string)
 				if _, err := sandbox.Delete(ish.SandboxDeleteRequest{Path: path}); err != nil {
 					return nil, err
 				}
 				return map[string]any{"deleted": true, "path": path, "reason": args["reason"]}, nil
-			},
+			}),
 		},
 	}
 	request := func(userPrompt string, approved []ish.AgentRunRequestApprovedActionsItem) ish.AgentRequest {
@@ -563,20 +561,22 @@ public class ApprovalGateRecipe {
         .agentName("ops-cleanup-agent")
         .maxTurns(6)
         .persistenceHandle(store.handle())
-        .addTool(IshClient.Tool.of("list_workspace", "List files currently inside the workspace.",
-            JSON.readTree("{\"type\":\"object\",\"properties\":{}}"),
-            (IshClient.ToolHandler) args -> sandbox.list(SandboxLsRequest.builder().path(".").build()))
-            .options(new IshClient.AgentToolOptions().readOnly(true)))
-        .addTool(IshClient.Tool.of("delete_workspace_file", "Delete a file inside the workspace after human approval.",
-            JSON.readTree("""
+        .addTool(new IshClient.Tool("list_workspace")
+            .description("List files currently inside the workspace.")
+            .parameters(JSON.readTree("{\"type\":\"object\",\"properties\":{}}"))
+            .execute((IshClient.ToolHandler) args -> sandbox.list(SandboxLsRequest.builder().path(".").build()))
+            .readOnly(true))
+        .addTool(new IshClient.Tool("delete_workspace_file")
+            .description("Delete a file inside the workspace after human approval.")
+            .parameters(JSON.readTree("""
                 {"type":"object","properties":{"relative_path":{"type":"string"},"reason":{"type":"string"}},
-                 "required":["relative_path","reason"]}"""),
-            (IshClient.ToolHandler) args -> {
+                 "required":["relative_path","reason"]}"""))
+            .execute((IshClient.ToolHandler) args -> {
               String path = args.path("relative_path").asText();
               sandbox.delete(SandboxDeleteRequest.builder().path(path).build());
               return JSON.createObjectNode().put("deleted", true).put("path", path);
             })
-            .options(new IshClient.AgentToolOptions().requiresApproval(true)));
+            .requiresApproval(true));
     return approvedActions == null ? request : request.approvedActions(approvedActions);
   }
 
@@ -593,8 +593,8 @@ public class ApprovalGateRecipe {
       var fingerprint = client.envFingerprint(
           EnvFingerprintRequest.builder().baseDir("./workspace").build());
       JsonNode result;
-      try (var first = request(store, sandbox, PROMPT, null)) {
-        result = client.run(first);
+      try {
+        result = client.run(request(store, sandbox, PROMPT, null));
       } catch (ApprovalRequiredException pause) {
         // action(): {"name": ..., "arguments": {...}}
         JsonNode action = pause.action();
@@ -616,13 +616,12 @@ public class ApprovalGateRecipe {
         JsonNode approvedAction = JSON.createObjectNode()
             .put("name", action.path("name").asText())
             .set("arguments", action.path("arguments"));
-        try (var rerun = approved
+        var rerun = approved
             ? request(store, sandbox, PROMPT, List.of(approvedAction))
             : request(store, sandbox, PROMPT
                 + "\n\nOperator feedback: do not delete stale_report.csv. Summarize its contents instead.",
-                null)) {
-          result = client.run(rerun);
-        }
+                null);
+        result = client.run(rerun);
       }
       System.out.println("[FINAL RESPONSE]\n" + result.path("content").asText());
     }

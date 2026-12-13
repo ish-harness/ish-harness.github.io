@@ -31,16 +31,17 @@ inspectable while allowing model reasoning where it is useful.
 ```python
 from ish import Condition, DurableWorkflow
 
+# load, left, right, join, inspect_item, draft and verify are your step handlers.
 wf = (
     DurableWorkflow("review-42", path="./data/review.db")
     .entry("start")
-    .add_step("start", "load")
-    .add_step("left", "left")
-    .add_step("right", "right")
-    .add_join_step("join", "join")
-    .add_map_step("items", "inspect", "items", "reports", max_concurrency=4)
-    .add_step("draft", "draft")
-    .add_step("verify", "verify")
+    .add_step("start", load)
+    .add_step("left", left)
+    .add_step("right", right)
+    .add_join_step("join", join)
+    .add_map_step("items", inspect_item, "items", "reports", max_concurrency=4)
+    .add_step("draft", draft)
+    .add_step("verify", verify)
     .add_parallel("start", "left", "right")
     .add_edge("left", "join").add_edge("right", "join")
     .add_edge("join", "items").add_edge("items", "draft")
@@ -49,7 +50,7 @@ wf = (
     .set_reducer("reports", "append").set_reducer("score", "max")
     .max_steps(20)
 )
-result = await wf.run_async(initial_state, run_named_step)
+result = await wf.run_async({})
 ```
 
   </TabItem>
@@ -82,22 +83,24 @@ The Rust API uses typed workflow methods. See the [workflow API reference](../ap
   <TabItem value="go" label="Go">
 
 ```go
-// store is a persistence store (ish.NewPersistenceStore); initialState and runNamedStep are yours.
-wf, err := ish.NewDurableWorkflowWithPersistenceStore(store, "review-42")
+// store is a persistence store (ish.NewPersistenceStore).
+// load, left, right, join, inspectItem, draft and verify are your step handlers (ish.ExecutorHandler).
+wf, err := ish.NewDurableWorkflow(client, "review-42", ish.PersistenceCreateRequest{}, store)
 if err != nil {
 	panic(err)
 }
+defer wf.Close()
 wf.Entry("start").
-	AddStep("start", "load").AddStep("left", "left").AddStep("right", "right").
-	AddJoinStep("join", "join").
-	AddMapStep("items", "inspect", "items", "reports", 4).
-	AddStep("draft", "draft").AddStep("verify", "verify").
-	AddParallelEdges("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join").
+	AddStep("start", load, nil).AddStep("left", left, nil).AddStep("right", right, nil).
+	AddJoinStep("join", join, nil).
+	AddMapStep("items", inspectItem, "items", "reports", 4, nil).
+	AddStep("draft", draft, nil).AddStep("verify", verify, nil).
+	AddParallel("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join").
 	AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify").
-	AddConditionalEdges("verify", []ish.ConditionalBranch{{When: ish.ConditionLt("score", 0.8), To: "draft"}}, "END").
+	AddConditional("verify", []ish.ConditionalBranch{{When: ish.ConditionLt("score", 0.8), To: "draft"}}, "END").
 	SetReducer("reports", ish.StateReducerAppend).SetReducer("score", ish.StateReducerMax).
 	MaxSteps(20)
-result, err := wf.Run(ctx, initialState, runNamedStep) // runNamedStep is an ish.StepHandler
+result, err := wf.Run(ctx, map[string]any{})
 ```
 
   </TabItem>
@@ -109,16 +112,17 @@ using Ish.Harness;
 // store is a PersistenceStore; initialState and runNamedStep (a StepHandler) are yours.
 using var wf = new DurableWorkflow(ish, "review-42", store)
     .Entry("start")
-    .AddStep("start", "load").AddStep("left", "left").AddStep("right", "right")
-    .AddJoinStep("join", "join")
-    .AddMapStep("items", "inspect", "items", "reports", 4)
-    .AddStep("draft", "draft").AddStep("verify", "verify")
-    .AddParallelEdges("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join")
+    .AddStep("start", s => runNamedStep("load", s))
+    .AddStep("left", s => runNamedStep("left", s)).AddStep("right", s => runNamedStep("right", s))
+    .AddJoinStep("join", s => runNamedStep("join", s))
+    .AddMapStep("items", s => runNamedStep("inspect", s), "items", "reports", 4)
+    .AddStep("draft", s => runNamedStep("draft", s)).AddStep("verify", s => runNamedStep("verify", s))
+    .AddParallel("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join")
     .AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify")
-    .AddConditionalEdges("verify", [new ConditionalBranch { When = Condition.Lt("score", 0.8), To = "draft" }], "END")
+    .AddConditional("verify", [new ConditionalBranch { When = Condition.Lt("score", 0.8), To = "draft" }], "END")
     .SetReducer("reports", StateReducer.Append).SetReducer("score", StateReducer.Max)
     .MaxSteps(20);
-var result = wf.Run(initialState, runNamedStep);
+var result = wf.Run(initialState);
 ```
 
   </TabItem>
@@ -127,21 +131,23 @@ var result = wf.Run(initialState, runNamedStep);
 ```java
 import io.github.ishharness.*;
 import java.util.List;
+import java.util.Map;
 
-// store is a PersistenceStore; initialState and runNamedStep (a StepHandler) are yours.
-try (var wf = new DurableWorkflow(store, "review-42")) {
+// ish is an IshClient and store a PersistenceStore. load, left, right, join, inspect,
+// draft and verify are your step handlers (Callbacks.JsonHandler: input -> output).
+try (var wf = new DurableWorkflow(ish, "review-42", store)) {
   wf.entry("start")
-      .addStep("start", "load").addStep("left", "left").addStep("right", "right")
-      .addJoinStep("join", "join")
-      .addMapStep("items", "inspect", "items", "reports", 4)
-      .addStep("draft", "draft").addStep("verify", "verify")
-      .addParallelEdges("start", "left", "right").addEdge("left", "join").addEdge("right", "join")
+      .addStep("start", load, null).addStep("left", left, null).addStep("right", right, null)
+      .addJoinStep("join", join, null)
+      .addMapStep("items", inspect, "items", "reports", 4L, null)
+      .addStep("draft", draft, null).addStep("verify", verify, null)
+      .addParallel("start", "left", "right").addEdge("left", "join").addEdge("right", "join")
       .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
-      .addConditionalEdges("verify",
-          List.of(new ConditionalBranch("draft", Condition.lt("score", 0.8))), "END")
+      .addConditional("verify",
+          List.of(ConditionalBranch.builder().when(Condition.lt("score", 0.8)).to("draft").build()), "END")
       .setReducer("reports", StateReducer.APPEND).setReducer("score", StateReducer.MAX)
       .maxSteps(20);
-  var result = wf.run(initialState, runNamedStep);
+  var result = wf.run(Map.of());
 }
 ```
 
@@ -177,8 +183,8 @@ Use `max_steps` and per-step `max_visits` to stop loops that run too long. A ste
 A workflow runs against a persistence store: a SQLite path, an in-memory
 store, or an existing `PersistenceStore` (for example from `open_storage_connector`). Every SDK
 builds the workflow with `DurableWorkflow` over a path, or borrows a store
-with `with_persistence_store` (`withPersistenceStore`,
-`NewDurableWorkflowWithPersistenceStore`). When a caller
+(`persistence=` in Python, the `persistence` option in TypeScript,
+`NewDurableWorkflowWithPersistenceStore` in Go). When a caller
 passes a store, closing the workflow does not close that caller-owned store.
 Reusing the same workflow ID and store reuses completed step results without
 calling their handlers again.
@@ -189,10 +195,10 @@ one atomic database operation so two workers cannot claim the same work. See
 [Custom Storage Connectors](../persistence/enterprise-sql). In Python:
 
 ```python
-from ish import DurableWorkflow, open_storage_connector
+from ish import DurableWorkflow, IshClient
 
-store = open_storage_connector(my_connector)
-workflow = DurableWorkflow.with_persistence_store(store, "review-42").entry("load")
+store = IshClient().open_storage_connector(my_connector)
+workflow = DurableWorkflow("review-42", persistence=store).entry("load")
 ```
 
 Keep callbacks limited to a step's work. They do not choose branches, evaluate predicates, reduce state, or decide whether a completed step should replay.

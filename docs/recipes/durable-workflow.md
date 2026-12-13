@@ -47,7 +47,7 @@ async def load_record(state: dict) -> dict:
 
 def build_pipeline(store: PersistenceStore) -> DurableWorkflow:
     return (
-        DurableWorkflow.with_persistence_store(store, "run-123")
+        DurableWorkflow("run-123", persistence=store)
         .entry("load_record")
         .add_step("load_record", load_record)
         .add_edge("load_record", "END")
@@ -193,7 +193,7 @@ func main() {
 	}
 	defer store.Close()
 
-	wf, err := ish.NewDurableWorkflowWithPersistenceStore(store, "run-123")
+	wf, err := ish.NewDurableWorkflow(client, "run-123", ish.PersistenceCreateRequest{}, store)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -206,17 +206,17 @@ func main() {
 		Input:    map[string]any{"record_id": "rec-123"},
 	}
 
-	first, err := wf.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
+	first, err := wf.RunHostStep(ctx, step, ish.ExecutorFunc(func(_ context.Context, _ any) (any, error) {
 		return map[string]any{"id": "rec-123", "status": "ready"}, nil
-	})
+	}))
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Same workflow ID, step key and input: Rust returns the stored output without re-running.
-	replayed, err := wf.RunHostStep(ctx, step, func(_ context.Context, _ any) (any, error) {
+	replayed, err := wf.RunHostStep(ctx, step, ish.ExecutorFunc(func(_ context.Context, _ any) (any, error) {
 		return nil, fmt.Errorf("should not execute on replay")
-	})
+	}))
 	if err != nil {
 		log.Fatal(err)
 	}

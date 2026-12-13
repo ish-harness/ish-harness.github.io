@@ -88,7 +88,7 @@ The Rust API uses typed workflow methods. See the [workflow API reference](../ap
 workflow, err := ish.NewDurableWorkflow(client, "record_pipeline", ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
-})
+}, nil)
 if err != nil {
 	panic(err)
 }
@@ -101,11 +101,11 @@ record, err := workflow.RunHostStep(ctx, ish.WorkflowCallbackStepRunRequest{
 	Retries:        new(int64(2)),
 	BackoffSeconds: new(0.5),
 	BackoffFactor:  new(2.0),
-}, func(_ context.Context, input any) (any, error) {
+}, ish.ExecutorFunc(func(_ context.Context, input any) (any, error) {
 	m := input.(map[string]any)
 	// Make this safe to repeat if it changes an external system.
 	return map[string]any{"id": m["record_id"], "status": "ready"}, nil
-})
+}))
 ```
 
   </TabItem>

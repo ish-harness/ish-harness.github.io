@@ -199,18 +199,16 @@ func main() {
 			UserPrompt:   new("Where is order A-104?"),
 			MaxTurns:     new(int64(6)),
 		Tools: []ish.Tool{{
-			Descriptor: ish.AgentRunRequestToolsItem{
-				Name:        "lookup_order",
-				Description: new("Return the current status of an order."),
-				Parameters: map[string]any{
-					"type":       "object",
-					"properties": map[string]any{"order_id": map[string]any{"type": "string"}},
-					"required":   []string{"order_id"},
-				},
+			Name:        "lookup_order",
+			Description: new("Return the current status of an order."),
+			Parameters: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"order_id": map[string]any{"type": "string"}},
+				"required":   []string{"order_id"},
 			},
-			Execute: func(ctx context.Context, args map[string]any) (any, error) {
+			Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 				return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-			},
+			}),
 		}},
 	})
 	if err != nil {
@@ -270,7 +268,7 @@ public class Main {
         "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
 
     try (var ish = new IshClient()) {
-      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer using the available order lookup tool when needed.", "Where is order A-104?") .agentName("order_assistant") .maxTurns(6) .addTool(IshClient.Tool.of( "lookup_order", "Return the current status of an order.", schema, toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer using the available order lookup tool when needed.", "Where is order A-104?") .agentName("order_assistant") .maxTurns(6) .addTool(new IshClient.Tool("lookup_order") .description("Return the current status of an order.") .parameters(schema) .execute(toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -371,11 +369,11 @@ println!("Final: {}", result.content);
   <TabItem value="go" label="Go">
 
 ```go
-request.Request.UserPrompt = new("Summarize order A-104.")
-result, err := client.Stream(context.Background(), request, func(event map[string]any) error {
-	fmt.Println(event["event_type"], event["data"])
+request.UserPrompt = new("Summarize order A-104.")
+result, err := client.StreamTo(context.Background(), request, ish.EventFunc(func(event ish.StreamEvent) error {
+	fmt.Println(event.EventType, event.Data)
 	return nil
-})
+}))
 ```
 
   </TabItem>
@@ -393,9 +391,9 @@ await foreach (var item in ish.StreamAsync(request, cts.Token))
   <TabItem value="java" label="Java">
 
 ```java
-JsonNode result = ish.stream(
+JsonNode result = ish.streamTo(
     request,
-    event -> System.out.println(event.path("event_type").asText() + ": " + event.path("data")));
+    event -> System.out.println(event.eventType() + ": " + event.data()));
 ```
 
   </TabItem>

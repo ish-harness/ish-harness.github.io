@@ -53,7 +53,7 @@ async def main() -> None:
         request=AgentRequest(
             agent_name="resilient-assistant",
             model=cascade,
-            persistence=store,
+            persistence_handle=store,
             instructions="Answer clearly and concisely.",
             max_turns=4,
         ),
@@ -205,7 +205,7 @@ func main() {
 	}
 	defer store.Close()
 
-	cascade, err := client.NewModelCascade([]ish.ModelConfig{
+	cascade, err := ish.NewModelCascade([]ish.ModelConfig{
 		{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
 		{Provider: new(ish.ModelConfigProviderGemini), Name: new("gemini-2.5-flash")},
@@ -213,7 +213,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	model, err := cascade.Model()
+	model, err := cascade.ToModelConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -252,7 +252,7 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
 });
 
 var providers = new ModelProviders(client);
-var cascade = new ModelCascade(client,
+var cascade = new ModelCascade(
 [
     providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
@@ -279,6 +279,7 @@ Console.WriteLine($"Trace: {result.GetProperty("trace_id").GetString()} | " +
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.ModelConfigProvidersItem;
 import io.github.ishharness.ModelConfigProvidersItemProvider;
 import io.github.ishharness.IshClient;
@@ -291,9 +292,10 @@ import java.nio.file.Path;
 import java.util.List;
 
 public class ModelCascadeTracingRecipe {
-  static ModelConfigProvidersItem provider(
+  static JsonNode provider(
       ModelConfigProvidersItemProvider provider, String model) {
-    return ModelConfigProvidersItem.builder().provider(provider).model(model).build();
+    return new ObjectMapper().valueToTree(
+        ModelConfigProvidersItem.builder().provider(provider).model(model).build());
   }
 
   public static void main(String[] args) throws Exception {
@@ -303,13 +305,13 @@ public class ModelCascadeTracingRecipe {
              .path("./data/traces.db")
              .mode(PersistenceCreateRequestMode.DISKSYNC)
              .build())) {
-      var cascade = ModelCascade.fromOptions(client, List.of(
+      var cascade = new ModelCascade(List.of(
           provider(ModelConfigProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
           provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
           provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
       {
-        var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer clearly and concisely.", "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.") .agentName("resilient-assistant") .modelCascade(cascade) .persistenceHandle(store.handle()) .maxTurns(4);
+        var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer clearly and concisely.", "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.") .agentName("resilient-assistant") .model(cascade.toModelConfig()) .persistenceHandle(store.handle()) .maxTurns(4);
         JsonNode result = client.run(request);
         System.out.println("Response:\n" + result.path("content").asText());
         System.out.println("Trace: " + result.path("trace_id").asText());

@@ -127,24 +127,22 @@ res, err := client.Run(ctx, ish.AgentRequest{
 		SystemPrompt: new("Use the supplied tool when it helps answer."),
 		UserPrompt:   new("Double 21."),
 	Tools: []ish.Tool{{
-		Descriptor: ish.AgentRunRequestToolsItem{
-			Name:        "double",
-			Description: new("Double an integer."),
-			ReadOnly:    new(true),
-			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"value": map[string]any{"type": "integer"}},
-				"required":   []string{"value"},
-			},
+		Name:        "double",
+		Description: new("Double an integer."),
+		ReadOnly:    new(true),
+		Parameters: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"value": map[string]any{"type": "integer"}},
+			"required":   []string{"value"},
 		},
 		// Numbers arrive as json.Number, not float64.
-		Execute: func(ctx context.Context, args map[string]any) (any, error) {
+		Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 			v, err := args["value"].(json.Number).Int64()
 			if err != nil {
 				return nil, err
 			}
 			return v * 2, nil
-		},
+		}),
 	}},
 })
 ```
@@ -194,12 +192,11 @@ var request = new IshClient.AgentRequest(
         "Use the supplied tool when it helps answer.",
         "Double 21.")
     .agentName("math_agent")
-    .addTool(IshClient.Tool.of(
-            "double",
-            "Double an integer.",
-            schema,
-            args -> args.path("value").asLong() * 2)
-        .options(new IshClient.AgentToolOptions().readOnly(true)));
+    .addTool(new IshClient.Tool("double")
+        .description("Double an integer.")
+        .parameters(schema)
+        .execute(args -> args.path("value").asLong() * 2)
+        .readOnly(true));
 ```
 
   </TabItem>
