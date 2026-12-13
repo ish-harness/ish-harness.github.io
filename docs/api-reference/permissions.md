@@ -112,7 +112,7 @@ let policy = NativeDataPlanePolicy::with_sanitization(
 
 ```go
 policy, err := ish.NewDataPlanePolicy(client, ish.DataPolicyCreateRequest{
-	Rules: []ish.DataPolicyCreateRequestRulesItem{{
+	Rules: []ish.RegisterAccessRule{{
 		AgentPattern:      new("public_*"),
 		SourceToolPattern: new("*"),
 		TargetToolPattern: new("private_*"),
@@ -149,7 +149,7 @@ using var policy = new DataPlanePolicy(ish, new DataPolicyCreateRequest
 {
     Rules =
     [
-        new DataPolicyCreateRequestRulesItem
+        new RegisterAccessRule
         {
             AgentPattern = "public_*",
             SourceToolPattern = "*",
@@ -177,10 +177,10 @@ Console.WriteLine($"Allowed: {allowed}");
 import io.github.ishharness.DataPlanePolicy;
 import io.github.ishharness.DataPolicyCheckRequest;
 import io.github.ishharness.DataPolicyCreateRequest;
-import io.github.ishharness.DataPolicyCreateRequestRulesItem;
+import io.github.ishharness.RegisterAccessRule;
 import java.util.List;
 
-var rule = DataPolicyCreateRequestRulesItem.builder()
+var rule = RegisterAccessRule.builder()
     .agentPattern("public_*")
     .sourceToolPattern("*")
     .targetToolPattern("private_*")

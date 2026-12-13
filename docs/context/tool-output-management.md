@@ -121,6 +121,7 @@ result, err := client.Run(ctx, ish.AgentRequest{
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
@@ -129,12 +130,12 @@ var result = client.Run(new AgentRequest
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect logs and report the relevant findings.",
     UserPrompt = "Review the latest logs.",
-    ContextOffload = new ContextOffloadOptions
+    ContextOffload = JsonSerializer.SerializeToElement(new
     {
-        MaxBytes = 32_000,
-        OffloadDirectory = ".offload",
-        PreviewChars = 800,
-    },
+        max_bytes = 32_000,
+        offload_dir = ".offload",
+        preview_chars = 800,
+    }),
     AutoVirtualize = true,
     VirtualizeThreshold = 600,
     TombstoneObservations = true,
@@ -147,10 +148,11 @@ Console.WriteLine(result.GetProperty("content").GetString());
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
 
 try (var client = new IshClient()) {
-  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Inspect logs and report the relevant findings.", "Review the latest logs.") .autoVirtualize(true) .virtualizeThreshold(600) .contextOffload(32_000, ".offload", 800) .tombstoneObservations(true) .tombstoneThreshold(150);
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Inspect logs and report the relevant findings.", "Review the latest logs.") .autoVirtualize(true) .virtualizeThreshold(600) .contextOffload(new ObjectMapper().createObjectNode() .put("max_bytes", 32_000) .put("offload_dir", ".offload") .put("preview_chars", 800)) .tombstoneObservations(true) .tombstoneThreshold(150);
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }

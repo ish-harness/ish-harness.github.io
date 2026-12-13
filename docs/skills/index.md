@@ -29,7 +29,7 @@ agent = Agent(
     request=AgentRequest(
         agent_name="repository_helper",
         model="gpt-4o-mini",
-        skills=registry,
+        skill_catalog_handle=registry,
         max_active_skills=5,
     ),
 )

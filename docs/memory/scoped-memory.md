@@ -395,7 +395,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -427,9 +426,8 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	raw, _ := json.Marshal(memTools)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil {
+	tools, err := ish.ToolFromDescriptors(memTools)
+	if err != nil {
 		panic(err)
 	}
 
@@ -472,8 +470,8 @@ Console.WriteLine(result.GetProperty("content").GetString());
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.IshJson;
 import io.github.ishharness.MemoryStore;
 import io.github.ishharness.MemoryStoreRequest;
 
@@ -487,9 +485,7 @@ try (var client = new IshClient();
           "What should be checked before deployment?")
           .agentName("assistant")
 ;
-  for (var tool : mem.agentTools()) {
-    request.operationTool(IshJson.parse(IshJson.text(tool)));
-  }
+  request.addTools(IshClient.Tool.fromDescriptors(new ObjectMapper().valueToTree(mem.agentTools())));
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }

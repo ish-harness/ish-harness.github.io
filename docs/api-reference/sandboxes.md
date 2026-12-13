@@ -43,7 +43,7 @@ agent = Agent(
     request=AgentRequest(
         agent_name="repository_helper",
         model="gpt-4o-mini",
-        tools=filesystem_tools(root_dir="./my-repo"),
+        tools=filesystem_tools(root_dir="./my-repo").tools,
     ),
 )
 ```
@@ -102,9 +102,8 @@ descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
-raw, _ := json.Marshal(descriptors)
-var tools []ish.AgentRunRequestToolsItem
-if err := json.Unmarshal(raw, &tools); err != nil {
+tools, err := ish.ToolFromDescriptors(descriptors)
+if err != nil {
 	panic(err)
 }
 
@@ -147,17 +146,15 @@ Console.WriteLine(result.GetProperty("content").GetString());
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.IshClient;
-import io.github.ishharness.IshJson;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
 
 try (var client = new IshClient();
      var sandbox = new Sandbox(client, SandboxCreateRequest.builder().rootDir("./my-repo").build())) {
   var request = new IshClient.AgentRequest("gpt-4o-mini", "Inspect repository files.", "List files.") .agentName("repository_helper");
-  for (var tool : sandbox.agentTools()) {
-    request.operationTool(IshJson.MAPPER.valueToTree(tool));
-  }
+  request.addTools(IshClient.Tool.fromDescriptors(new ObjectMapper().valueToTree(sandbox.agentTools())));
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
@@ -280,7 +277,7 @@ using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./wor
 var exec = sandbox.ExecuteProcess(new SandboxProcessExecuteRequest
 {
     Command = "ls -la",
-    TimeoutDuration = TimeSpan.FromSeconds(30),
+    TimeoutMs = 30_000,
     Network = false,
     KernelIsolation = true,
 });

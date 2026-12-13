@@ -97,7 +97,7 @@ func main() {
 	workflow, err := ish.NewDurableWorkflow(client, "run-123", ish.PersistenceCreateRequest{
 		Path: new("./data/workflow.db"),
 		Mode: new(ish.PersistenceCreateRequestModeDiskSync),
-	})
+	}, nil)
 	if err != nil {
 		panic(err)
 	}
@@ -107,10 +107,10 @@ func main() {
 		StepName: "fetch_record",
 		StepKey:  "fetch-rec-123",
 		Input:    map[string]any{"id": "rec-123"},
-	}, func(_ context.Context, input any) (any, error) {
+	}, ish.ExecutorFunc(func(_ context.Context, input any) (any, error) {
 		m := input.(map[string]any)
 		return map[string]any{"id": m["id"], "status": "ready"}, nil
-	})
+	}))
 	if err != nil {
 		panic(err)
 	}

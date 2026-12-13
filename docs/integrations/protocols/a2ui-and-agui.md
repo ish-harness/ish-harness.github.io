@@ -127,7 +127,7 @@ func main() {
 	defer client.Close()
 
 	event, err := ish.NewAGUIEvent(client, ish.AguiEventValidateRequestEventTypeStatus,
-		map[string]any{"step": "planning"}, new(float64(time.Now().UnixMilli())/1000)).ToSse()
+		map[string]any{"step": "planning"}, new(float64(time.Now().UnixMilli())/1000)).ToSse(ish.AguiEventSseRequest{})
 	if err != nil { panic(err) }
 	fmt.Print(*event)
 
@@ -158,10 +158,10 @@ using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-var sse = new AGUIEvent(client, AguiEventValidateRequestEventType.Status, new { step = "planning" }, null).ToSse();
+var sse = new AGUIEvent(client, AguiEventValidateRequestEventType.Status, new { step = "planning" }, null).ToSse(new AguiEventSseRequest());
 Console.Write(sse);
 
-using var stream = new AGUIStream(client, null); // Dispose discards anything unread
+using var stream = new AGUIStream(client); // Dispose discards anything unread
 stream.Emit(new AguiStreamEmitRequest { EventType = AguiStreamEmitRequestEventType.Done, Data = new { ok = true } });
 stream.CloseStream(); // finish; queued events remain available
 for (var item = stream.Receive(); item.Status == AguiStreamReceiveResponseStatus.Event; item = stream.Receive())

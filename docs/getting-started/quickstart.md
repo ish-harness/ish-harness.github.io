@@ -367,20 +367,18 @@ func main() {
 	defer client.Close()
 
 	lookupOrder := ish.Tool{
-		Descriptor: ish.AgentRunRequestToolsItem{
-			Name:        "lookup_order",
-			Description: new("Look up the current status of an order."),
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"order_id": map[string]any{"type": "string"},
-				},
-				"required": []string{"order_id"},
+		Name:        "lookup_order",
+		Description: new("Look up the current status of an order."),
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"order_id": map[string]any{"type": "string"},
 			},
+			"required": []string{"order_id"},
 		},
-		Execute: func(ctx context.Context, args map[string]any) (any, error) {
+		Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 			return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-		},
+		}),
 	}
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
@@ -455,11 +453,10 @@ public final class OrderAssistant {
               "Use the order lookup tool when relevant.",
               "Where is order A-104?")
           .agentName("order_assistant")
-          .addTool(IshClient.Tool.of(
-              "lookup_order",
-              "Look up the current status of an order.",
-              schema,
-              toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
+          .addTool(new IshClient.Tool("lookup_order")
+              .description("Look up the current status of an order.")
+              .parameters(schema)
+              .execute(toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
 
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());

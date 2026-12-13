@@ -67,7 +67,7 @@ object with an async `generate(messages, **kwargs)` method that returns a
 ```python
 import asyncio
 
-from ish import Agent, AgentRequest, ModelResponse
+from ish import Agent, AgentRequest, HostModelProvider, ModelResponse
 
 
 class ScriptedModel:
@@ -76,7 +76,7 @@ class ScriptedModel:
     def __init__(self, replies: list[ModelResponse]) -> None:
         self.replies = list(replies)
 
-    async def generate(self, messages, **kwargs) -> ModelResponse:
+    async def generate_async(self, messages, tools, chunks=None) -> ModelResponse:
         return self.replies.pop(0)
 
 
@@ -84,7 +84,7 @@ async def main() -> None:
     agent = Agent(
         request=AgentRequest(
             agent_name="hello",
-            model=ScriptedModel([ModelResponse(content="ISH is ready.")]),
+            model_provider=HostModelProvider.of(ScriptedModel([ModelResponse(content="ISH is ready.")])),
             instructions="Answer in one short sentence.",
         ),
     )
@@ -118,7 +118,7 @@ and docstring.
 ```python
 import asyncio
 
-from ish import Agent, AgentRequest, ModelResponse, ToolCall, tool
+from ish import Agent, AgentRequest, HostModelProvider, ModelResponse, ToolCall, tool
 
 
 class ScriptedModel:
@@ -127,7 +127,7 @@ class ScriptedModel:
     def __init__(self, replies: list[ModelResponse]) -> None:
         self.replies = list(replies)
 
-    async def generate(self, messages, **kwargs) -> ModelResponse:
+    async def generate_async(self, messages, tools, chunks=None) -> ModelResponse:
         return self.replies.pop(0)
 
 
@@ -141,12 +141,12 @@ async def main() -> None:
     agent = Agent(
         request=AgentRequest(
             agent_name="calculator",
-            model=ScriptedModel([
+            model_provider=HostModelProvider.of(ScriptedModel([
                 ModelResponse(tool_calls=[
                     ToolCall(name="add_one", arguments={"value": 41}),
                 ]),
                 ModelResponse(content="The answer is 42."),
-            ]),
+            ])),
             instructions="Use add_one for arithmetic.",
             tools=[add_one],
         ),
@@ -173,7 +173,7 @@ and pass the same session ID on later runs.
 ```python
 import asyncio
 
-from ish import Agent, AgentRequest, ModelResponse, PersistenceStore
+from ish import Agent, AgentRequest, HostModelProvider, ModelResponse, PersistenceStore
 
 
 class ScriptedModel:
@@ -182,7 +182,7 @@ class ScriptedModel:
     def __init__(self, replies: list[ModelResponse]) -> None:
         self.replies = list(replies)
 
-    async def generate(self, messages, **kwargs) -> ModelResponse:
+    async def generate_async(self, messages, tools, chunks=None) -> ModelResponse:
         return self.replies.pop(0)
 
 
@@ -191,15 +191,13 @@ async def main() -> None:
     agent = Agent(
         request=AgentRequest(
             agent_name="assistant",
-            model=ScriptedModel([ModelResponse(content="Your order is ready.")]),
-            persistence=store,
+            model_provider=HostModelProvider.of(ScriptedModel([ModelResponse(content="Your order is ready.")])),
+            persistence_handle=store,
+            session_id="customer-42",
         ),
     )
     try:
-        answer = await agent.run_async(
-            "Check order 42.",
-            session_id="customer-42",
-        )
+        answer = await agent.run_async("Check order 42.")
         saved_messages = store.get_session_messages(session_id="customer-42")
         print(answer.content)
         print(f"Saved messages: {len(saved_messages)}")
@@ -285,7 +283,7 @@ def double(state: dict) -> dict:
 
 def build_workflow(store: PersistenceStore) -> DurableWorkflow:
     return (
-        DurableWorkflow.with_persistence_store(store, "order-42")
+        DurableWorkflow("order-42", persistence=store)
         .entry("load")
         .add_step("load", load)
         .add_step("double", double)
@@ -325,7 +323,7 @@ before retrying an uncertain operation.
 
 | State | What it contains | Default | What makes it persist | Minimal setup |
 | --- | --- | --- | --- | --- |
-| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `Agent(persistence=store)` then `await agent.run_async(text, session_id="case-42")` |
+| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give `Agent` a store and pass a stable `session_id` on every run | `AgentRequest(persistence_handle=store, session_id="case-42")`, then `await agent.run_async(text)` |
 | Working context | Values and documents shared during a task | Memory | Give `ContextStore` a store and a namespace | `ContextStore(persistence=store, namespace="project-17")` |
 | Long-term memory | Searchable notes that can be reused across sessions | Memory | Give `MemoryStore` a store and a namespace | `MemoryStore(persistence=store, namespace="assistant-17")` |
 | Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `PersistenceStore(path="agent-state.sqlite")` |

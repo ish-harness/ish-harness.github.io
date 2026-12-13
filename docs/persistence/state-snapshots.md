@@ -36,7 +36,7 @@ from ish import Agent, AgentRequest, ApprovalRequiredError, PersistenceStore, to
     name="remove_report",
     description="Remove a temporary report after human approval.",
     requires_approval=True,
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"path": {"type": "string"}},
         "required": ["path"],
@@ -49,7 +49,7 @@ async def remove_report(path: str) -> str:
 
 async def main() -> None:
     store = PersistenceStore(path="./data/traces.db")
-    agent = Agent(request=AgentRequest(agent_name="cleaner", model="gpt-4o-mini", tools=[remove_report], persistence=store))
+    agent = Agent(request=AgentRequest(agent_name="cleaner", model="gpt-4o-mini", tools=[remove_report], persistence_handle=store))
     try:
         result = await agent.run_async("Remove the temporary report.")
         print(result.content)
