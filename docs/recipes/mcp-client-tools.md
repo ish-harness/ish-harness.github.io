@@ -113,7 +113,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 
@@ -141,9 +140,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	raw, _ := json.Marshal(descriptors)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil {
+	tools, err := ish.ToolFromDescriptors(descriptors)
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -209,9 +207,7 @@ public class McpClientToolsRecipe {
              .build())) {
       var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use connected MCP tools when needed.", "Add 40 and 2 using the MCP tool.") .agentName("mcp_user") .maxTurns(4);
       // The server's tools as agent tool descriptors: Rust calls the MCP server itself.
-      for (var tool : mcp.agentTools()) {
-        request.operationTool((JsonNode) mapper.valueToTree(tool));
-      }
+      request.addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(mcp.agentTools())));
       JsonNode result = client.run(request);
       System.out.println(result.path("content").asText());
     }

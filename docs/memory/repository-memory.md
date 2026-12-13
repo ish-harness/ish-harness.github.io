@@ -100,13 +100,13 @@ func main() {
 	}
 	defer client.Close()
 
-	repoMem, _, err := client.AgentsMdCreateHandle(ish.AgentsMdCreateRequest{Path: new("AGENTS.md")})
+	repoMem, err := ish.NewAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: new("AGENTS.md")})
 	if err != nil {
 		panic(err)
 	}
 	defer repoMem.Close()
 
-	rules, err := repoMem.Load(ish.AgentsMdLoadRequest{})
+	rules, err := repoMem.Load()
 	if err != nil {
 		panic(err)
 	}
@@ -114,7 +114,7 @@ func main() {
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:    new("developer"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		SystemPrompt: new(rules.Content),
+		SystemPrompt: new(rules),
 		UserPrompt:   new("Review the diff for rule compliance."),
 	})
 	if err != nil {
@@ -131,13 +131,13 @@ func main() {
 using Ish.Harness;
 
 using var client = new IshClient();
-using var repoMem = client.AgentsMdCreateHandle(new AgentsMdCreateRequest { Path = "AGENTS.md" });
+using var repoMem = new AgentsMdMemory(client, new AgentsMdCreateRequest { Path = "AGENTS.md" });
 
 var result = client.Run(new AgentRequest
 {
     AgentName = "developer",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = repoMem.Load(new AgentsMdLoadRequest()).Content,
+    SystemPrompt = repoMem.Load(),
     UserPrompt = "Review the diff for rule compliance.",
 });
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -148,12 +148,13 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import io.github.ishharness.AgentsMdCreateRequest;
+import io.github.ishharness.AgentsMdMemory;
 import io.github.ishharness.IshClient;
 
 try (var client = new IshClient();
-     var repoMem = client.agentsMdCreateHandle(
+     var repoMem = new AgentsMdMemory(client,
          AgentsMdCreateRequest.builder().path("AGENTS.md").build())) {
-  var request = new IshClient.AgentRequest( "gpt-4o-mini", repoMem.load().content(), "Review the diff for rule compliance.") .agentName("developer");
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", repoMem.load(), "Review the diff for rule compliance.") .agentName("developer");
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
@@ -267,13 +268,13 @@ println!("{}", repo_mem.load());
   <TabItem value="go" label="Go">
 
 ```go
-_, _ = repoMem.Append(ish.AgentsMdAppendRequest{Content: new("Keep validation rules in the shared runtime.")})
-_, _ = repoMem.AppendPitfall(ish.AgentsMdAppendPitfallRequest{
+_ = repoMem.Append(ish.AgentsMdAppendRequest{Content: new("Keep validation rules in the shared runtime.")})
+_ = repoMem.AppendPitfall(ish.AgentsMdAppendPitfallRequest{
 	Pitfall: new("Always check returned errors before using values."),
 	Context: new("runtime"),
 })
-loaded, _ := repoMem.Load(ish.AgentsMdLoadRequest{})
-fmt.Println(loaded.Content)
+loaded, _ := repoMem.Load()
+fmt.Println(loaded)
 ```
 
   </TabItem>
@@ -286,7 +287,7 @@ repoMem.AppendPitfall(new AgentsMdAppendPitfallRequest
     Pitfall = "Do not block async continuations synchronously.",
     Context = "runtime",
 });
-Console.WriteLine(repoMem.Load(new AgentsMdLoadRequest()).Content);
+Console.WriteLine(repoMem.Load());
 ```
 
   </TabItem>
@@ -297,7 +298,7 @@ repoMem.append(AgentsMdAppendRequest.builder()
     .content("Keep validation rules in the shared runtime.").build());
 repoMem.appendPitfall(AgentsMdAppendPitfallRequest.builder()
     .pitfall("Close native handles in try-with-resources.").context("runtime").build());
-System.out.println(repoMem.load().content());
+System.out.println(repoMem.load());
 ```
 
   </TabItem>

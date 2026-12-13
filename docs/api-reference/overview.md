@@ -28,7 +28,7 @@ schema of the `agent.run` operation. None of them needs a model provider.
 ```python
 from ish import abi_schema
 
-print(abi_schema("agent.run"))
+print(abi_schema(operation="agent.run"))
 ```
 
   </TabItem>
@@ -109,12 +109,13 @@ Console.WriteLine(JsonSerializer.Serialize(schema.Schema));
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.AbiSchemaRequest;
 import io.github.ishharness.IshClient;
 
 public class SchemaCheck {
   public static void main(String[] args) {
     try (IshClient ish = new IshClient()) {
-      System.out.println(ish.schema("agent.run"));
+      System.out.println(ish.abiSchema(AbiSchemaRequest.builder().operation("agent.run").build()).schema());
     }
   }
 }
@@ -153,6 +154,71 @@ example `AbiSchema` in Go and C# or `ops().abiSchema` in Java.
 Most application code should use the typed SDK methods. The raw C interface and
 operation catalog are optional details for people building bindings or
 debugging integrations.
+
+## Host handler tables (`HostHandlers`)
+
+An operation that calls back into your code, such as `a2a.message.send` or `acp.serve_rpc`, takes a `HostHandlers` table: one handler per name Rust dispatches to. `HostHandlers` is a generated class in every SDK (not a dictionary or map). Rust checks each name when you add it and never calls a name that is not in the table.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish.client import HostHandlers
+
+handlers = HostHandlers()
+handlers.add("echo", lambda payload: {"echo": payload})
+print(handlers.names)
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { HostHandlers } from "ish-harness";
+
+const handlers = new HostHandlers().add("echo", (payload) => ({ echo: payload }));
+console.log(handlers.names);
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+Rust passes handler closures to the operation directly.
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+handlers, err := ish.NewHostHandlers(nil)
+if err != nil {
+	log.Fatal(err)
+}
+err = handlers.Add("echo", ish.HostFunc(func(ctx context.Context, payload map[string]any) (any, error) {
+	return map[string]any{"echo": payload}, nil
+}))
+fmt.Println(handlers.Names())
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+var handlers = new HostHandlers();
+handlers.Add("echo", (payload, _) => new Dictionary<string, object?> { ["echo"] = payload });
+Console.WriteLine(string.Join(", ", handlers.Names));
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+var handlers = new HostHandlers()
+    .add("echo", payload -> Map.of("echo", payload));
+System.out.println(handlers.names());
+```
+
+  </TabItem>
+</Tabs>
 
 ## Reference sources
 

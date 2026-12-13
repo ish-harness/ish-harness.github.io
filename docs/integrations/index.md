@@ -26,8 +26,8 @@ async def main() -> None:
             agent_name="workspace_assistant",
             model="gpt-4o-mini",
             instructions="Inspect workspace files and summarize changes.",
-            tools=filesystem_tools(root_dir="./workspace"),
-            persistence=store,
+            tools=filesystem_tools(root_dir="./workspace").tools,
+            persistence_handle=store,
         ),
     )
     try:
@@ -111,7 +111,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -136,9 +135,8 @@ func main() {
 	// Sandbox tool descriptors are bound to the sandbox; Rust runs each tool's operation.
 	descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 	if err != nil { panic(err) }
-	raw, _ := json.Marshal(descriptors)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
+	tools, err := ish.ToolFromDescriptors(descriptors)
+	if err != nil { panic(err) }
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:         new("workspace_assistant"),
@@ -207,9 +205,7 @@ public class IntegrationExample {
                     .mode(PersistenceCreateRequestMode.DISKSYNC)
                     .build())) {
       var request = new IshClient.AgentRequest( "gpt-4o-mini", "Inspect workspace files and summarize changes.", "List files in the workspace.") .maxTurns(4) .persistenceHandle(store.handle());
-      for (var tool : sandbox.agentTools()) {
-        request.operationTool((JsonNode) mapper.valueToTree(tool));
-      }
+      request.addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(sandbox.agentTools())));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }

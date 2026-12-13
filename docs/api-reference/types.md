@@ -92,7 +92,7 @@ if err != nil {
 		fmt.Printf("Approval required: %s (%s)\n", approval.Reason, approval.SnapshotID)
 		return
 	case errors.As(err, &ishErr):
-		fmt.Printf("ISH error [%s]: %s\n", ishErr.Code, ishErr.Message)
+		fmt.Printf("ISH error [%s]: %s\n", ishErr.Code, ishErr.Error())
 		return
 	}
 	panic(err)

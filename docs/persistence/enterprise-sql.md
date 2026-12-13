@@ -19,19 +19,20 @@ driver for PostgreSQL, SQL Server, Redis, or another external database.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest, open_storage_connector
+from ish import Agent, AgentRequest, IshClient
 
 
 class Store:
     def get(self, collection, key): ...
     def put(self, collection, key, record): ...
     def put_if(self, collection, key, record, expected_revision): ...
-    def query(self, collection, filters, order_by, descending, limit): ...
+    def scan(self, collection): ...
+    def query(self, collection, filters, order_by, descending, limit): ...  # optional
     def delete(self, collection, key): ...
 
 
-store = open_storage_connector(Store())
-agent = Agent(request=AgentRequest(model="gpt-4o-mini", persistence=store))
+store = IshClient().open_storage_connector(Store())
+agent = Agent(request=AgentRequest(model="gpt-4o-mini", persistence_handle=store))
 ```
 
   </TabItem>
@@ -123,7 +124,9 @@ Records are JSON objects and keys are opaque strings.
 
 | SDK | Operations |
 | --- | --- |
-| Python, TypeScript, Rust | `get`, `put`, `put_if` (`putIf`), `query`, `delete` |
+| Python | `get`, `put`, `put_if`, `scan`, `delete` (`StorageConnector`); async connectors use `get_async`, `put_async`, `put_if_async`, `scan_async`, `delete_async` (`AsyncStorageConnector`) |
+| TypeScript | `get`, `put`, `putIf`, `scan`, `delete` (`StorageConnector`); async connectors use `getAsync`, `putAsync`, `putIfAsync`, `scanAsync`, `deleteAsync` (`AsyncStorageConnector`) |
+| Rust | `get`, `put`, `put_if`, `query`, `delete` |
 | Go, C#, Java | `Get`, `Put`, `PutIf`, `Scan`, `Delete` (Java: lower-case names). Rust applies query filters, ordering, and limits to what `Scan` returns. |
 
 `put_if` must be atomic:
@@ -142,9 +145,9 @@ The SDK constructors create a persistence handle. Agents, durable workflows,
 approval snapshots, and saved run progress then use the connector through the
 same persistence rules as SQLite.
 
-The connector must be safe for concurrent calls. TypeScript connectors may
-return a value synchronously or a `Promise` during asynchronous agent and
-workflow execution. Close the persistence store when its users are finished;
+The connector must be safe for concurrent calls. TypeScript connectors that return promises implement `AsyncStorageConnector`
+(the `*Async` methods) and may add `AsyncStorageQuerier.queryAsync` for
+host-side filtering. Python async connectors implement `AsyncStorageConnector`. Close the persistence store when its users are finished;
 this releases the native callback registration and invokes the host cleanup
 hook once.
 

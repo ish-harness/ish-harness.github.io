@@ -205,6 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"path/filepath"
 
@@ -238,8 +239,10 @@ func main() {
 	if err != nil { panic(err) }
 	fmt.Println(execRes.Stdout)
 
-	req := ish.SandboxWasmExecuteRequest{FuelLimit: new(int64(100_000))}
-	req.SetModuleBytes([]byte(`(module (func (export "_start")))`)) // WAT text or compiled .wasm bytes
+	req := ish.SandboxWasmExecuteRequest{
+		ModuleB64: base64.StdEncoding.EncodeToString([]byte(`(module (func (export "_start")))`)), // WAT text or compiled .wasm bytes
+		FuelLimit: new(int64(100_000)),
+	}
 	wasi, err := sandbox.RunWasiModule(req)
 	if err != nil { panic(err) }
 	if wasi.ExitCode != nil { fmt.Println("WASI exit code:", *wasi.ExitCode) }
@@ -285,7 +288,7 @@ Console.WriteLine(exec.Stdout);
 
 var wasi = sandbox.RunWasiModule(new SandboxWasmExecuteRequest
 {
-    ModuleBytes = "(module (func (export \"_start\")))"u8.ToArray(), // WAT text or compiled .wasm bytes
+    ModuleB64 = Convert.ToBase64String("(module (func (export \"_start\")))"u8), // WAT text or compiled .wasm bytes, base64-encoded
     FuelLimit = 100_000,
 });
 Console.WriteLine($"WASI exit code: {wasi.ExitCode}");
@@ -303,6 +306,7 @@ import io.github.ishharness.SandboxProcessExecuteRequest;
 import io.github.ishharness.SandboxWasmExecuteRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -343,7 +347,10 @@ public class KernelAndWasiExample {
       byte[] wat = "(module (func (export \"_start\")))".getBytes(StandardCharsets.UTF_8);
       var wasi =
           sandbox.runWasiModule(
-              SandboxWasmExecuteRequest.builder().moduleBytes(wat).fuelLimit(100_000L).build());
+              SandboxWasmExecuteRequest.builder()
+                  .moduleB64(Base64.getEncoder().encodeToString(wat))
+                  .fuelLimit(100_000L)
+                  .build());
       System.out.println("WASI exit code: " + wasi.exitCode());
     }
   }
@@ -383,7 +390,7 @@ async def main() -> None:
         request=AgentRequest(
             agent_name="coder",
             model="gpt-4o-mini",
-            tools=filesystem_tools(root_dir="./workspace"),
+            tools=filesystem_tools(root_dir="./workspace").tools,
         ),
     )
     result = await agent.run_async("Read notes/todo.txt and summarize it.")
@@ -460,7 +467,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -482,9 +488,8 @@ func main() {
 	// The descriptors are bound to this sandbox; Rust runs each tool's operation.
 	descriptors, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 	if err != nil { panic(err) }
-	raw, _ := json.Marshal(descriptors)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
+	tools, err := ish.ToolFromDescriptors(descriptors)
+	if err != nil { panic(err) }
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
@@ -549,9 +554,7 @@ public class WorkspaceSandboxExample {
               SandboxReadFileRequest.builder().path("notes/todo.txt").offset(1L).limit(50L).build()));
 
       // The descriptors are bound to this sandbox; Rust runs each tool's operation.
-      for (var tool : sandbox.agentTools()) {
-        request.operationTool((JsonNode) mapper.valueToTree(tool));
-      }
+      request.addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(sandbox.agentTools())));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -560,6 +563,89 @@ public class WorkspaceSandboxExample {
 ```
 
 </TabItem>
+</Tabs>
+
+## Filesystem tools (`SandboxToolSet`)
+
+`filesystem_tools` / `filesystemTools` returns a `SandboxToolSet`: Rust's eight filesystem tools bound to a sandbox. Pass a root directory and the set opens a `LocalSandbox` and owns it; closing the set closes that sandbox. A sandbox you pass in stays yours to close.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent, AgentRequest, filesystem_tools
+
+with filesystem_tools(root_dir="./workspace") as fs:
+    agent = Agent(request=AgentRequest(agent_name="files", model="gpt-4o-mini", tools=fs.tools))
+    print([tool.name for tool in fs.tools])
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, IshClient, filesystemTools } from "ish-harness";
+
+const ish = new IshClient();
+const fs = filesystemTools(null, { rootDir: "./workspace" });
+try {
+  const agent = new Agent(ish, { agent_name: "files", model: "gpt-4o-mini", tools: [...fs.tools] });
+  console.log(fs.tools.map((tool) => tool.name));
+} finally {
+  fs.close();
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+Rust uses the `LocalSandbox` agent tools directly; the tool set wrapper is an SDK type.
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+root := "./workspace"
+fs, err := ish.FilesystemTools(nil, &root)
+if err != nil {
+	log.Fatal(err)
+}
+defer fs.Close()
+tools, err := ish.ToolFromDescriptors(fs.Tools())
+if err != nil {
+	log.Fatal(err)
+}
+agent := ish.NewAgent(client, ish.AgentRequest{
+	Model: ish.ModelConfigFromName("gpt-4o-mini"),
+	Tools: tools,
+})
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using var fs = Functions.FilesystemTools(rootDir: "./workspace");
+var agent = new Agent(ish, new AgentRequest
+{
+    Model = ModelConfig.FromName("gpt-4o-mini"),
+    Tools = Tool.FromDescriptors(fs.Tools),
+});
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+var mapper = new ObjectMapper();
+try (var fs = Functions.filesystemTools(null, "./workspace")) {
+  var request = new IshClient.AgentRequest("List the files.")
+      .model("gpt-4o-mini")
+      .addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(fs.tools())));
+}
+```
+
+  </TabItem>
 </Tabs>
 
 ## 3. Declarative Permission Rules (`PermissionsManager`)
@@ -654,7 +740,7 @@ func main() {
 	defer client.Close()
 
 	permissions, err := ish.NewPermissionsManager(client, ish.PermissionsCreateRequest{
-		Rules: []ish.PermissionsCreateRequestRulesItem{
+		Rules: []ish.PermissionRule{
 			{Paths: []string{"secrets/**", "*.env"}, Operations: []string{"read", "write"}, Mode: new("deny")},
 			{Paths: []string{"src/**"}, Operations: []string{"read"}, Mode: new("allow")},
 		},
@@ -684,8 +770,8 @@ using var permissions = new PermissionsManager(ish, new PermissionsCreateRequest
 {
     Rules =
     [
-        new PermissionsCreateRequestRulesItem { Paths = ["secrets/**", "*.env"], Operations = ["read", "write"], Mode = "deny" },
-        new PermissionsCreateRequestRulesItem { Paths = ["src/**"], Operations = ["read"], Mode = "allow" },
+        new PermissionRule { Paths = ["secrets/**", "*.env"], Operations = ["read", "write"], Mode = "deny" },
+        new PermissionRule { Paths = ["src/**"], Operations = ["read"], Mode = "allow" },
     ],
     DefaultMode = "allow",
 });
@@ -702,7 +788,7 @@ Console.WriteLine("Reason: " + permissions.Explain(request).Reason);
 import io.github.ishharness.IshClient;
 import io.github.ishharness.PermissionsCheckRequest;
 import io.github.ishharness.PermissionsCreateRequest;
-import io.github.ishharness.PermissionsCreateRequestRulesItem;
+import io.github.ishharness.PermissionRule;
 import io.github.ishharness.PermissionsManager;
 import java.util.List;
 
@@ -715,12 +801,12 @@ public class PermissionsExample {
                 PermissionsCreateRequest.builder()
                     .rules(
                         List.of(
-                            PermissionsCreateRequestRulesItem.builder()
+                            PermissionRule.builder()
                                 .paths(List.of("secrets/**", "*.env"))
                                 .operations(List.of("read", "write"))
                                 .mode("deny")
                                 .build(),
-                            PermissionsCreateRequestRulesItem.builder()
+                            PermissionRule.builder()
                                 .paths(List.of("src/**"))
                                 .operations(List.of("read"))
                                 .mode("allow")

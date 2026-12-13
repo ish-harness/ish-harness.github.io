@@ -48,7 +48,7 @@ async def main() -> None:
             agent_name="workspace-coder",
             model="gpt-4o-mini",
             instructions="Use workspace tools to inspect notes/todo.txt and report the tasks.",
-            tools=filesystem_tools(root_dir="./workspace"),
+            tools=filesystem_tools(root_dir="./workspace").tools,
             max_turns=6,
         ),
     )
@@ -148,7 +148,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -184,9 +183,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	raw, _ := json.Marshal(descriptors)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil {
+	tools, err := ish.ToolFromDescriptors(descriptors)
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -273,9 +271,7 @@ public class McpSandboxRecipe {
       {
         var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use workspace tools to inspect notes/todo.txt and report the tasks.", "Read notes/todo.txt and list the remaining tasks.") .agentName("workspace-coder") .maxTurns(6);
         // Rust tool descriptors; Rust runs each tool's sandbox operation.
-        for (var tool : sandbox.agentTools()) {
-          request.operationTool(mapper.<JsonNode>valueToTree(tool));
-        }
+        request.addTools(IshClient.Tool.fromDescriptors(mapper.valueToTree(sandbox.agentTools())));
         JsonNode result = client.run(request);
         System.out.println("Agent summary:\n" + result.path("content").asText());
       }

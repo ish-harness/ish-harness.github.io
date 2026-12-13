@@ -240,7 +240,7 @@ unread, err := bus.Inbox(ish.EventsInboxRequest{Agent: new("worker"), UnreadOnly
 if err != nil {
 	panic(err)
 }
-fmt.Println(unread.Events)
+fmt.Println(unread)
 ```
 
   </TabItem>
@@ -255,7 +255,7 @@ bus.Publish(new EventsPublishRequest
 });
 
 var unread = bus.Inbox(new EventsInboxRequest { Agent = "worker", UnreadOnly = true });
-foreach (var message in unread.Events)
+foreach (var message in unread)
 {
     Console.WriteLine($"{message.Topic}: {message.Payload}");
 }
@@ -272,7 +272,7 @@ bus.publish(EventsPublishRequest.builder()
     .build());
 
 var unread = bus.inbox(EventsInboxRequest.builder().agent("worker").unreadOnly(true).build());
-System.out.println(unread.events());
+System.out.println(unread);
 ```
 
   </TabItem>

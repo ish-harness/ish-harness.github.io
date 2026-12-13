@@ -30,12 +30,15 @@ from ish import Agent, AgentRequest, PersistenceStore
 
 async def main():
     store = PersistenceStore(path="./data/agent-state.sqlite3")
-    agent = Agent(request=AgentRequest(agent_name="assistant", model="gpt-4o-mini", persistence=store))
+    agent = Agent(request=AgentRequest(
+        agent_name="assistant",
+        model="gpt-4o-mini",
+        persistence_handle=store,
+        session_id="project-chat-7",
+    ))
 
-    await agent.run_async("My project is called Quartz.", session_id="project-chat-7")
-    answer = await agent.run_async(
-        "What is my project called?", session_id="project-chat-7"
-    )
+    await agent.run_async("My project is called Quartz.")
+    answer = await agent.run_async("What is my project called?")
     print(answer.content)
     store.close()
 
@@ -50,7 +53,7 @@ the connector decides which database and tables or key space hold the records.
 
 | SDK | Session ID setting |
 | --- | --- |
-| Python | `agent.run(prompt, session_id="project-chat-7")` |
+| Python | `AgentRequest(session_id="project-chat-7")`, then `agent.run(prompt)` |
 | TypeScript | `Partial<AgentRequest>.session_id` |
 | Go | `AgentRequest.SessionId` (a `*string`: `SessionId: new("project-chat-7")`) |
 | C# | `AgentRequest.SessionId` |

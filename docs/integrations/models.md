@@ -115,13 +115,13 @@ func main() {
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	cascade, err := client.NewModelCascade([]ish.ModelConfig{
+	cascade, err := ish.NewModelCascade([]ish.ModelConfig{
 		{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
 		{Provider: new(ish.ModelConfigProviderGemini), Name: new("gemini-2.5-flash")},
 	})
 	if err != nil { panic(err) }
-	model, err := cascade.Model()
+	model, err := cascade.ToModelConfig()
 	if err != nil { panic(err) }
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
@@ -143,7 +143,7 @@ using Ish.Harness;
 using var ish = new IshClient();
 
 var providers = new ModelProviders(ish);
-var cascade = new ModelCascade(ish,
+var cascade = new ModelCascade(
 [
     providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
@@ -164,6 +164,7 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.ModelConfigProvidersItem;
 import io.github.ishharness.ModelConfigProvidersItemProvider;
 import io.github.ishharness.IshClient;
@@ -174,24 +175,23 @@ public class ModelProvidersExample {
   public static void main(String[] args) {
     try (var ish = new IshClient()) {
       var cascade =
-          ModelCascade.fromOptions(
-              ish,
-              List.of(
+          new ModelCascade(List.of(
                   provider(ModelConfigProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
                   provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
                   provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
       {
-        var request = new IshClient.AgentRequest("Explain failover cascades in one sentence.") .systemPrompt("Be concise.") .modelCascade(cascade);
+        var request = new IshClient.AgentRequest("Explain failover cascades in one sentence.") .systemPrompt("Be concise.") .model(cascade.toModelConfig());
         JsonNode result = ish.run(request);
         System.out.println(result.path("content").asText());
       }
     }
   }
 
-  static ModelConfigProvidersItem provider(
+  static JsonNode provider(
       ModelConfigProvidersItemProvider provider, String model) {
-    return ModelConfigProvidersItem.builder().provider(provider).model(model).build();
+    return new ObjectMapper().valueToTree(
+        ModelConfigProvidersItem.builder().provider(provider).model(model).build());
   }
 }
 ```
@@ -207,6 +207,70 @@ flowchart LR
     Cascade -->|"GenerateContent"| Gemini["Google Gemini"]
     Cascade -->|"Offline / Test"| Host["Host callback / MockModel"]
 ```
+
+## Model by name
+
+Give `model` (and `speculative_draft_model`) a plain model name. Rust resolves the provider and settings from the name, the same as a full model config. `ModelConfig.fromName` builds the same value explicitly.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent, AgentRequest, ModelConfig
+
+agent = Agent(request=AgentRequest(agent_name="assistant", model="gpt-4o-mini"))
+same_model = ModelConfig.from_name("gpt-4o-mini")
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, IshClient, ModelConfig } from "ish-harness";
+
+const ish = new IshClient();
+const agent = new Agent(ish, { agent_name: "assistant", model: "gpt-4o-mini" });
+const sameModel = ModelConfig.fromName("gpt-4o-mini");
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+Rust builds its model object directly (`OpenAIModel::new(...)`); names are resolved by the SDKs through the shared runtime.
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+system := "Answer briefly."
+agent := ish.NewAgent(client, ish.AgentRequest{
+	Model:        ish.ModelConfigFromName("gpt-4o-mini"),
+	SystemPrompt: &system,
+})
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+var agent = new Agent(ish, new AgentRequest
+{
+    Model = ModelConfig.FromName("gpt-4o-mini"),
+    SystemPrompt = "Answer briefly.",
+});
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+var request = new IshClient.AgentRequest("Say hello.")
+    .model("gpt-4o-mini");
+var sameModel = ModelConfig.fromName("gpt-4o-mini");
+```
+
+  </TabItem>
+</Tabs>
 
 ## Provider Architecture
 
@@ -251,7 +315,7 @@ def generate(request: HostModelRequest) -> ModelResponse:
     return ModelResponse(content="Fixed test response")
 
 async def main() -> None:
-    agent = Agent(request=AgentRequest(agent_name="tester", model=HostModelProvider(generate)))
+    agent = Agent(request=AgentRequest(agent_name="tester", model_provider=HostModelProvider(generate)))
     result = await agent.run_async("Check pipeline")
     assert result.content == "Fixed test response"
 
@@ -330,9 +394,9 @@ func main() {
 	res, err := client.Run(context.Background(), ish.AgentRequest{
 		UserPrompt: new("Check pipeline"),
 		// The host model callback answers every model turn.
-		Model: func(ctx context.Context, req map[string]any) (map[string]any, error) {
-			return map[string]any{"content": "Fixed test response"}, nil
-		},
+		ModelProvider: ish.NewHostModelProvider(ish.HostModelFunc(func(ctx context.Context, req ish.HostModelRequest) (ish.ModelResponse, error) {
+			return ish.ModelResponse{Content: new("Fixed test response")}, nil
+		}), nil),
 	})
 	if err != nil { panic(err) }
 	fmt.Println(res.Content)
@@ -351,7 +415,7 @@ var result = ish.Run(new AgentRequest
 {
     UserPrompt = "Check pipeline",
     // The host model callback answers every model turn.
-    ModelCallback = (_, _) => ValueTask.FromResult<object?>(new { content = "Fixed test response" }),
+    ModelProvider = new HostModelProvider((_, _) => new ModelResponse { Content = "Fixed test response" }),
 });
 Console.WriteLine(result.GetProperty("content").GetString());
 ```
@@ -361,13 +425,18 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ishharness.HostModelHandler;
+import io.github.ishharness.HostModelProvider;
 import io.github.ishharness.IshClient;
-import java.util.Map;
+import io.github.ishharness.ModelResponse;
 
 public class OfflineModelExample {
   public static void main(String[] args) {
     try (var ish = new IshClient()) {
-      var request = new IshClient.AgentRequest("Check pipeline") // The host model callback answers every model turn. .modelProvider(req -> Map.of("content", "Fixed test response"));
+      var request = new IshClient.AgentRequest("Check pipeline")
+          // The host model callback answers every model turn.
+          .modelProvider(new HostModelProvider((HostModelHandler) (req, cancellation) ->
+              ModelResponse.builder().content("Fixed test response").build()));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -407,9 +476,9 @@ Questions use Rust's tagged schema: `predicate` has `name` and `instructions`; `
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import DecisionsClient
+from ish import DecisionsClient, DecisionsClientDefaults
 
-client = DecisionsClient.with_defaults(provider="openai", model="gpt-4o-mini")
+client = DecisionsClient(defaults=DecisionsClientDefaults(provider="openai", model="gpt-4o-mini"))
 result = client.decide("Should we deploy?", [
     {"type": "predicate", "name": "safe", "instructions": "Is the build safe?"},
     {"type": "choice", "name": "environment", "instructions": "Choose a target.", "choices": ["staging", "production"]},

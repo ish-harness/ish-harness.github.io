@@ -162,27 +162,25 @@ result, err := client.Run(ctx, ish.AgentRequest{
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Delegate service checks when useful and summarize the result."),
 		UserPrompt:   new("Check the status of billing-api."),
-		Subagents: []ish.AgentRunRequestSubagentsItem{{
+		Subagents: []any{&ish.SubagentDefinition{
 			Name:         "service_researcher",
-			Description:  new("Check the current status of a service."),
+			Description:  "Check the current status of a service.",
 			Instructions: new("Check the service status using lookup_status and report concisely."),
 			Tools:        []string{"lookup_status"},
 			MaxTurns:     new(int64(6)),
 			ReturnDirect: new(true),
 		}},
 	Tools: []ish.Tool{{
-		Descriptor: ish.AgentRunRequestToolsItem{
-			Name:        "lookup_status",
-			Description: new("Return the current status for a service."),
-			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"service": map[string]any{"type": "string"}},
-				"required":   []string{"service"},
-			},
+		Name:        "lookup_status",
+		Description: new("Return the current status for a service."),
+		Parameters: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"service": map[string]any{"type": "string"}},
+			"required":   []string{"service"},
 		},
-		Execute: func(ctx context.Context, args map[string]any) (any, error) {
+		Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
 			return fmt.Sprintf("%v: operational", args["service"]), nil
-		},
+		}),
 	}},
 })
 ```
@@ -216,7 +214,7 @@ var request = new AgentRequest
     ],
     Subagents =
     [
-        new HostSubagent
+        new SubagentDefinition
         {
             Name = "service_researcher",
             Description = "Check the current status of a service.",
@@ -240,9 +238,8 @@ import java.util.List;
 var schema = new ObjectMapper().readTree(
     "{\"type\":\"object\",\"properties\":{\"service\":{\"type\":\"string\"}},\"required\":[\"service\"]}");
 
-var child = new IshClient.HostSubagent(
-        "service_researcher",
-        "Check the service status using lookup_status and report concisely.")
+var child = new IshClient.SubagentDefinition("service_researcher")
+    .instructions("Check the service status using lookup_status and report concisely.")
     .description("Check the current status of a service.")
     .tools(List.of("lookup_status"))
     .maxTurns(6)
@@ -253,11 +250,10 @@ var request = new IshClient.AgentRequest(
         "Delegate service checks when useful and summarize the result.",
         "Check the status of billing-api.")
     .agentName("coordinator")
-    .addTool(IshClient.Tool.of(
-        "lookup_status",
-        "Return the current status for a service.",
-        schema,
-        args -> args.path("service").asText() + ": operational"))
+    .addTool(new IshClient.Tool("lookup_status")
+        .description("Return the current status for a service.")
+        .parameters(schema)
+        .execute(args -> args.path("service").asText() + ": operational"))
     .addSubagent(child);
 ```
 
@@ -287,6 +283,70 @@ and persists jobs when a database path is supplied. The language adapters only
 register and schedule the host callback that performs each child task. If a
 process stops during a task, inspect external effects before reconciling or
 retrying it.
+
+## Delegation scope (`DelegationScope`)
+
+A host subagent call forwards its delegation (depth, path and cycle state) to agent runs started inside the handler. `with_delegation` / `withDelegation` returns a `DelegationScope` that sets the delegation for code you run yourself, for example a thread or task that starts a nested run. Closing the scope restores the previous delegation. Rust enforces the depth and cycle rules in every SDK.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import delegation_from_context, with_delegation
+
+with with_delegation({"depth": 1, "path": ["coordinator"]}):
+    print(delegation_from_context())
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { delegationFromContext, withDelegation } from "ish-harness";
+
+const scope = withDelegation({ depth: 1, path: ["coordinator"] });
+try {
+  console.log(delegationFromContext());
+} finally {
+  scope.close();
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+Rust passes the delegation through the runner configuration; the scope object is an SDK type.
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+scope := ish.WithDelegation(ctx, map[string]any{"depth": 1, "path": []any{"coordinator"}})
+defer scope.Close()
+fmt.Println(ish.DelegationFromContext(scope))
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using (AgentDelegation.WithDelegation(JsonNode.Parse("""{"depth": 1, "path": ["coordinator"]}""")))
+{
+    Console.WriteLine(AgentDelegation.DelegationFromContext());
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+try (var scope = AgentDelegation.withDelegation(new ObjectMapper().readTree("{\"depth\":1,\"path\":[\"coordinator\"]}"))) {
+  System.out.println(AgentDelegation.delegationFromContext());
+}
+```
+
+  </TabItem>
+</Tabs>
 
 ## Isolated child subagents
 
@@ -340,7 +400,7 @@ async def research(prompt: str) -> str:
 async def main() -> None:
     async with AsyncDelegationFleet(
         subagents={"service_researcher": research},
-        persistence_path="async-jobs.sqlite",
+        database_path="async-jobs.sqlite",
     ) as fleet:
         coordinator = Agent(
             request=AgentRequest(
@@ -350,11 +410,8 @@ async def main() -> None:
                 tools=fleet.get_tools(),
             ),
         )
-        try:
-            result = await coordinator.run_async("Check billing-api in the background.")
-            print(result.content)
-        finally:
-            coordinator.close()
+        result = await coordinator.run_async("Check billing-api in the background.")
+        print(result.content)
 
 
 asyncio.run(main())
@@ -426,17 +483,17 @@ func main() {
 	defer client.Close()
 
 	// The initial subagents are passed when the fleet is created.
-	fleet, err := ish.NewAsyncDelegationFleet(client, map[string]ish.AsyncSubagentHandler{
-		"service_researcher": func(ctx context.Context, prompt string) (string, error) {
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"service_researcher": ish.SubagentFunc(func(ctx context.Context, prompt string) (string, error) {
 			return fmt.Sprintf("Checked: %s -> operational", prompt), nil
-		},
-	}, "async-jobs.sqlite")
+		}),
+	}, "async-jobs.sqlite", nil, nil)
 	if err != nil {
 		panic(err)
 	}
 	defer fleet.Close()
 
-	tools, err := fleet.Tools()
+	tools, err := fleet.GetTools()
 	if err != nil {
 		panic(err)
 	}
@@ -463,8 +520,7 @@ using Ish.Harness;
 using var ish = new IshClient();
 // The initial subagents are passed when the fleet is created.
 using var fleet = new AsyncDelegationFleet(
-    ish,
-    new Dictionary<string, Func<CancellationToken, string, ValueTask<string>>>
+    new Dictionary<string, AsyncSubagentHandler>
     {
         ["service_researcher"] = (_, prompt) =>
             ValueTask.FromResult($"Checked: {prompt} -> operational"),
@@ -493,12 +549,12 @@ import java.util.Map;
 
 // The initial subagents are passed when the fleet is created.
 Map<String, AsyncDelegationFleet.SubagentHandler> subagents = Map.of(
-    "service_researcher", (prompt, job) -> "Checked: " + prompt + " -> operational");
+    "service_researcher", (prompt, cancellation) -> "Checked: " + prompt + " -> operational");
 
 try (var ish = new IshClient();
-     var fleet = new AsyncDelegationFleet(ish, subagents, "async-jobs.sqlite")) {
+     var fleet = new AsyncDelegationFleet(subagents, "async-jobs.sqlite")) {
   var request = new IshClient.AgentRequest( "gpt-4o-mini", "Launch background checks and summarize results once completed.", "Check billing-api and auth-api in the background.") .agentName("fleet_coordinator");
-  fleet.addTools(request);
+  request.addTools(fleet.getTools());
   var result = ish.run(request);
   System.out.println(result.path("content").asText());
 }

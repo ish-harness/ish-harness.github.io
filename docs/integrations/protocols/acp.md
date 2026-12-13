@@ -42,7 +42,8 @@ async def run_prompt(prompt: str, session_id: str) -> str:
     return result.content
 
 async def main() -> None:
-    server = ACPServer(run_prompt)
+    server = ACPServer()
+    server.set_runner(run_prompt)
 
     await server.handle_rpc_async(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
     created = await server.handle_rpc_async(
@@ -151,11 +152,12 @@ func main() {
 	if err != nil { panic(err) }
 	defer client.Close()
 
-	server, err := ish.NewACPServer(client, func(ctx context.Context, prompt, sessionID string) (string, error) {
-		return "handled: " + prompt, nil
-	})
+	server, err := ish.NewACPServer(client)
 	if err != nil { panic(err) }
 	defer server.Close()
+	server.SetRunner(func(ctx context.Context, prompt, sessionID string) (string, error) {
+		return "handled: " + prompt, nil
+	})
 
 	ctx := context.Background()
 	if _, err := server.HandleRPC(ctx, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`); err != nil { panic(err) }
@@ -173,9 +175,9 @@ func main() {
 	if err != nil { panic(err) }
 	fmt.Println(prompted["result"].(map[string]any)["response"])
 
-	status, err := server.SessionStatus(ish.AcpSessionStatusRequest{SessionId: &sessionID})
+	status, err := server.SessionStatus(sessionID)
 	if err != nil { panic(err) }
-	fmt.Println("Status:", *status.Status)
+	fmt.Println("Status:", *status)
 }
 ```
 
@@ -188,7 +190,8 @@ using System.Text.Json;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var server = new ACPServer(client, (prompt, sessionId, _) => $"handled: {prompt}");
+using var server = new ACPServer(client);
+server.SetRunner((prompt, sessionId, _) => $"handled: {prompt}");
 
 server.HandleRPC("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""");
 var created = server.HandleRPC("""{"jsonrpc":"2.0","id":2,"method":"session/create"}""");
@@ -217,7 +220,8 @@ import java.util.Map;
 public class AcpExample {
   public static void main(String[] args) {
     try (var ish = new IshClient();
-        var server = new ACPServer(ish, (prompt, sessionId) -> "handled: " + prompt)) {
+        var server = new ACPServer(ish)) {
+      server.setRunner((prompt, sessionId) -> "handled: " + prompt);
       server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
       var created = server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}");
       var sessionId = (String) ((Map<?, ?>) created.get("result")).get("sessionId");

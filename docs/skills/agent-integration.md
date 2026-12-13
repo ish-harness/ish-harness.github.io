@@ -29,7 +29,7 @@ agent = Agent(
     request=AgentRequest(
         model="gpt-4o-mini",
         instructions="Help with the user's task. Use an available skill when relevant.",
-        skills=skills,
+        skill_catalog_handle=skills,
         max_active_skills=5,
     ),
 )
