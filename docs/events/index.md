@@ -91,7 +91,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -154,8 +154,8 @@ import io.github.ishharness.EventsSubscribeRequest;
 import io.github.ishharness.IshClient;
 import java.util.Map;
 
-try (var ish = IshClient.load();
-     var bus = new EventBus(ish.ops())) {
+try (var ish = new IshClient();
+     var bus = new EventBus(ish)) {
   var sub = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
   bus.publish(EventsPublishRequest.builder()
       .topic("build.api")

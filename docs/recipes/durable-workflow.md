@@ -178,7 +178,7 @@ import (
 
 func main() {
 	_ = os.MkdirAll("./data", 0o755)
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -279,8 +279,8 @@ public class DurableWorkflowRecipe {
   public static void main(String[] args) throws Exception {
     Files.createDirectories(Path.of("./data"));
     var mapper = new ObjectMapper();
-    try (var client = IshClient.load();
-         var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+    try (var client = new IshClient();
+         var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
              .path("./data/workflow.db")
              .mode(PersistenceCreateRequestMode.DISKSYNC)
              .build());

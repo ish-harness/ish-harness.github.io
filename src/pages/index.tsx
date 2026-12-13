@@ -74,7 +74,7 @@ const GO_QUICKSTART = `import (
     "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-client, err := ish.Open("")
+client, err := ish.NewClient("")
 if err != nil { log.Fatal(err) }
 defer client.Close()
 
@@ -82,8 +82,7 @@ name := "gpt-4o-mini"
 model, err := ish.NewModelProviders(client).OpenaiChat(ish.ModelConfigRequest{Model: &name})
 if err != nil { log.Fatal(err) }
 system := "Answer clearly and briefly."
-agent := ish.NewAgent(client)
-agent.Defaults.Request = ish.AgentRunRequest{Model: &model, SystemPrompt: &system}
+agent := ish.NewAgent(client, ish.AgentRequest{Model: &model, SystemPrompt: &system})
 result, err := agent.Run(context.Background(), "Explain a Rust ownership rule in one sentence.")
 if err != nil { log.Fatal(err) }
 fmt.Println(result.Content)`;
@@ -92,7 +91,7 @@ const CSHARP_QUICKSTART = `using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-var agent = new Agent(client, new AgentRunRequest
+var agent = new Agent(client, new AgentRequest
 {
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer clearly and briefly."
@@ -103,11 +102,11 @@ Console.WriteLine(result.GetProperty("content").GetString());`;
 const JAVA_QUICKSTART = `import io.github.ishharness.Agent;
 import io.github.ishharness.IshClient;
 
-try (IshClient ish = IshClient.load();
-     IshClient.AgentRequest request = new IshClient.AgentRequest("Explain a Rust ownership rule in one sentence.")
-         .model("gpt-4o-mini")
-         .systemPrompt("Answer clearly and briefly.");
-     Agent agent = new Agent(ish, request)) {
+try (IshClient ish = new IshClient()) {
+  var request = new IshClient.AgentRequest("Explain a Rust ownership rule in one sentence.")
+      .model("gpt-4o-mini")
+      .systemPrompt("Answer clearly and briefly.");
+  var agent = new Agent(ish, request);
   System.out.println(agent.run().path("content").asText());
 }`;
 

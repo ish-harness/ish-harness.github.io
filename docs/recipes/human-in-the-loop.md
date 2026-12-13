@@ -47,6 +47,7 @@ import os
 from pathlib import Path
 from ish import (
     Agent,
+    AgentRequest,
     ApprovalRequiredError,
     LocalSandbox,
     PersistenceStore,
@@ -78,15 +79,17 @@ async def run_ops_workflow() -> None:
         return {"deleted": True, "path": relative_path, "reason": reason}
 
     agent = Agent(
-        name="ops-cleanup-agent",
-        model="gpt-4o-mini",
-        persistence=store,
-        tools=[list_workspace, delete_workspace_file],
-        instructions=(
-            "Inspect files in the workspace first. Only delete files when "
-            "confirmed stale, and explain your actions clearly."
+        request=AgentRequest(
+            agent_name="ops-cleanup-agent",
+            model="gpt-4o-mini",
+            persistence=store,
+            tools=[list_workspace, delete_workspace_file],
+            instructions=(
+                "Inspect files in the workspace first. Only delete files when "
+                "confirmed stale, and explain your actions clearly."
+            ),
+            max_turns=6,
         ),
-        max_turns=6,
     )
 
     try:
@@ -122,7 +125,6 @@ async def run_ops_workflow() -> None:
         print(result.content)
         print(f"Trace ID: {result.trace_id} | Tool calls: {result.tool_calls_count}")
     finally:
-        agent.close()
         store.close()
 
 
@@ -140,10 +142,9 @@ import {
   IshClient,
   PersistenceStore,
   Sandbox,
-  captureEnvironmentFingerprint,
-  verifyEnvironmentIntegrity,
-  type AgentOptions,
+  type AgentRequest,
   type JsonObject,
+  Tool,
 } from "ish-harness";
 
 const PROMPT = "Check the workspace for stale_report.csv and delete it if present.";
@@ -156,24 +157,23 @@ async function main(): Promise<void> {
   const client = new IshClient();
   const store = new PersistenceStore(client, { path: "./data/traces.db", mode: "DiskSync" });
   const sandbox = new Sandbox(client, { rootDir: "./workspace" });
-  const agent = new Agent();
 
-  const options: AgentOptions = {
-    name: "ops-cleanup-agent",
+  const options: Partial<AgentRequest> = {
+    agent_name: "ops-cleanup-agent",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     persistence_handle: store.handle,
     instructions:
       "Inspect files in the workspace first. Only delete files when confirmed stale.",
     max_turns: 6,
     tools: [
-      {
+      new Tool({
         name: "list_workspace",
         description: "List files currently inside the workspace.",
         parameters: { type: "object", properties: {} },
         read_only: true,
         execute: async () => sandbox.list({ path: "." }),
-      },
-      {
+      }),
+      new Tool({
         name: "delete_workspace_file",
         description: "Delete a file inside the workspace after human approval.",
         parameters: {
@@ -187,15 +187,16 @@ async function main(): Promise<void> {
           sandbox.delete({ path: relative_path });
           return { deleted: true, path: relative_path, reason };
         },
-      },
+      }),
     ],
   };
+  const agent = new Agent(client, options);
 
   try {
-    const fingerprint = captureEnvironmentFingerprint(client, "./workspace");
+    const fingerprint = client.envFingerprint({ base_dir: "./workspace" });
     let result;
     try {
-      result = await agent.runAsync(PROMPT, options);
+      result = await agent.runAsync(PROMPT);
     } catch (error) {
       // A run that reaches a requires_approval tool fails with ApprovalRequiredError.
       if (!(error instanceof ApprovalRequiredError)) throw error;
@@ -204,7 +205,10 @@ async function main(): Promise<void> {
       console.log("[PAUSED] Pending action:", action.name, action.arguments);
 
       // Check the workspace for drift while the run was paused.
-      const drift = verifyEnvironmentIntegrity(client, fingerprint, "./workspace");
+      const { drift } = client.envVerify({
+        base_dir: "./workspace",
+        file_hashes: fingerprint.file_hashes,
+      });
       if (Object.keys(drift).length > 0) {
         console.warn("Workspace drift warning:", drift);
       }
@@ -213,20 +217,18 @@ async function main(): Promise<void> {
       // rejecting re-runs with the operator's feedback instead.
       const approved = false;
       result = approved
-        ? await agent.runAsync(PROMPT, {
+        ? await new Agent(client, {
             ...options,
             approved_actions: [{ name: action.name, arguments: action.arguments }],
-          })
+          }).runAsync(PROMPT)
         : await agent.runAsync(
             `${PROMPT}\n\nOperator feedback: do not delete stale_report.csv. ` +
               "Summarize its contents instead.",
-            options,
           );
     }
     console.log("[FINAL RESPONSE]\n", result.content);
     console.log(`Trace ID: ${result.trace_id} | Tool calls: ${result.tool_calls_count}`);
   } finally {
-    agent.close();
     sandbox.close();
     store.close();
     client.close();
@@ -309,7 +311,7 @@ func main() {
 	_ = os.MkdirAll("./workspace", 0o755)
 	_ = os.WriteFile("./workspace/stale_report.csv", []byte("id,status\n1,archived\n"), 0o644)
 
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -330,7 +332,7 @@ func main() {
 	}
 	defer sandbox.Close()
 
-	tools := []ish.AgentTool{
+	tools := []ish.Tool{
 		{
 			Descriptor: ish.AgentRunRequestToolsItem{
 				Name:        "list_workspace",
@@ -367,7 +369,6 @@ func main() {
 	}
 	request := func(userPrompt string, approved []ish.AgentRunRequestApprovedActionsItem) ish.AgentRequest {
 		return ish.AgentRequest{
-			Request: ish.AgentRunRequest{
 				AgentName:         new("ops-cleanup-agent"),
 				Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 				SystemPrompt:      new("Inspect files in the workspace first. Only delete files when confirmed stale."),
@@ -375,7 +376,6 @@ func main() {
 				MaxTurns:          new(int64(6)),
 				PersistenceHandle: &store.Handle,
 				ApprovedActions:   approved,
-			},
 			Tools: tools,
 		}
 	}
@@ -448,9 +448,9 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
 });
 using var sandbox = new Sandbox(client, new SandboxCreateRequest { RootDir = "./workspace" });
 
-AgentTool[] tools =
+Tool[] tools =
 [
-    new AgentTool
+    new Tool
     {
         Name = "list_workspace",
         Description = "List files currently inside the workspace.",
@@ -458,7 +458,7 @@ AgentTool[] tools =
         ReadOnly = true,
         Execute = (_, _) => ValueTask.FromResult<object?>(sandbox.List(new SandboxLsRequest { Path = "." })),
     },
-    new AgentTool
+    new Tool
     {
         Name = "delete_workspace_file",
         Description = "Delete a file inside the workspace after human approval.",
@@ -476,7 +476,7 @@ AgentTool[] tools =
     },
 ];
 
-AgentRunRequest Request(string userPrompt, JsonElement? approvedActions = null) => new()
+AgentRequest Request(string userPrompt, JsonElement? approvedActions = null) => new()
 {
     AgentName = "ops-cleanup-agent",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -561,14 +561,13 @@ public class ApprovalGateRecipe {
             "Inspect files in the workspace first. Only delete files when confirmed stale.",
             prompt)
         .agentName("ops-cleanup-agent")
-        .provider("openai_chat")
         .maxTurns(6)
         .persistenceHandle(store.handle())
-        .addTool(IshClient.AgentTool.of("list_workspace", "List files currently inside the workspace.",
+        .addTool(IshClient.Tool.of("list_workspace", "List files currently inside the workspace.",
             JSON.readTree("{\"type\":\"object\",\"properties\":{}}"),
             (IshClient.ToolHandler) args -> sandbox.list(SandboxLsRequest.builder().path(".").build()))
             .options(new IshClient.AgentToolOptions().readOnly(true)))
-        .addTool(IshClient.AgentTool.of("delete_workspace_file", "Delete a file inside the workspace after human approval.",
+        .addTool(IshClient.Tool.of("delete_workspace_file", "Delete a file inside the workspace after human approval.",
             JSON.readTree("""
                 {"type":"object","properties":{"relative_path":{"type":"string"},"reason":{"type":"string"}},
                  "required":["relative_path","reason"]}"""),
@@ -586,12 +585,12 @@ public class ApprovalGateRecipe {
     Files.createDirectories(Path.of("./workspace"));
     Files.writeString(Path.of("./workspace/stale_report.csv"), "id,status\n1,archived\n");
 
-    try (var client = IshClient.load();
-         var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+    try (var client = new IshClient();
+         var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
              .path("./data/traces.db").mode(PersistenceCreateRequestMode.DISKSYNC).build());
-         var sandbox = new Sandbox(client.ops(),
+         var sandbox = new Sandbox(client,
              SandboxCreateRequest.builder().rootDir("./workspace").build())) {
-      var fingerprint = client.ops().envFingerprint(
+      var fingerprint = client.envFingerprint(
           EnvFingerprintRequest.builder().baseDir("./workspace").build());
       JsonNode result;
       try (var first = request(store, sandbox, PROMPT, null)) {
@@ -603,7 +602,7 @@ public class ApprovalGateRecipe {
         System.out.println("[PAUSED] Pending action: " + action);
 
         // Check the workspace for drift while the run was paused.
-        var drift = client.ops().envVerify(EnvVerifyRequest.builder()
+        var drift = client.envVerify(EnvVerifyRequest.builder()
             .baseDir("./workspace")
             .fileHashes(new HashMap<>(fingerprint.fileHashes()))
             .build()).drift();

@@ -68,7 +68,7 @@ let activation = catalog.activate("pdf-financial-extractor", Some(5));
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.Open("")
+client, err := ish.NewClient("")
 if err != nil {
 	panic(err)
 }
@@ -129,8 +129,8 @@ import io.github.ishharness.SkillsAddSearchPathRequest;
 import io.github.ishharness.SkillsPromptRequest;
 import io.github.ishharness.SkillsSearchRequest;
 
-try (var client = IshClient.load();
-     var catalog = new SkillCatalog(client.ops())) {
+try (var client = new IshClient();
+     var catalog = new SkillCatalog(client)) {
     var result = catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./skills").build());
     System.out.println("Loaded: " + result.loaded() + ", Diagnostics: " + result.diagnostics());
 

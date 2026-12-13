@@ -15,7 +15,7 @@ model or tool call. Rust decides when each lifecycle event occurs.
 - **Python** registers a callback with the `lifecycle` argument.
 - **TypeScript** uses the `lifecycle` agent option.
 - **Go** sets `Lifecycle` (a `func(ctx, request) (updated, mutated, err)`) on `ish.AgentRequest`.
-- **C#** sets `Lifecycle` on `AgentRunRequest`; **Java** calls `AgentRequest.lifecycle(...)`.
+- **C#** sets `Lifecycle` on `AgentRequest`; **Java** calls `AgentRequest.lifecycle(...)`.
 
 These callbacks are host functions invoked by Rust, not a language-side
 interceptor registry.
@@ -24,7 +24,7 @@ interceptor registry.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 def observe(request: dict) -> None:
@@ -35,9 +35,11 @@ def observe(request: dict) -> None:
 
 
 agent = Agent(
-    name="instrumented_assistant",
-    model="gpt-4o-mini",
-    lifecycle=observe,
+    request=AgentRequest(
+        agent_name="instrumented_assistant",
+        model="gpt-4o-mini",
+        lifecycle=observe,
+    ),
 )
 ```
 
@@ -45,10 +47,12 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient } from "ish-harness";
 
-const options: AgentOptions = {
-  name: "instrumented_assistant",
+const ish = new IshClient();
+
+const options: Partial<AgentRequest> = {
+  agent_name: "instrumented_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
     switch (event) {
@@ -65,11 +69,10 @@ const options: AgentOptions = {
     }
   },
 };
+const agent = new Agent(ish, options);
 
-const agent = new Agent();
-const result = await agent.runAsync("Summarize system health.", options);
+const result = await agent.runAsync("Summarize system health.");
 console.log(result.content);
-agent.close();
 ```
 
 </TabItem>
@@ -129,11 +132,9 @@ let agent = Agent::builder(Arc::new(model))
 
 ```go
 req := ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("instrumented_assistant"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Summarize system health."),
-	},
 	Lifecycle: func(_ context.Context, request map[string]any) (any, bool, error) {
 		event, _ := request["event"].(string)
 		ctxMap, _ := request["context"].(map[string]any)
@@ -150,7 +151,7 @@ req := ish.AgentRequest{
 ```csharp
 using Ish.Harness;
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "instrumented_assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -175,7 +176,6 @@ var request = new IshClient.AgentRequest(
         "gpt-4o-mini",
         "Answer clearly.",
         "Summarize system health.")
-    .provider("openai_chat")
     .agentName("instrumented_assistant")
     .lifecycle(req -> {
         String event = req.path("event").asText();
@@ -207,7 +207,7 @@ alive until the agent run has finished. The example below is Python; the
 [Observability](./observability) page shows the Go, C#, and Java forms.
 
 ```python
-from ish import Agent, MetricsInterceptor, OTelInterceptor
+from ish import Agent, AgentRequest, MetricsInterceptor, OTelInterceptor
 
 metrics = MetricsInterceptor()
 traces = OTelInterceptor(export_to_memory=True)
@@ -216,15 +216,17 @@ def observe(request: dict) -> None:
     print(request["event"])
 
 agent = Agent(
-    name="observed_assistant",
-    model="gpt-4o-mini",
-    lifecycle=observe,
-    lifecycle_observers=[
-        metrics.observer(
-            events=["after_model", "after_tool"], entity_types=["model", "tool"]
-        ),
-        traces.observer(),
-    ],
+    request=AgentRequest(
+        agent_name="observed_assistant",
+        model="gpt-4o-mini",
+        lifecycle=observe,
+        lifecycle_observers=[
+            metrics.observer(
+                events=["after_model", "after_tool"], entity_types=["model", "tool"]
+            ),
+            traces.observer(),
+        ],
+    ),
 )
 
 # Close these handles after agent.run(...) completes.

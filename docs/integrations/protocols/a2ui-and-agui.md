@@ -14,7 +14,7 @@ Every SDK exposes two pieces:
 
 | Piece | Python | TypeScript | Go | C# | Java |
 | --- | --- | --- | --- | --- | --- |
-| Format one event | `AGUIEvent(...).to_sse()` | `new AGUIEvent(client, ...).toSse()` | `ish.NewAGUIEvent(client, ...).ToSse()` | `new AGUIEvent(ish, ...).ToSse()` | `new AGUIEvent(ish.ops(), ...).toSse()` |
+| Format one event | `AGUIEvent(...).to_sse()` | `new AGUIEvent(client, ...).toSse()` | `ish.NewAGUIEvent(client, ...).ToSse()` | `new AGUIEvent(ish, ...).ToSse()` | `new AGUIEvent(ish, ...).toSse()` |
 | Queue events in FIFO order | `AGUIStream` | `AGUIStream` | `ish.AGUIStream` | `AGUIStream` | `AGUIStream` |
 
 The lower-level `agui.event.sse` and `agui.stream.create` operations remain available through the Go, C#, and Java client methods (`AguiEventSse`, `AguiStreamCreateHandle`).
@@ -122,7 +122,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -183,12 +183,12 @@ import java.util.Map;
 
 public class AguiExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var event =
-          new AGUIEvent(ish.ops(), AguiEventValidateRequestEventType.STATUS, Map.of("step", "planning"), null);
+          new AGUIEvent(ish, AguiEventValidateRequestEventType.STATUS, Map.of("step", "planning"), null);
       System.out.print(event.toSse());
 
-      try (var stream = new AGUIStream(ish.ops())) { // close() discards anything unread
+      try (var stream = new AGUIStream(ish)) { // close() discards anything unread
         stream.emit(
             AguiStreamEmitRequest.builder()
                 .eventType(AguiStreamEmitRequestEventType.DONE)

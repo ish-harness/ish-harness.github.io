@@ -104,7 +104,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -174,10 +174,10 @@ import java.util.Map;
 public class A2aExample {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var ish = IshClient.load();
+    try (var ish = new IshClient();
         var router =
             new A2ARouter(
-                ish.ops(), A2aCreateRequest.builder().maxMessages(100L).maxBytes(1024L * 1024).build())) {
+                ish, A2aCreateRequest.builder().maxMessages(100L).maxBytes(1024L * 1024).build())) {
       router.registerEndpoint(
           "reviewer",
           message -> {

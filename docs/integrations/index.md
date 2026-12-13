@@ -17,22 +17,23 @@ The integration layer connects agents to external models, tools, sandboxes, dura
 
 ```python
 import asyncio
-from ish import Agent, PersistenceStore, filesystem_tools
+from ish import Agent, AgentRequest, PersistenceStore, filesystem_tools
 
 async def main() -> None:
     store = PersistenceStore(path="./data/traces.db")
     agent = Agent(
-        name="workspace_assistant",
-        model="gpt-4o-mini",
-        instructions="Inspect workspace files and summarize changes.",
-        tools=filesystem_tools(root_dir="./workspace"),
-        persistence=store,
+        request=AgentRequest(
+            agent_name="workspace_assistant",
+            model="gpt-4o-mini",
+            instructions="Inspect workspace files and summarize changes.",
+            tools=filesystem_tools(root_dir="./workspace"),
+            persistence=store,
+        ),
     )
     try:
         result = await agent.run_async("List files in the workspace.")
         print(result.content)
     finally:
-        agent.close()
         store.close()
 
 asyncio.run(main())
@@ -47,20 +48,19 @@ import { Agent, IshClient, PersistenceStore, Sandbox } from "ish-harness";
 const client = new IshClient();
 const sandbox = new Sandbox(client, { rootDir: "./workspace" });
 const store = new PersistenceStore(client, { path: "./data/traces.db", mode: "DiskSync" });
-const agent = new Agent();
+const agent = new Agent(client, {
+  agent_name: "workspace_assistant",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  instructions: "Inspect workspace files and summarize changes.",
+  tools: sandbox.agentTools(),
+  persistence_handle: store.handle,
+  max_turns: 4,
+});
 
 try {
-  const result = await agent.runAsync("List files in the workspace.", {
-    name: "workspace_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Inspect workspace files and summarize changes.",
-    tools: sandbox.agentTools(),
-    persistence_handle: store.handle,
-    max_turns: 4,
-  });
+  const result = await agent.runAsync("List files in the workspace.");
   console.log(result.content);
 } finally {
-  agent.close();
   store.close();
   sandbox.close();
   client.close();
@@ -118,7 +118,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -140,7 +140,7 @@ func main() {
 	var tools []ish.AgentRunRequestToolsItem
 	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:         new("workspace_assistant"),
 		Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt:      new("Inspect workspace files and summarize changes."),
@@ -148,7 +148,7 @@ func main() {
 		Tools:             tools,
 		MaxTurns:          new(int64(4)),
 		PersistenceHandle: &store.Handle,
-	}})
+	})
 	if err != nil { panic(err) }
 	fmt.Println(result.Content)
 }
@@ -168,12 +168,12 @@ using var store = new PersistenceStore(ish, new PersistenceCreateRequest
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect workspace files and summarize changes.",
     UserPrompt = "List files in the workspace.",
-    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
+    Tools = Tool.FromDescriptors(sandbox.AgentTools()),
     PersistenceHandle = store.Handle,
     MaxTurns = 4,
 });
@@ -196,24 +196,17 @@ import io.github.ishharness.SandboxCreateRequest;
 public class IntegrationExample {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var ish = IshClient.load();
-        var sandbox =
-            new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build());
-        var store =
+    try (var ish = new IshClient();
+         var sandbox =
+            new Sandbox(ish, SandboxCreateRequest.builder().rootDir("./workspace").build());
+         var store =
             new PersistenceStore(
-                ish.ops(),
+                ish,
                 PersistenceCreateRequest.builder()
                     .path("./data/traces.db")
                     .mode(PersistenceCreateRequestMode.DISKSYNC)
-                    .build());
-        var request =
-            new IshClient.AgentRequest(
-                    "gpt-4o-mini",
-                    "Inspect workspace files and summarize changes.",
-                    "List files in the workspace.")
-                .provider("openai_chat")
-                .maxTurns(4)
-                .persistenceHandle(store.handle())) {
+                    .build())) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Inspect workspace files and summarize changes.", "List files in the workspace.") .maxTurns(4) .persistenceHandle(store.handle());
       for (var tool : sandbox.agentTools()) {
         request.operationTool((JsonNode) mapper.valueToTree(tool));
       }

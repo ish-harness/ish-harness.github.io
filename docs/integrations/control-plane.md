@@ -121,7 +121,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -173,10 +173,10 @@ import io.github.ishharness.IshClient;
 
 public class ControlPlaneExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load();
+    try (var ish = new IshClient();
         var server =
             new ControlPlaneServer(
-                ish.ops(),
+                ish,
                 ControlPlaneStartRequest.builder().port(0L).databasePath("control.sqlite3").build())) {
       System.out.println("Control plane at " + server.url());
       var status = server.status();
@@ -395,14 +395,16 @@ ish-server memories --db ./data/traces.sqlite3
 Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. For example, the Python SDK writes agent traces and spans to the configured file:
 
 ```python
-from ish import Agent, PersistenceStore
+from ish import Agent, AgentRequest, PersistenceStore
 
 store = PersistenceStore(path="./data/traces.sqlite3")
 agent = Agent(
-    name="release_review",
-    model="gpt-4o-mini",
-    instructions="Summarize release readiness.",
-    persistence=store,
+    request=AgentRequest(
+        agent_name="release_review",
+        model="gpt-4o-mini",
+        instructions="Summarize release readiness.",
+        persistence=store,
+    ),
 )
 ```
 

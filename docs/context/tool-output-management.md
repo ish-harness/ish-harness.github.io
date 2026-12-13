@@ -22,21 +22,23 @@ with a short note. The original result remains available to tools that need it.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 agent = Agent(
-    name="log_reader",
-    model="gpt-4o-mini",
-    instructions="Inspect logs and report the relevant findings.",
-    context_offload={
-        "max_bytes": 32_000,
-        "offload_dir": ".offload",
-        "preview_chars": 800,
-    },
-    auto_virtualize=True,
-    virtualize_threshold=600,
-    tombstone_observations=True,
-    tombstone_threshold=150,
+    request=AgentRequest(
+        agent_name="log_reader",
+        model="gpt-4o-mini",
+        instructions="Inspect logs and report the relevant findings.",
+        context_offload={
+            "max_bytes": 32_000,
+            "offload_dir": ".offload",
+            "preview_chars": 800,
+        },
+        auto_virtualize=True,
+        virtualize_threshold=600,
+        tombstone_observations=True,
+        tombstone_threshold=150,
+    ),
 )
 ```
 
@@ -44,11 +46,12 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient } from "ish-harness";
 
-const agent = new Agent();
-const options: AgentOptions = {
-  name: "log_reader",
+const ish = new IshClient();
+
+const options: Partial<AgentRequest> = {
+  agent_name: "log_reader",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Inspect logs and report the relevant findings.",
   context_offload: {
@@ -61,9 +64,9 @@ const options: AgentOptions = {
   tombstone_observations: true,
   tombstone_threshold: 150,
 };
-const result = await agent.runAsync("Review the latest logs.", options);
+const agent = new Agent(ish, options);
+const result = await agent.runAsync("Review the latest logs.");
 console.log(result.content);
-agent.close();
 ```
 
   </TabItem>
@@ -97,7 +100,7 @@ let agent = Agent::builder(Arc::new(model))
   <TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+result, err := client.Run(ctx, ish.AgentRequest{
 	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt: new("Inspect logs and report the relevant findings."),
 	UserPrompt:   new("Review the latest logs."),
@@ -111,7 +114,7 @@ result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
 	VirtualizeThreshold:   new(int64(600)),
 	TombstoneObservations: new(true),
 	TombstoneThreshold:    new(int64(150)),
-}})
+})
 ```
 
   </TabItem>
@@ -121,7 +124,7 @@ result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
 using Ish.Harness;
 
 using var client = new IshClient();
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Inspect logs and report the relevant findings.",
@@ -146,17 +149,8 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Inspect logs and report the relevant findings.",
-             "Review the latest logs.")
-             .provider("openai_chat")
-             .autoVirtualize(true)
-             .virtualizeThreshold(600)
-             .contextOffload(32_000, ".offload", 800)
-             .tombstoneObservations(true)
-             .tombstoneThreshold(150)) {
+try (var client = new IshClient()) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Inspect logs and report the relevant findings.", "Review the latest logs.") .autoVirtualize(true) .virtualizeThreshold(600) .contextOffload(32_000, ".offload", 800) .tombstoneObservations(true) .tombstoneThreshold(150);
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }

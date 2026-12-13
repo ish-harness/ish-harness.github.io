@@ -111,7 +111,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -191,8 +191,8 @@ import io.github.ishharness.IshClient;
 public class EventBusMessagingRecipe {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var client = IshClient.load();
-         var bus = new EventBus(client.ops(), EventsCreateRequest.builder().build())) {
+    try (var client = new IshClient();
+         var bus = new EventBus(client, EventsCreateRequest.builder().build())) {
       String subscription = bus.subscribe(EventsSubscribeRequest.builder().pattern("build.*").build());
 
       bus.publish(EventsPublishRequest.builder()

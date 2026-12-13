@@ -30,12 +30,14 @@ The examples below need a configured model provider (here OpenAI) for `/run` to 
 
 ```python
 import asyncio
-from ish import Agent, AgentHttpServer, HttpAgentAdapter, HttpServerOptions, IshClient
+from ish import Agent, AgentHttpServer, AgentRequest, HttpAgentAdapter, HttpServerOptions, IshClient
 
 agent = Agent(
-    name="api_agent",
-    model="gpt-4o-mini",
-    instructions="Serve agent requests over HTTP.",
+    request=AgentRequest(
+        agent_name="api_agent",
+        model="gpt-4o-mini",
+        instructions="Serve agent requests over HTTP.",
+    ),
 )
 
 async def main() -> None:
@@ -60,17 +62,17 @@ asyncio.run(main())
 import { Agent, AgentHttpServer, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const agent = new Agent();
+const agent = new Agent(client, {
+  agent_name: "api_agent",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  instructions: "Serve agent requests over HTTP.",
+});
 
 const server = new AgentHttpServer(
   client,
   {
-    run: async (prompt) => {
-      const result = await agent.runAsync(prompt, {
-        name: "api_agent",
-        model: { provider: "openai_chat", name: "gpt-4o-mini" },
-        instructions: "Serve agent requests over HTTP.",
-      });
+    runAsync: async (prompt) => {
+      const result = await agent.runAsync(prompt);
       return { content: result.content, trace_id: result.trace_id };
     },
   },
@@ -116,16 +118,16 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
 	request := func(prompt string) ish.AgentRequest {
-		return ish.AgentRequest{Request: ish.AgentRunRequest{
+		return ish.AgentRequest{
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Serve agent requests over HTTP."),
 			UserPrompt:   new(prompt),
-		}}
+		}
 	}
 
 	server, err := ish.NewAgentHttpServer(client, ish.HTTPAgentAdapter{
@@ -162,7 +164,7 @@ var adapter = new HttpAgentAdapter
 {
     RunAsync = async (prompt, ct) =>
     {
-        var result = await ish.RunAsync(new AgentRunRequest
+        var result = await ish.RunAsync(new AgentRequest
         {
             Model = model,
             SystemPrompt = "Serve agent requests over HTTP.",
@@ -194,14 +196,12 @@ import io.github.ishharness.IshClient;
 
 public class ServerExample {
   public static void main(String[] args) throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var adapter =
           new HttpAgentAdapter(
               (prompt, cancellation) -> {
-                try (var request =
-                    new IshClient.AgentRequest(
-                            "gpt-4o-mini", "Serve agent requests over HTTP.", prompt)
-                        .provider("openai_chat")) {
+                {
+                  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Serve agent requests over HTTP.", prompt);
                   return ish.run(request);
                 }
               },

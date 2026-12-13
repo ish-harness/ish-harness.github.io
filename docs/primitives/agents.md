@@ -44,7 +44,7 @@ See [Rust quickstart](../getting-started/rust) for Rust source-build setup and
 
 ```python
 import asyncio
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 
 
 @tool
@@ -55,17 +55,16 @@ async def lookup_order(order_id: str) -> str:
 
 async def main() -> None:
     agent = Agent(
-        name="order_assistant",
-        model="gpt-4o-mini",
-        instructions="Answer using the available order lookup tool when needed.",
-        tools=[lookup_order],
-        max_turns=6,
+        request=AgentRequest(
+            agent_name="order_assistant",
+            model="gpt-4o-mini",
+            instructions="Answer using the available order lookup tool when needed.",
+            tools=[lookup_order],
+            max_turns=6,
+        ),
     )
-    try:
-        result = await agent.run_async("Where is order A-104?")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Where is order A-104?")
+    print(result.content)
 
 
 if __name__ == "__main__":
@@ -76,17 +75,18 @@ if __name__ == "__main__":
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient, Tool } from "ish-harness";
+
+const ish = new IshClient();
 
 async function main(): Promise<void> {
-  const agent = new Agent();
-  const options: AgentOptions = {
-    name: "order_assistant",
+  const options: Partial<AgentRequest> = {
+    agent_name: "order_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Answer using the available order lookup tool when needed.",
     max_turns: 6,
     tools: [
-      {
+      new Tool({
         name: "lookup_order",
         description: "Return the current status of an order.",
         parameters: {
@@ -98,16 +98,13 @@ async function main(): Promise<void> {
           const { order_id } = args as { order_id: string };
           return `Order ${order_id} is being prepared.`;
         },
-      },
+      }),
     ],
   };
+  const agent = new Agent(ish, options);
 
-  try {
-    const result = await agent.runAsync("Where is order A-104?", options);
-    console.log(result.content);
-  } finally {
-    agent.close();
-  }
+  const result = await agent.runAsync("Where is order A-104?");
+  console.log(result.content);
 }
 
 main().catch(console.error);
@@ -189,21 +186,19 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName:    new("order_assistant"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Answer using the available order lookup tool when needed."),
 			UserPrompt:   new("Where is order A-104?"),
 			MaxTurns:     new(int64(6)),
-		},
-		Tools: []ish.AgentTool{{
+		Tools: []ish.Tool{{
 			Descriptor: ish.AgentRunRequestToolsItem{
 				Name:        "lookup_order",
 				Description: new("Return the current status of an order."),
@@ -236,7 +231,7 @@ using var ish = new IshClient();
 using var schema = JsonDocument.Parse(
     """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "order_assistant",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -245,7 +240,7 @@ var result = ish.Run(new AgentRunRequest
     MaxTurns = 6,
     Tools =
     [
-        new AgentTool
+        new Tool
         {
             Name = "lookup_order",
             Description = "Return the current status of an order.",
@@ -274,19 +269,8 @@ public class Main {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
 
-    try (var ish = IshClient.load();
-         var request = new IshClient.AgentRequest(
-                 "gpt-4o-mini",
-                 "Answer using the available order lookup tool when needed.",
-                 "Where is order A-104?")
-             .provider("openai_chat")
-             .agentName("order_assistant")
-             .maxTurns(6)
-             .addTool(IshClient.AgentTool.of(
-                 "lookup_order",
-                 "Return the current status of an order.",
-                 schema,
-                 toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."))) {
+    try (var ish = new IshClient()) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer using the available order lookup tool when needed.", "Where is order A-104?") .agentName("order_assistant") .maxTurns(6) .addTool(IshClient.Tool.of( "lookup_order", "Return the current status of an order.", schema, toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -348,8 +332,8 @@ serialized `AgentResult` payload (`usage`, `model_usages`, `total_cost_usd`, and
 `verification`).
 
 The snippets below reuse the agent from the example above. In TypeScript,
-`options` is its `AgentOptions` object. In Go, C#, and Java, `request` is its
-agent request (`ish.AgentRequest`, `AgentRunRequest`, and
+`options` is its `Partial<AgentRequest>` object. In Go, C#, and Java, `request` is its
+agent request (`ish.AgentRequest`, C# `AgentRequest`, and Java
 `IshClient.AgentRequest`).
 
 <Tabs groupId="language">
@@ -365,7 +349,7 @@ async for event in agent.stream_async("Summarize order A-104."):
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-for await (const event of agent.streamAsync("Summarize order A-104.", options)) {
+for await (const event of agent.streamAsync("Summarize order A-104.")) {
   console.log(event.event_type, event.data);
 }
 ```

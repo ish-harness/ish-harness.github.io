@@ -41,7 +41,7 @@ const client = new IshClient();
 try {
   const { major, minor } = client.abiVersion;
   console.log(`ABI ${major}.${minor}`);
-  console.log(client.schema("agent.run"));
+  console.log(client.abiSchema({ operation: "agent.run" }));
 } finally {
   client.close();
 }
@@ -73,7 +73,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -113,7 +113,7 @@ import io.github.ishharness.IshClient;
 
 public class SchemaCheck {
   public static void main(String[] args) {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       System.out.println(ish.schema("agent.run"));
     }
   }
@@ -180,12 +180,12 @@ Use the README for the SDK you are using as the primary API reference:
 
 ## Conformance scope
 
-- **ABI:** version 1.118, with 461 registered operations and 461 published
+- **ABI:** version 2.0, with 467 registered operations and 467 published
   request schemas.
-- **Differential suite:** 172 shared cases across Rust, Python, TypeScript,
-  Go, C#, and Java (1019 case-and-SDK pairs; five cases run on a subset of the
-  SDKs).
-- **API inventories:** 2,438 Rust declarations and 2,396 Python and TypeScript
+- **Differential suite:** 228 shared cases across Rust, Python, TypeScript,
+  Go, C#, and Java (1,354 case-and-SDK pairs; seven cases run on a subset of
+  the SDKs).
+- **API inventories:** 2,614 Rust declarations and 11,021 Python and TypeScript
   declarations, all mapped with zero unmapped items. Go, C#, and Java are
   generated and checked by `sdks/generator/check_generated.py`.
 

@@ -25,12 +25,12 @@ prior dialogue before sending the next request:
 
 ```python
 import asyncio
-from ish import Agent, PersistenceStore
+from ish import Agent, AgentRequest, PersistenceStore
 
 
 async def main():
     store = PersistenceStore(path="./data/agent-state.sqlite3")
-    agent = Agent(name="assistant", model="gpt-4o-mini", persistence=store)
+    agent = Agent(request=AgentRequest(agent_name="assistant", model="gpt-4o-mini", persistence=store))
 
     await agent.run_async("My project is called Quartz.", session_id="project-chat-7")
     answer = await agent.run_async(
@@ -51,9 +51,9 @@ the connector decides which database and tables or key space hold the records.
 | SDK | Session ID setting |
 | --- | --- |
 | Python | `agent.run(prompt, session_id="project-chat-7")` |
-| TypeScript | `AgentOptions.session_id` |
-| Go | `AgentRunRequest.SessionId` (a `*string`: `SessionId: new("project-chat-7")`) |
-| C# | `AgentRunRequest.SessionId` |
+| TypeScript | `Partial<AgentRequest>.session_id` |
+| Go | `AgentRequest.SessionId` (a `*string`: `SessionId: new("project-chat-7")`) |
+| C# | `AgentRequest.SessionId` |
 | Java | `AgentRequest.sessionId(...)` |
 | Rust | The `session_id` argument of `CoreRunner::run_with_session_history` (`agent.runner()`) |
 

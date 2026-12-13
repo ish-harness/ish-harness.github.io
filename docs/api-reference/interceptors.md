@@ -18,10 +18,10 @@ These callbacks are host adapters, not a Python-only interceptor registry:
 | Language | Where the callback goes |
 | --- | --- |
 | Python | `lifecycle=` on `Agent` |
-| TypeScript | `lifecycle` in the `AgentOptions` passed to `runAsync` / `streamAsync` (or `run` / `stream`) |
+| TypeScript | `lifecycle` in the `Partial<AgentRequest>` passed to `runAsync` / `streamAsync` (or `run` / `stream`) |
 | Rust | a `LifecycleObserver` in `RunnerConfig::lifecycle_observer` |
 | Go | `Lifecycle` on `ish.AgentRequest` |
-| C# | `Lifecycle` (or `AsyncLifecycle`) on `AgentRunRequest` |
+| C# | `Lifecycle` (or `LifecycleAsync`) on `AgentRequest` |
 | Java | `AgentRequest.lifecycle(...)` (or `lifecycleAsync`) |
 
 Each callback receives the event request, which carries the `event` name and a
@@ -31,7 +31,7 @@ Each callback receives the event request, which carries the `event` name and a
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 def audit_tools(request: dict) -> None:
@@ -40,9 +40,11 @@ def audit_tools(request: dict) -> None:
 
 
 agent = Agent(
-    name="audited_agent",
-    model="gpt-4o-mini",
-    lifecycle=audit_tools,
+    request=AgentRequest(
+        agent_name="audited_agent",
+        model="gpt-4o-mini",
+        lifecycle=audit_tools,
+    ),
 )
 ```
 
@@ -50,18 +52,18 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import type { AgentOptions } from "ish-harness";
+import { Agent, IshClient } from "ish-harness";
 
-// Pass these options to agent.runAsync(prompt, options).
-const options: AgentOptions = {
-  name: "audited_agent",
+const ish = new IshClient();
+const agent = new Agent(ish, {
+  agent_name: "audited_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
     if (event === "before_tool") {
       console.log(`Calling ${context.entity_name}`);
     }
   },
-};
+});
 ```
 
   </TabItem>
@@ -101,11 +103,9 @@ let config = RunnerConfig {
 
 ```go
 result, err := client.Run(ctx, ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("audited_agent"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Run diagnostics."),
-	},
 	Lifecycle: func(ctx context.Context, request map[string]any) (any, bool, error) {
 		if request["event"] == "before_tool" {
 			ctxMap, _ := request["context"].(map[string]any)
@@ -123,7 +123,7 @@ result, err := client.Run(ctx, ish.AgentRequest{
 using Ish.Harness;
 
 using var ish = new IshClient();
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "audited_agent",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -147,7 +147,6 @@ var request = new AgentRunRequest
 import io.github.ishharness.IshClient;
 
 var request = new IshClient.AgentRequest("gpt-4o-mini", "Assist concisely.", "Run diagnostics.")
-    .provider("openai_chat")
     .agentName("audited_agent")
     .lifecycle(req -> {
       if ("before_tool".equals(req.path("event").asText())) {

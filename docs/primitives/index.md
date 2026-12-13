@@ -24,7 +24,7 @@ provider.
 
 ```python
 import asyncio
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 
 
 @tool
@@ -35,10 +35,12 @@ async def double(value: int) -> int:
 
 async def main() -> None:
     agent = Agent(
-        name="math_assistant",
-        model="gpt-4o-mini",
-        instructions="Use the supplied tool when computing values.",
-        tools=[double],
+        request=AgentRequest(
+            agent_name="math_assistant",
+            model="gpt-4o-mini",
+            instructions="Use the supplied tool when computing values.",
+            tools=[double],
+        ),
     )
     result = await agent.run_async("Double 21.")
     print(result.content)
@@ -51,15 +53,16 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient, Tool } from "ish-harness";
 
-const agent = new Agent();
-const options: AgentOptions = {
-  name: "math_assistant",
+const ish = new IshClient();
+
+const options: Partial<AgentRequest> = {
+  agent_name: "math_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when computing values.",
   tools: [
-    {
+    new Tool({
       name: "double",
       description: "Double an integer.",
       parameters: {
@@ -68,13 +71,13 @@ const options: AgentOptions = {
         required: ["value"],
       },
       execute: async (args) => (args as { value: number }).value * 2,
-    },
+    }),
   ],
 };
+const agent = new Agent(ish, options);
 
-const result = await agent.runAsync("Double 21.", options);
+const result = await agent.runAsync("Double 21.");
 console.log(result.content);
-agent.close();
 ```
 
   </TabItem>
@@ -150,20 +153,18 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName:    new("math_assistant"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use the supplied tool when computing values."),
 			UserPrompt:   new("Double 21."),
-		},
-		Tools: []ish.AgentTool{{
+		Tools: []ish.Tool{{
 			Descriptor: ish.AgentRunRequestToolsItem{
 				Name:        "double",
 				Description: new("Double an integer."),
@@ -201,7 +202,7 @@ using var ish = new IshClient();
 using var schema = JsonDocument.Parse(
     """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "math_assistant",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -209,7 +210,7 @@ var result = ish.Run(new AgentRunRequest
     UserPrompt = "Double 21.",
     Tools =
     [
-        new AgentTool
+        new Tool
         {
             Name = "double",
             Description = "Double an integer.",
@@ -233,15 +234,8 @@ public class Main {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}");
 
-    try (var ish = IshClient.load();
-         var request = new IshClient.AgentRequest(
-                 "gpt-4o-mini",
-                 "Use the supplied tool when computing values.",
-                 "Double 21.")
-             .provider("openai_chat")
-             .agentName("math_assistant")
-             .addTool(IshClient.AgentTool.of(
-                 "double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2))) {
+    try (var ish = new IshClient()) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use the supplied tool when computing values.", "Double 21.") .agentName("math_assistant") .addTool(IshClient.Tool.of( "double", "Double an integer.", schema, toolArgs -> toolArgs.path("value").asLong() * 2));
       System.out.println(ish.run(request).path("content").asText());
     }
   }

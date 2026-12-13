@@ -20,7 +20,7 @@ Install Rust 1.97 or newer using [rustup](https://rustup.rs/), then add the
 crate and an async runtime:
 
 ```bash
-cargo add ish-harness@0.1.3
+cargo add ish-harness@0.1.4
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -116,7 +116,7 @@ The `ish-harness` crate also builds a small Rust-only `ish` command for
 one-shot tasks. It is distinct from `ish-server`, which runs the Control Plane
 service.
 
-Install it with `cargo install ish-harness --version 0.1.3`, or run it from a
+Install it with `cargo install ish-harness --version 0.1.4`, or run it from a
 source checkout with `OPENAI_API_KEY` set:
 
 ```bash

@@ -80,7 +80,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -136,8 +136,8 @@ import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var context = new ContextStore(client.ops(),
+try (var client = new IshClient();
+     var context = new ContextStore(client,
          ContextCreateRequest.builder().storageDir("./artifacts").build(), null)) {
   context.set(ContextSetRequest.builder().key("q3_revenue").value(4_200_000).author("analyst").build());
   System.out.println(context.get(ContextGetRequest.builder().key("q3_revenue").build()).value());
@@ -290,7 +290,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -351,9 +351,9 @@ import io.github.ishharness.ScratchpadGetRequest;
 import io.github.ishharness.ScratchpadMergeRequest;
 import io.github.ishharness.ScratchpadSetRequest;
 
-try (var client = IshClient.load();
-     var nodeA = new Scratchpad(client.ops(), ScratchpadCreateRequest.builder().nodeId("node-a").build());
-     var nodeB = new Scratchpad(client.ops(), ScratchpadCreateRequest.builder().nodeId("node-b").build())) {
+try (var client = new IshClient();
+     var nodeA = new Scratchpad(client, ScratchpadCreateRequest.builder().nodeId("node-a").build());
+     var nodeB = new Scratchpad(client, ScratchpadCreateRequest.builder().nodeId("node-b").build())) {
   nodeA.set(ScratchpadSetRequest.builder().key("phase").value("build").timestamp(100.0).build());
   nodeB.set(ScratchpadSetRequest.builder().key("phase").value("test").timestamp(105.0).build());
 

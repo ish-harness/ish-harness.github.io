@@ -75,7 +75,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -117,8 +117,8 @@ import io.github.ishharness.MemoryGetRequest;
 import io.github.ishharness.MemoryStore;
 import io.github.ishharness.MemoryStoreRequest;
 
-try (var client = IshClient.load();
-     var mem = new MemoryStore(client.ops())) {
+try (var client = new IshClient();
+     var mem = new MemoryStore(client)) {
   mem.store(MemoryStoreRequest.builder()
       .key("deployment_review").content("Check migrations before rollout").scope("agent").build());
   System.out.println(mem.get(MemoryGetRequest.builder().key("deployment_review").scope("agent").build()));
@@ -167,7 +167,7 @@ is not required by the store.
 | TypeScript | `new MemoryStore(client, "agent", { persistence: store, namespace: "deployment-reviewer" })` |
 | Go | `ish.NewMemoryStore(client, ish.MemoryCreateRequest{DefaultScope: new("agent"), Namespace: new("deployment-reviewer")}, store)` |
 | C# | `new MemoryStore(client, new MemoryCreateRequest { DefaultScope = "agent", Namespace = "deployment-reviewer" }, store)` |
-| Java | `new MemoryStore(client.ops(), MemoryCreateRequest.builder().defaultScope("agent").namespace("deployment-reviewer").build(), store)` |
+| Java | `new MemoryStore(client, MemoryCreateRequest.builder().defaultScope("agent").namespace("deployment-reviewer").build(), store)` |
 | Rust core | Use `SqliteWalLogger` app-record methods and the shared `memory.create` operation with `persistence_handle` and `namespace`. |
 
 In-memory construction is still the default. Merely setting a namespace does

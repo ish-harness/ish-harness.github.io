@@ -22,21 +22,20 @@ Signatures and option builders differ by language. See the
 
 ```python
 import asyncio
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 async def main() -> None:
     agent = Agent(
-        name="assistant",
-        model="gpt-4o-mini",
-        instructions="Answer clearly and briefly.",
-        max_turns=8,
+        request=AgentRequest(
+            agent_name="assistant",
+            model="gpt-4o-mini",
+            instructions="Answer clearly and briefly.",
+            max_turns=8,
+        ),
     )
-    try:
-        result = await agent.run_async("Summarize the request.")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Summarize the request.")
+    print(result.content)
 
 
 asyncio.run(main())
@@ -46,23 +45,21 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient } from "ish-harness";
+
+const ish = new IshClient();
 
 async function main(): Promise<void> {
-  const agent = new Agent();
-  const options: AgentOptions = {
-    name: "assistant",
+  const options: Partial<AgentRequest> = {
+    agent_name: "assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Answer clearly and briefly.",
     max_turns: 8,
   };
+  const agent = new Agent(ish, options);
 
-  try {
-    const result = await agent.runAsync("Summarize the request.", options);
-    console.log(result.content);
-  } finally {
-    agent.close();
-  }
+  const result = await agent.runAsync("Summarize the request.");
+  console.log(result.content);
 }
 
 main().catch(console.error);
@@ -114,20 +111,18 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName:    new("assistant"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Answer clearly and briefly."),
 			UserPrompt:   new("Summarize the request."),
 			MaxTurns:     new(int64(8)),
-		},
 	})
 	if err != nil {
 		panic(err)
@@ -144,7 +139,7 @@ using System;
 using Ish.Harness;
 
 using var ish = new IshClient();
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "assistant",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -163,13 +158,8 @@ import io.github.ishharness.IshClient;
 
 public class AgentOverview {
   public static void main(String[] args) {
-    try (IshClient client = IshClient.load();
-        IshClient.AgentRequest request =
-            new IshClient.AgentRequest(
-                    "gpt-4o-mini", "Answer clearly and briefly.", "Summarize the request.")
-                .provider("openai_chat")
-                .agentName("assistant")
-                .maxTurns(8)) {
+    try (IshClient client = new IshClient()) {
+      IshClient.AgentRequest request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer clearly and briefly.", "Summarize the request.") .agentName("assistant") .maxTurns(8);
       var result = client.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -213,7 +203,7 @@ client or runner APIs:
 | Rust | `Agent::builder(...)` | the `remote_agent.run` operation |
 | Go | `ish.NewAgent(client)` (set `Defaults`, then `Run(ctx, prompt)`) | `ish.NewRemoteAgent(client, url, apiKey, timeout)` |
 | C# | `new Agent(ish, request)` | `new RemoteAgent(ish, url, apiKey, timeout)` |
-| Java | `new Agent(client, request)` | `new RemoteAgent(client.ops(), url)` |
+| Java | `new Agent(client, request)` | `new RemoteAgent(client, url)` |
 
 Every SDK also exposes the shared `remote_agent.run` operation through its
 typed method (for example `client.RemoteAgentRun(...)` in Go).

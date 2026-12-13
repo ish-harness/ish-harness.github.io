@@ -20,24 +20,23 @@ pass the catalog's handle on the agent request (`SkillCatalogHandle` /
 
 ```python
 import asyncio
-from ish import Agent, SkillCatalog
+from ish import Agent, AgentRequest, SkillCatalog
 
 registry = SkillCatalog()
 registry.add_search_path(path="./my-skills")
 
 agent = Agent(
-    name="repository_helper",
-    model="gpt-4o-mini",
-    skills=registry,
-    max_active_skills=5,
+    request=AgentRequest(
+        agent_name="repository_helper",
+        model="gpt-4o-mini",
+        skills=registry,
+        max_active_skills=5,
+    ),
 )
 
 async def main() -> None:
-    try:
-        result = await agent.run_async("Review the repository using relevant skills.")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Review the repository using relevant skills.")
+    print(result.content)
 
 asyncio.run(main())
 ```
@@ -52,16 +51,15 @@ const client = new IshClient();
 const catalog = new SkillCatalog(client);
 catalog.addSearchPath({ path: "./my-skills" });
 
-const agent = new Agent();
-const result = await agent.runAsync("Review the repository using relevant skills.", {
-  name: "repository_helper",
+const agent = new Agent(client, {
+  agent_name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   skill_catalog: catalog,
   max_active_skills: 5,
 });
+const result = await agent.runAsync("Review the repository using relevant skills.");
 console.log(result.content);
 
-agent.close();
 catalog.close();
 client.close();
 ```
@@ -98,7 +96,7 @@ println!("{}", result.content);
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.Open("")
+client, err := ish.NewClient("")
 if err != nil {
 	panic(err)
 }
@@ -115,13 +113,11 @@ if _, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./m
 }
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:          new("repository_helper"),
 		Model:              &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt:         new("Review the repository using relevant skills."),
 		SkillCatalogHandle: &catalog.Handle,
 		MaxActiveSkills:    new(int64(5)),
-	},
 })
 if err != nil {
 	panic(err)
@@ -139,7 +135,7 @@ using var client = new IshClient();
 using var catalog = new SkillCatalog(client);
 catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./my-skills" });
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "repository_helper",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -159,14 +155,9 @@ import io.github.ishharness.IshClient;
 import io.github.ishharness.SkillCatalog;
 import io.github.ishharness.SkillsAddSearchPathRequest;
 
-try (var client = IshClient.load();
-     var catalog = new SkillCatalog(client.ops());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help with repository tasks.",
-             "Review the repository using relevant skills.")
-         .provider("openai_chat")
-         .agentName("repository_helper")) {
+try (var client = new IshClient();
+     var catalog = new SkillCatalog(client)) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help with repository tasks.", "Review the repository using relevant skills.") .agentName("repository_helper");
     catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./my-skills").build());
     request.skillCatalogHandle(catalog.handle()).maxActiveSkills(5);
     var result = client.run(request);

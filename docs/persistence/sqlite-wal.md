@@ -100,7 +100,7 @@ package main
 import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -176,8 +176,8 @@ import io.github.ishharness.PersistenceTraceFinishRequest;
 import io.github.ishharness.PersistenceTraceStartRequest;
 import java.util.Map;
 
-try (var client = IshClient.load();
-     var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+try (var client = new IshClient();
+     var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
          .path("./data/traces.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .capacity(1024L)
@@ -306,8 +306,8 @@ Pass the persistence store into agent runs:
 | --- | --- |
 | Python | `Agent(persistence=store)` |
 | TypeScript | `persistence_handle: store.handle` |
-| Go | `AgentRunRequest.PersistenceHandle: &store.Handle` (a `*string`) |
-| C# | `AgentRunRequest.PersistenceHandle = store.Handle` |
+| Go | `AgentRequest.PersistenceHandle: &store.Handle` (a `*string`) |
+| C# | `AgentRequest.PersistenceHandle = store.Handle` |
 | Java | `.persistenceHandle(store.handle())` |
 
 Call `flush()` or the durable-acknowledgment method directly when custom

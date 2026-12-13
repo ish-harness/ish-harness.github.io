@@ -32,14 +32,16 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent, AgentHttpServer, HttpAgentAdapter, HttpServerOptions, IshClient
+from ish import Agent, AgentHttpServer, AgentRequest, HttpAgentAdapter, HttpServerOptions, IshClient
 
 
 async def main() -> None:
     agent = Agent(
-        name="api_agent",
-        model="gpt-4o-mini",
-        instructions="Serve agent requests over HTTP clearly and concisely.",
+        request=AgentRequest(
+            agent_name="api_agent",
+            model="gpt-4o-mini",
+            instructions="Serve agent requests over HTTP clearly and concisely.",
+        ),
     )
     # Rust validates the bind address, auth, routes, body limits and SSE framing.
     server = AgentHttpServer(
@@ -53,7 +55,6 @@ async def main() -> None:
         await asyncio.sleep(3600)  # serve until the process is stopped
     finally:
         await server.stop()
-        agent.close()
 
 
 asyncio.run(main())
@@ -67,21 +68,21 @@ import { Agent, AgentHttpServer, IshClient, type JsonValue } from "ish-harness";
 
 async function main(): Promise<void> {
   const client = new IshClient();
-  const agent = new Agent();
   const options = {
-    name: "api_agent",
+    agent_name: "api_agent",
     model: { provider: "openai_chat" as const, name: "gpt-4o-mini" },
     instructions: "Serve agent requests over HTTP clearly and concisely.",
   };
+  const agent = new Agent(client, options);
 
   // Rust validates the bind address, auth, routes, body limits and SSE framing.
   const server = new AgentHttpServer(
     client,
     {
-      run: (prompt, signal) => agent.runAsync(prompt, options, signal),
+      runAsync: (prompt, signal) => agent.runAsync(prompt, signal),
       // Each StreamEvent becomes one SSE frame on POST /stream.
-      stream: async function* (prompt, signal) {
-        for await (const event of agent.streamAsync(prompt, options, signal)) {
+      streamAsync: async function* (prompt, signal) {
+        for await (const event of agent.streamAsync(prompt, signal)) {
           yield { ...event } as JsonValue;
         }
       },
@@ -134,19 +135,19 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
 	request := func(prompt string) ish.AgentRequest {
-		return ish.AgentRequest{Request: ish.AgentRunRequest{
+		return ish.AgentRequest{
 			AgentName:    new("api_agent"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Serve agent requests over HTTP clearly and concisely."),
 			UserPrompt:   new(prompt),
-		}}
+		}
 	}
 
 	server, err := ish.NewAgentHttpServer(client, ish.HTTPAgentAdapter{
@@ -192,7 +193,7 @@ var adapter = new HttpAgentAdapter
 {
     RunAsync = async (prompt, ct) =>
     {
-        var result = await client.RunAsync(new AgentRunRequest
+        var result = await client.RunAsync(new AgentRequest
         {
             AgentName = "api_agent",
             Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -225,14 +226,11 @@ import io.github.ishharness.IshClient;
 
 public class StreamingHttpServerRecipe {
   public static void main(String[] args) throws Exception {
-    try (var client = IshClient.load()) {
+    try (var client = new IshClient()) {
       var adapter = new HttpAgentAdapter(
           (prompt, cancellation) -> {
-            try (var request = new IshClient.AgentRequest(
-                    "gpt-4o-mini",
-                    "Serve agent requests over HTTP clearly and concisely.",
-                    prompt)
-                .provider("openai_chat")) {
+            {
+              var request = new IshClient.AgentRequest( "gpt-4o-mini", "Serve agent requests over HTTP clearly and concisely.", prompt);
               return client.run(request);
             }
           },

@@ -154,8 +154,8 @@ import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
-try (var ish = IshClient.load();
-     var workflow = new DurableWorkflow(ish.ops(), "run-123", PersistenceCreateRequest.builder()
+try (var ish = new IshClient();
+     var workflow = new DurableWorkflow(ish, "run-123", PersistenceCreateRequest.builder()
          .path("./data/workflow.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {

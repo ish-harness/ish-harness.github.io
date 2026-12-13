@@ -19,7 +19,7 @@ driver for PostgreSQL, SQL Server, Redis, or another external database.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, open_storage_connector
+from ish import Agent, AgentRequest, open_storage_connector
 
 
 class Store:
@@ -31,26 +31,26 @@ class Store:
 
 
 store = open_storage_connector(Store())
-agent = Agent(model="gpt-4o-mini", persistence=store)
+agent = Agent(request=AgentRequest(model="gpt-4o-mini", persistence=store))
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, openStorageConnector, type StorageConnector } from "ish-harness";
+import { Agent, IshClient, type AsyncStorageConnector } from "ish-harness";
 
-declare const connector: StorageConnector; // for example, PostgresConnector below
+declare const connector: AsyncStorageConnector; // for example, PostgresConnector below
 
 const client = new IshClient();
-const store = openStorageConnector(client, connector, {
+const store = client.openStorageConnector(connector, {
   mode: "DiskSync", capacity: 1024, overflowPolicy: "Reject",
 });
-const agent = new Agent();
-const result = await agent.runAsync("Summarize today's deployment checklist.", {
+const agent = new Agent(client, {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   persistence_handle: store.handle,
 });
+const result = await agent.runAsync("Summarize today's deployment checklist.");
 console.log(result.content);
 ```
 
@@ -82,7 +82,7 @@ if err != nil {
 	return err
 }
 defer store.Close()
-// Pass &store.Handle as AgentRunRequest.PersistenceHandle.
+// Pass &store.Handle as AgentRequest.PersistenceHandle.
 ```
 
   </TabItem>
@@ -96,7 +96,7 @@ using var store = client.OpenStorageConnector(new PersistenceOpenConnectorReques
     Capacity = 1024,
     OverflowPolicy = PersistenceOpenConnectorRequestOverflowPolicy.Reject,
 }, connector);
-// Pass store.Handle as AgentRunRequest.PersistenceHandle.
+// Pass store.Handle as AgentRequest.PersistenceHandle.
 ```
 
   </TabItem>
@@ -104,7 +104,7 @@ using var store = client.OpenStorageConnector(new PersistenceOpenConnectorReques
 
 ```java
 // connector implements IStorageConnector: get, put, putIf, scan, and delete.
-try (var store = client.ops().openStorageConnector(PersistenceOpenConnectorRequest.builder()
+try (var store = client.openStorageConnector(PersistenceOpenConnectorRequest.builder()
         .mode(PersistenceOpenConnectorRequestMode.DISKSYNC)
         .capacity(1024L)
         .overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy.REJECT)
@@ -164,23 +164,23 @@ CREATE TABLE ish_records (
 
 ```typescript
 import type { Pool } from "pg";
-import type { StorageConnector, StorageInteger, StorageJsonObject } from "ish-harness";
+import type { AsyncStorageConnector, AsyncStorageQuerier, StorageInteger, StorageJsonObject } from "ish-harness";
 
-class PostgresConnector implements StorageConnector {
+class PostgresConnector implements AsyncStorageConnector, AsyncStorageQuerier {
   constructor(private pool: Pool) {}
-  async get(collection: string, key: string) {
+  async getAsync(collection: string, key: string) {
     const r = await this.pool.query(
       "SELECT record FROM ish_records WHERE collection=$1 AND record_key=$2",
       [collection, key]);
     return r.rows[0]?.record ?? null;
   }
-  async put(collection: string, key: string, record: StorageJsonObject) {
+  async putAsync(collection: string, key: string, record: StorageJsonObject) {
     await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
       VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
       ON CONFLICT(collection,record_key) DO UPDATE SET
       revision=EXCLUDED.revision, record=EXCLUDED.record`, [collection,key,record]);
   }
-  async putIf(collection: string, key: string, record: StorageJsonObject, expected?: StorageInteger) {
+  async putIfAsync(collection: string, key: string, record: StorageJsonObject, expected?: StorageInteger) {
     if (expected === undefined) {
       const r = await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
         VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
@@ -191,7 +191,7 @@ class PostgresConnector implements StorageConnector {
       WHERE collection=$1 AND record_key=$2 AND revision=$3`, [collection,key,expected,record]);
     return r.rowCount === 1;
   }
-  async query(collection: string, filters: StorageJsonObject, orderBy?: string, descending = false, limit?: StorageInteger) {
+  async queryAsync(collection: string, filters: StorageJsonObject, orderBy?: string, descending = false, limit?: StorageInteger) {
     const params: unknown[] = [collection];
     const predicates = Object.entries(filters).map(([path, value]) => {
       params.push(path, JSON.stringify(value));
@@ -215,7 +215,11 @@ class PostgresConnector implements StorageConnector {
     const r = await this.pool.query(sql, params);
     return r.rows.map((row: { record: StorageJsonObject }) => row.record);
   }
-  async delete(collection: string, key: string) {
+  async scanAsync(collection: string) {
+    const r = await this.pool.query("SELECT record FROM ish_records WHERE collection=$1 ORDER BY record_key", [collection]);
+    return r.rows.map((row: { record: StorageJsonObject }) => row.record);
+  }
+  async deleteAsync(collection: string, key: string) {
     const r = await this.pool.query("DELETE FROM ish_records WHERE collection=$1 AND record_key=$2", [collection,key]);
     return r.rowCount === 1;
   }

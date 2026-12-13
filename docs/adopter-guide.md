@@ -8,7 +8,7 @@ sidebar_position: 1
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.1.3`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.1.4`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -35,7 +35,7 @@ Rust applications use the Rust package directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.1.3`. See [Language SDKs](./getting-started/sdks)
+The registry packages are version `0.1.4`. See [Language SDKs](./getting-started/sdks)
 for install commands and pins.
 
 ### Build the native library from source
@@ -67,7 +67,7 @@ object with an async `generate(messages, **kwargs)` method that returns a
 ```python
 import asyncio
 
-from ish import Agent, ModelResponse
+from ish import Agent, AgentRequest, ModelResponse
 
 
 class ScriptedModel:
@@ -82,15 +82,14 @@ class ScriptedModel:
 
 async def main() -> None:
     agent = Agent(
-        name="hello",
-        model=ScriptedModel([ModelResponse(content="ISH is ready.")]),
-        instructions="Answer in one short sentence.",
+        request=AgentRequest(
+            agent_name="hello",
+            model=ScriptedModel([ModelResponse(content="ISH is ready.")]),
+            instructions="Answer in one short sentence.",
+        ),
     )
-    try:
-        result = await agent.run_async("Say hello.")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Say hello.")
+    print(result.content)
 
 
 asyncio.run(main())
@@ -119,7 +118,7 @@ and docstring.
 ```python
 import asyncio
 
-from ish import Agent, ModelResponse, ToolCall, tool
+from ish import Agent, AgentRequest, ModelResponse, ToolCall, tool
 
 
 class ScriptedModel:
@@ -140,22 +139,21 @@ def add_one(value: int) -> int:
 
 async def main() -> None:
     agent = Agent(
-        name="calculator",
-        model=ScriptedModel([
-            ModelResponse(tool_calls=[
-                ToolCall(name="add_one", arguments={"value": 41}),
+        request=AgentRequest(
+            agent_name="calculator",
+            model=ScriptedModel([
+                ModelResponse(tool_calls=[
+                    ToolCall(name="add_one", arguments={"value": 41}),
+                ]),
+                ModelResponse(content="The answer is 42."),
             ]),
-            ModelResponse(content="The answer is 42."),
-        ]),
-        instructions="Use add_one for arithmetic.",
-        tools=[add_one],
+            instructions="Use add_one for arithmetic.",
+            tools=[add_one],
+        ),
     )
-    try:
-        result = await agent.run_async("Add one to 41.")
-        print(result.content)
-        print(f"Tool calls: {result.tool_calls_count}")
-    finally:
-        agent.close()
+    result = await agent.run_async("Add one to 41.")
+    print(result.content)
+    print(f"Tool calls: {result.tool_calls_count}")
 
 
 asyncio.run(main())
@@ -175,7 +173,7 @@ and pass the same session ID on later runs.
 ```python
 import asyncio
 
-from ish import Agent, ModelResponse, PersistenceStore
+from ish import Agent, AgentRequest, ModelResponse, PersistenceStore
 
 
 class ScriptedModel:
@@ -191,9 +189,11 @@ class ScriptedModel:
 async def main() -> None:
     store = PersistenceStore(path="agent-state.sqlite")
     agent = Agent(
-        name="assistant",
-        model=ScriptedModel([ModelResponse(content="Your order is ready.")]),
-        persistence=store,
+        request=AgentRequest(
+            agent_name="assistant",
+            model=ScriptedModel([ModelResponse(content="Your order is ready.")]),
+            persistence=store,
+        ),
     )
     try:
         answer = await agent.run_async(
@@ -204,7 +204,6 @@ async def main() -> None:
         print(answer.content)
         print(f"Saved messages: {len(saved_messages)}")
     finally:
-        agent.close()
         store.close()
 
 
@@ -338,7 +337,7 @@ or create tables for you.
 
 ## Names across languages
 
-The following names were checked against the 0.1.3 API locks of each SDK. They
+The following names were checked against the 0.1.4 API locks of each SDK. They
 show where constructors and argument orders differ when you move an example
 between languages.
 
@@ -353,12 +352,12 @@ between languages.
 
 | Capability | Go | C# | Java |
 | --- | --- | --- | --- |
-| Agent | `client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{...}})`, or `ish.NewAgent(client)` with `Defaults` set | `ish.Run(new AgentRunRequest { ... })` or `new Agent(ish, request)` | `ish.run(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
-| Tool | `ish.AgentTool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new AgentTool { Name = ..., Execute = ... }` in `AgentRunRequest.Tools` | `request.addTool(IshClient.AgentTool.of(name, description, schema, handler))` |
-| Working context | `ish.NewContextStore(client, ish.ContextCreateRequest{...}, persistence)` | `new ContextStore(ish, new ContextCreateRequest { ... }, persistence)` | `new ContextStore(ish.ops(), ContextCreateRequest.builder()...build(), persistence)` |
+| Agent | `client.Run(ctx, ish.AgentRequest{...})`, or `ish.NewAgent(client)` with `Defaults` set | `ish.Run(new AgentRequest { ... })` or `new Agent(ish, request)` | `ish.run(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
+| Tool | `ish.Tool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new Tool { Name = ..., Execute = ... }` in `AgentRequest.Tools` | `request.addTool(IshClient.Tool.of(name, description, schema, handler))` |
+| Working context | `ish.NewContextStore(client, ish.ContextCreateRequest{...}, persistence)` | `new ContextStore(ish, new ContextCreateRequest { ... }, persistence)` | `new ContextStore(ish, ContextCreateRequest.builder()...build(), persistence)` |
 | Long-term memory write | `Store(ish.MemoryStoreRequest{Key: ..., Content: ..., Scope: ...})` | `Store(new MemoryStoreRequest { Key = ..., Content = ..., Scope = ... })` | `store(MemoryStoreRequest.builder().key(...).content(...).scope(...).build())` |
-| Persistence | `ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: ...})` | `new PersistenceStore(ish, new PersistenceCreateRequest { Path = ... })` | `new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(...).build())` |
-| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRunHandlers(request, handlers, fallback, cancellationToken)` | `WorkflowGraphBuilder`, then `ish.ops().workflowGraphRunHandlers(...)` |
+| Persistence | `ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: ...})` | `new PersistenceStore(ish, new PersistenceCreateRequest { Path = ... })` | `new PersistenceStore(ish, PersistenceCreateRequest.builder().path(...).build())` |
+| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRunHandlers(request, handlers, fallback, cancellationToken)` | `WorkflowGraphBuilder`, then `ish.workflowGraphRunHandlers(...)` |
 
 Python and the positional Rust API differ in memory argument order: Python
 writes `(key, content, scope)`, while Rust writes `(scope, key, content)`.
@@ -367,7 +366,7 @@ there.
 
 Check the language README before copying a constructor: optional arguments and
 close methods use each language's conventions. Every SDK changed its
-public API in 0.1.3; the [0.1.3 changelog](./changelog) lists the renamed and removed names.
+public API in 0.1.4; the [0.1.4 changelog](./changelog) lists the renamed and removed names.
 
 ## Safety before production
 
