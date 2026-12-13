@@ -27,8 +27,8 @@ export OPENAI_API_KEY="your-api-key"
 
 | Language | Requirement |
 | --- | --- |
-| Python | Python 3.11+ and `ish-harness` 0.1.3. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
-| TypeScript | Node.js 22+ and `ish-harness` 0.1.3. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
+| Python | Python 3.11+ and `ish-harness` 0.1.4. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.1.4. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
 | Rust | Rust 1.97+ and the `ish-harness` crate. |
 | Go | Go 1.26+ with cgo, and `ISH_NATIVE_LIBRARY` pointing at a built `libish_core`. |
 | C# | .NET 10+. The NuGet package bundles the native library for common platforms. |
@@ -44,23 +44,22 @@ instruction, runs one prompt, and prints the final text response.
 
 ```python
 import asyncio
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 async def main() -> None:
     agent = Agent(
-        name="assistant",
-        model="gpt-4o-mini",
-        instructions="Answer clearly and briefly.",
-        max_turns=8,
+        request=AgentRequest(
+            agent_name="assistant",
+            model="gpt-4o-mini",
+            instructions="Answer clearly and briefly.",
+            max_turns=8,
+        ),
     )
-    try:
-        result = await agent.run_async(
-            "What is the difference between a list and a tuple in Python?"
-        )
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async(
+        "What is the difference between a list and a tuple in Python?"
+    )
+    print(result.content)
 
 
 if __name__ == "__main__":
@@ -71,24 +70,21 @@ if __name__ == "__main__":
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, IshClient } from "ish-harness";
+
+const ish = new IshClient();
 
 async function main(): Promise<void> {
-  const agent = new Agent();
-  try {
-    const result = await agent.runAsync(
-      "What is the difference between a list and a tuple in Python?",
-      {
-        name: "assistant",
-        model: { provider: "openai_chat", name: "gpt-4o-mini" },
-        instructions: "Answer clearly and briefly.",
-        max_turns: 8,
-      },
-    );
-    console.log(result.content);
-  } finally {
-    agent.close();
-  }
+  const agent = new Agent(ish, {
+    agent_name: "assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: "Answer clearly and briefly.",
+    max_turns: 8,
+  });
+  const result = await agent.runAsync(
+    "What is the difference between a list and a tuple in Python?",
+  );
+  console.log(result.content);
 }
 
 main().catch(console.error);
@@ -139,14 +135,13 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName: new("assistant"),
 			Model: &ish.ModelConfig{
 				Provider: new(ish.ModelConfigProviderOpenaiChat),
@@ -155,7 +150,6 @@ func main() {
 			SystemPrompt: new("Answer clearly and briefly."),
 			UserPrompt:   new("What is the difference between a list and a tuple in Python?"),
 			MaxTurns:     new(int64(8)),
-		},
 	})
 	if err != nil {
 		panic(err)
@@ -171,7 +165,7 @@ func main() {
 using Ish.Harness;
 
 using var ish = new IshClient();
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "assistant",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -192,12 +186,11 @@ import io.github.ishharness.IshClient;
 
 public final class Quickstart {
   public static void main(String[] args) {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
               "Answer clearly and briefly.",
               "What is the difference between a list and a tuple in Python?")
-          .provider("openai_chat")
           .agentName("assistant")
           .maxTurns(8);
 
@@ -235,7 +228,7 @@ parameters depends on the language:
 
 ```python
 import asyncio
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 
 
 @tool
@@ -246,16 +239,15 @@ async def lookup_order(order_id: str) -> str:
 
 async def main() -> None:
     agent = Agent(
-        name="order_assistant",
-        model="gpt-4o-mini",
-        instructions="Use the order lookup tool when relevant.",
-        tools=[lookup_order],
+        request=AgentRequest(
+            agent_name="order_assistant",
+            model="gpt-4o-mini",
+            instructions="Use the order lookup tool when relevant.",
+            tools=[lookup_order],
+        ),
     )
-    try:
-        result = await agent.run_async("Where is order A-104?")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Where is order A-104?")
+    print(result.content)
 
 
 asyncio.run(main())
@@ -265,34 +257,32 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, IshClient, Tool } from "ish-harness";
 
-const agent = new Agent();
-try {
-  const result = await agent.runAsync("Where is order A-104?", {
-    name: "order_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Use the order lookup tool when relevant.",
-    tools: [
-      {
-        name: "lookup_order",
-        description: "Look up the current status of an order.",
-        parameters: {
-          type: "object",
-          properties: { order_id: { type: "string" } },
-          required: ["order_id"],
-        },
-        execute: async (args) => {
-          const { order_id } = args as { order_id: string };
-          return `Order ${order_id} is being prepared.`;
-        },
+const ish = new IshClient();
+
+const agent = new Agent(ish, {
+  agent_name: "order_assistant",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  instructions: "Use the order lookup tool when relevant.",
+  tools: [
+    new Tool({
+      name: "lookup_order",
+      description: "Look up the current status of an order.",
+      parameters: {
+        type: "object",
+        properties: { order_id: { type: "string" } },
+        required: ["order_id"],
       },
-    ],
-  });
-  console.log(result.content);
-} finally {
-  agent.close();
-}
+      execute: async (args) => {
+        const { order_id } = args as { order_id: string };
+        return `Order ${order_id} is being prepared.`;
+      },
+    }),
+  ],
+});
+const result = await agent.runAsync("Where is order A-104?");
+console.log(result.content);
 ```
 
   </TabItem>
@@ -370,13 +360,13 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	lookupOrder := ish.AgentTool{
+	lookupOrder := ish.Tool{
 		Descriptor: ish.AgentRunRequestToolsItem{
 			Name:        "lookup_order",
 			Description: new("Look up the current status of an order."),
@@ -394,7 +384,6 @@ func main() {
 	}
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName: new("order_assistant"),
 			Model: &ish.ModelConfig{
 				Provider: new(ish.ModelConfigProviderOpenaiChat),
@@ -402,8 +391,7 @@ func main() {
 			},
 			SystemPrompt: new("Use the order lookup tool when relevant."),
 			UserPrompt:   new("Where is order A-104?"),
-		},
-		Tools: []ish.AgentTool{lookupOrder},
+		Tools: []ish.Tool{lookupOrder},
 	})
 	if err != nil {
 		panic(err)
@@ -423,7 +411,7 @@ using var ish = new IshClient();
 using var schemaDoc = JsonDocument.Parse(
     """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "order_assistant",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -431,7 +419,7 @@ var result = ish.Run(new AgentRunRequest
     UserPrompt = "Where is order A-104?",
     Tools =
     [
-        new AgentTool
+        new Tool
         {
             Name = "lookup_order",
             Description = "Look up the current status of an order.",
@@ -461,14 +449,13 @@ public final class OrderAssistant {
     var schema = new ObjectMapper().readTree(
         "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
 
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest(
               "gpt-4o-mini",
               "Use the order lookup tool when relevant.",
               "Where is order A-104?")
-          .provider("openai_chat")
           .agentName("order_assistant")
-          .addTool(IshClient.AgentTool.of(
+          .addTool(IshClient.Tool.of(
               "lookup_order",
               "Look up the current status of an order.",
               schema,
@@ -488,14 +475,16 @@ TypeScript can apply the same inference rules as Python. Describe the function
 and call `toolSchemaFromSignature`; explicit values you pass win:
 
 ```typescript
-import { createClient, toolSchemaFromSignature } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const client = createClient();
+const client = new IshClient();
 try {
-  const schema = toolSchemaFromSignature(client, {
-    name: "lookup_order",
-    doc: "Look up the current status of an order.",
-    parameters: [{ name: "order_id", annotation: { type: "str" } }],
+  const schema = client.toolSchemaFromSignature({
+    function: {
+      name: "lookup_order",
+      doc: "Look up the current status of an order.",
+      parameters: [{ name: "order_id", annotation: { type: "str" } }],
+    },
   });
   console.log(JSON.stringify(schema));
 } finally {

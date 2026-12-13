@@ -56,21 +56,21 @@ result = await wf.run_async(initial_state, run_named_step)
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, IshClient, workflowCondition } from "ish-harness";
+import { Condition, DurableWorkflow, IshClient } from "ish-harness";
 
 const client = new IshClient();
+// load, left, right, join, inspect, draft and verify are your step handlers: (input) => output.
 const wf = new DurableWorkflow(client, "review-42", { path: "./data/review.db" })
   .entry("start")
-  .addStep("start", "load").addStep("left", "left").addStep("right", "right")
-  .addJoinStep("join", "join").addMapStep("items", "inspect", "items", "reports", 4)
-  .addStep("draft", "draft").addStep("verify", "verify")
+  .addStep("start", load).addStep("left", left).addStep("right", right)
+  .addJoinStep("join", join).addMapStep("items", inspect, "items", "reports", 4)
+  .addStep("draft", draft).addStep("verify", verify)
   .addParallel("start", "left", "right")
   .addEdge("left", "join").addEdge("right", "join")
   .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
-  .addConditional("verify", [{ when: workflowCondition.lt("score", 0.8), to: "draft" }], "END")
+  .addConditional("verify", [{ when: Condition.lt("score", 0.8).value, to: "draft" }], "END")
   .setReducer("reports", "append").setReducer("score", "max").maxSteps(20);
-// initialState is the workflow's JSON state; runNamedStep(stepName, input) serves the named handlers.
-const result = await wf.runAsync(initialState, runNamedStep);
+const result = await wf.runAsync({});
 ```
 
   </TabItem>

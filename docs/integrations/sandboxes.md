@@ -212,7 +212,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -310,9 +310,9 @@ public class KernelAndWasiExample {
   public static void main(String[] args) {
     // Profile roots must be absolute paths.
     String workspace = Path.of("./workspace").toAbsolutePath().normalize().toString();
-    try (var ish = IshClient.load();
+    try (var ish = new IshClient();
         var sandbox =
-            new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(workspace).build())) {
+            new Sandbox(ish, SandboxCreateRequest.builder().rootDir(workspace).build())) {
       var assessment =
           sandbox.assessProfile(
               SandboxAssessRequest.builder()
@@ -361,7 +361,7 @@ Use `LocalSandbox` (Python/Rust) or `Sandbox` (TypeScript/Go/C#/Java) to keep fi
 
 - **Python**: `filesystem_tools(...)` returns the tool list.
 - **TypeScript**: `sandbox.agentTools()` returns tool definitions for `tools`.
-- **Go, C#, and Java**: the sandbox's agent-tools call returns descriptors bound to that sandbox's handle. Rust runs each tool's operation. Go converts them to `[]ish.AgentRunRequestToolsItem` with a JSON round trip, C# wraps them with `AgentTool.FromDescriptors`, and Java adds each one with `request.operationTool(...)`.
+- **Go, C#, and Java**: the sandbox's agent-tools call returns descriptors bound to that sandbox's handle. Rust runs each tool's operation. Go converts them to `[]ish.AgentRunRequestToolsItem` with a JSON round trip, C# wraps them with `Tool.FromDescriptors`, and Java adds each one with `request.operationTool(...)`.
 - **Rust**: `AgentBuilder::sandbox` mounts native tool backends; `AgentBuilder::sandbox_with_eval` also mounts the restricted deterministic expression evaluator.
 
 All of them use the same Rust-defined descriptors and sandbox operations.
@@ -371,7 +371,7 @@ All of them use the same Rust-defined descriptors and sandbox operations.
 
 ```python
 import asyncio
-from ish import Agent, LocalSandbox, filesystem_tools
+from ish import Agent, AgentRequest, LocalSandbox, filesystem_tools
 
 async def main() -> None:
     sandbox = LocalSandbox(root_dir="./workspace")
@@ -380,9 +380,11 @@ async def main() -> None:
     print(content)
 
     agent = Agent(
-        name="coder",
-        model="gpt-4o-mini",
-        tools=filesystem_tools(root_dir="./workspace"),
+        request=AgentRequest(
+            agent_name="coder",
+            model="gpt-4o-mini",
+            tools=filesystem_tools(root_dir="./workspace"),
+        ),
     )
     result = await agent.run_async("Read notes/todo.txt and summarize it.")
     print(result.content)
@@ -398,21 +400,20 @@ import { Agent, IshClient, Sandbox } from "ish-harness";
 
 const client = new IshClient();
 const sandbox = new Sandbox(client, { rootDir: "./workspace" });
-const agent = new Agent();
+const agent = new Agent(client, {
+  agent_name: "coder",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  tools: sandbox.agentTools(),
+  max_turns: 4,
+});
 
 try {
   sandbox.writeFile({ path: "notes/todo.txt", content: "Add tests for sandbox.\n" });
   console.log(sandbox.readFile({ path: "notes/todo.txt", offset: 1, limit: 50 }));
 
-  const result = await agent.runAsync("Read notes/todo.txt and summarize it.", {
-    name: "coder",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    tools: sandbox.agentTools(),
-    max_turns: 4,
-  });
+  const result = await agent.runAsync("Read notes/todo.txt and summarize it.");
   console.log(result.content);
 } finally {
-  agent.close();
   sandbox.close();
   client.close();
 }
@@ -466,7 +467,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -485,12 +486,12 @@ func main() {
 	var tools []ish.AgentRunRequestToolsItem
 	if err := json.Unmarshal(raw, &tools); err != nil { panic(err) }
 
-	res, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Read notes/todo.txt and summarize it."),
 		Tools:      tools,
 		MaxTurns:   new(int64(4)),
-	}})
+	})
 	if err != nil { panic(err) }
 	fmt.Println(res.Content)
 }
@@ -508,12 +509,12 @@ using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./wor
 sandbox.WriteFile(new SandboxWriteFileRequest { Path = "notes/todo.txt", Content = "Add tests for sandbox.\n" });
 Console.WriteLine(sandbox.ReadFile(new SandboxReadFileRequest { Path = "notes/todo.txt", Offset = 1, Limit = 50 }));
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Read notes/todo.txt and summarize it.",
     // The descriptors are bound to this sandbox; Rust runs each tool's operation.
-    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
+    Tools = Tool.FromDescriptors(sandbox.AgentTools()),
     MaxTurns = 4,
 });
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -534,14 +535,10 @@ import io.github.ishharness.SandboxWriteFileRequest;
 public class WorkspaceSandboxExample {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var ish = IshClient.load();
-        var sandbox =
-            new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build());
-        var request =
-            new IshClient.AgentRequest(
-                    "gpt-4o-mini", "Use workspace tools.", "Read notes/todo.txt and summarize it.")
-                .provider("openai_chat")
-                .maxTurns(4)) {
+    try (var ish = new IshClient();
+         var sandbox =
+            new Sandbox(ish, SandboxCreateRequest.builder().rootDir("./workspace").build())) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use workspace tools.", "Read notes/todo.txt and summarize it.") .maxTurns(4);
       sandbox.writeFile(
           SandboxWriteFileRequest.builder()
               .path("notes/todo.txt")
@@ -652,7 +649,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -711,10 +708,10 @@ import java.util.List;
 
 public class PermissionsExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load();
+    try (var ish = new IshClient();
         var permissions =
             new PermissionsManager(
-                ish.ops(),
+                ish,
                 PermissionsCreateRequest.builder()
                     .rules(
                         List.of(

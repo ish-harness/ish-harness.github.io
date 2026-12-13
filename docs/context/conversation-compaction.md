@@ -20,14 +20,16 @@ shortening a large tool result or saving shared application data in
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 agent = Agent(
-    model="gpt-4o-mini",
-    instructions="Help with the task and preserve important facts from the conversation.",
-    context_compaction=True,
-    compaction_turn_threshold=12,
-    context_window_tokens=32_768,
+    request=AgentRequest(
+        model="gpt-4o-mini",
+        instructions="Help with the task and preserve important facts from the conversation.",
+        context_compaction=True,
+        compaction_turn_threshold=12,
+        context_window_tokens=32_768,
+    ),
 )
 ```
 
@@ -35,10 +37,11 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient } from "ish-harness";
 
-const agent = new Agent();
-const options: AgentOptions = {
+const ish = new IshClient();
+
+const options: Partial<AgentRequest> = {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions:
     "Help with the task and preserve important facts from the conversation.",
@@ -46,9 +49,9 @@ const options: AgentOptions = {
   compaction_turn_threshold: 12,
   context_window_tokens: 32_768,
 };
-const result = await agent.runAsync("Continue the current task.", options);
+const agent = new Agent(ish, options);
+const result = await agent.runAsync("Continue the current task.");
 console.log(result.content);
-agent.close();
 ```
 
   </TabItem>
@@ -75,14 +78,14 @@ let agent = Agent::builder(Arc::new(model))
   <TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+result, err := client.Run(ctx, ish.AgentRequest{
 	Model:                   &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt:            new("Help with the task and preserve important facts from the conversation."),
 	UserPrompt:              new("Continue the current task."),
 	ContextCompaction:       new(true),
 	CompactionTurnThreshold: new(int64(12)),
 	ContextWindowTokens:     new(int64(32_768)),
-}})
+})
 ```
 
   </TabItem>
@@ -92,7 +95,7 @@ result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
 using Ish.Harness;
 
 using var client = new IshClient();
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Help with the task and preserve important facts from the conversation.",
@@ -110,15 +113,8 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help with the task and preserve important facts from the conversation.",
-             "Continue the current task.")
-             .provider("openai_chat")
-             .contextCompaction(true)
-             .compactionTurnThreshold(12)
-             .contextWindowTokens(32_768)) {
+try (var client = new IshClient()) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help with the task and preserve important facts from the conversation.", "Continue the current task.") .contextCompaction(true) .compactionTurnThreshold(12) .contextWindowTokens(32_768);
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }
@@ -260,8 +256,8 @@ import io.github.ishharness.ContextCompactMessagesRequestMessagesItem;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
-try (var client = IshClient.load()) {
-  var compacted = new ContextCompactor(client.ops()).compact(ContextCompactMessagesRequest.builder()
+try (var client = new IshClient()) {
+  var compacted = new ContextCompactor(client).compact(ContextCompactMessagesRequest.builder()
       .messages(List.of(
           ContextCompactMessagesRequestMessagesItem.builder().role("user").content("first").build(),
           ContextCompactMessagesRequestMessagesItem.builder().role("assistant").content("middle").build(),

@@ -113,7 +113,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -189,8 +189,8 @@ public class ScopedMemoryRecipe {
   }
 
   public static void main(String[] args) {
-    try (var client = IshClient.load();
-         var mem = new MemoryStore(client.ops())) {
+    try (var client = new IshClient();
+         var mem = new MemoryStore(client)) {
       mem.store(entry("deployment_policy", "Review migrations before rollout", "agent"));
       mem.store(entry("primary_region", "eu-west-1", "project"));
       mem.store(entry("rollback_check", "Keep the previous image available", "agent"));

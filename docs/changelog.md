@@ -9,7 +9,28 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.3` (Current)
+## `0.1.4` (Current)
+
+### One generated SDK surface
+
+- Python, TypeScript, Go, C#, and Java are generated from one canonical surface. A bare method name blocks and its `Async` / `_async` form is asynchronous in every SDK.
+- The shared C ABI is now **2.0**, with **467 operations**. Named stream state lives in Rust through `agent.stream.advance`, `agent.stream.event`, and `agent.stream.result`; `agent.stream.next` was removed.
+- Models accept a plain name for `model` and `speculative_draft_model`, either directly or through `ModelConfig.fromName` / the language-cased equivalent.
+- Every host SDK has `HostModelProvider` and `ModelProvider`, including token-chunk streaming. Filesystem-tool factories return a `SandboxToolSet`, which owns the sandbox they opened.
+- `DelegationScope` is available in every SDK. `HostHandlers` is a generated class rather than a dictionary or map.
+- Tool execution metadata now represents `parallel_safe` as nullable. Workflows become tools through `tool.from_descriptors` / `Tool.FromDescriptors`.
+
+### Removed APIs
+
+- `Agent` and `AgentRequest` are values, not owned native handles. They are no longer closeable or disposable; keep only clients, streams, stores, sandboxes, and other handle-owning objects in `with`, `using`, or try-with-resources scopes.
+- `agent.stream.next`, `data_policy.engine.decide`, and `policy_engine_not_configured` were removed.
+- The C# and Java `RunWithPolicy(DataPlanePolicy)` overloads were removed. Pass a policy callback to `RunWithPolicy`, or attach an engine-backed policy handle to the request.
+
+The differential conformance suite contains 228 cases and 1,354 case-and-SDK pairs across the six languages.
+
+---
+
+## `0.1.3`
 
 ### Generated SDKs over one C ABI
 

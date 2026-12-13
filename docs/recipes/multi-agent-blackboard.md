@@ -33,7 +33,7 @@ flowchart TB
 
 ```python
 import asyncio
-from ish import Agent, ContextStore
+from ish import Agent, AgentRequest, ContextStore
 
 
 async def main() -> None:
@@ -61,15 +61,17 @@ async def main() -> None:
 
     # 3. Run a specialist reviewer agent that queries the Blackboard on demand.
     reviewer = Agent(
-        name="audit-reviewer",
-        model="gpt-4o-mini",
-        instructions=(
-            "Use the Blackboard context tools to inspect case_status, "
-            "invoice_total, and search incident_log for the root cause. "
-            "Write a concise audit brief."
+        request=AgentRequest(
+            agent_name="audit-reviewer",
+            model="gpt-4o-mini",
+            instructions=(
+                "Use the Blackboard context tools to inspect case_status, "
+                "invoice_total, and search incident_log for the root cause. "
+                "Write a concise audit brief."
+            ),
+            context=context,
+            max_turns=6,
         ),
-        context=context,
-        max_turns=6,
     )
     try:
         result = await reviewer.run_async("Produce an audit summary for the current case.")
@@ -94,7 +96,15 @@ import { Agent, ContextStore, IshClient } from "ish-harness";
 async function main(): Promise<void> {
   const client = new IshClient();
   const context = new ContextStore(client);
-  const reviewer = new Agent();
+  const reviewer = new Agent(client, {
+    agent_name: "audit-reviewer",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions:
+      "Use Blackboard context tools to inspect case_status, invoice_total, " +
+      "and search incident_log for the root cause.",
+    context,
+    max_turns: 6,
+  });
 
   try {
     let rev = context.set({ key: "case_status", value: "triage", author: "coordinator" });
@@ -119,15 +129,6 @@ async function main(): Promise<void> {
 
     const result = await reviewer.runAsync(
       "Produce an audit summary for the current case.",
-      {
-        name: "audit-reviewer",
-        model: { provider: "openai_chat", name: "gpt-4o-mini" },
-        instructions:
-          "Use Blackboard context tools to inspect case_status, invoice_total, " +
-          "and search incident_log for the root cause.",
-        context,
-        max_turns: 6,
-      },
     );
     console.log("Audit Summary:\n", result.content);
     context.set({ key: "audit_summary", value: result.content, author: "audit-reviewer" });
@@ -135,7 +136,6 @@ async function main(): Promise<void> {
     console.log("Final case_status rev:", rev);
     console.log("Stored audit_summary:", context.get({ key: "audit_summary" })?.value);
   } finally {
-    reviewer.close();
     context.close();
     client.close();
   }
@@ -222,7 +222,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -255,13 +255,11 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Context: store,
-		Request: ish.AgentRunRequest{
 			AgentName:    new("audit-reviewer"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use Blackboard context tools to inspect case_status, invoice_total, and incident_log."),
 			UserPrompt:   new("Produce an audit summary for the current case."),
 			MaxTurns:     new(int64(6)),
-		},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -302,7 +300,7 @@ var nextRev = context.Set(new ContextSetRequest
     Author = "coordinator",
 });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "audit-reviewer",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -332,8 +330,8 @@ public class MultiAgentBlackboardRecipe {
   }
 
   public static void main(String[] args) {
-    try (var client = IshClient.load();
-         var context = new ContextStore(client.ops())) {
+    try (var client = new IshClient();
+         var context = new ContextStore(client)) {
       long rev = context.set(set("case_status", "triage", "coordinator").build());
       context.set(set("invoice_total", 1250.0, "coordinator").build());
       context.set(set(
@@ -345,14 +343,8 @@ public class MultiAgentBlackboardRecipe {
       long nextRev = context.set(
           set("case_status", "ready_for_audit", "coordinator").expectedRev(rev).build());
 
-      try (var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Use Blackboard context tools to inspect case_status, invoice_total, and incident_log.",
-              "Produce an audit summary for the current case.")
-          .agentName("audit-reviewer")
-          .provider("openai_chat")
-          .context(context)
-          .maxTurns(6)) {
+      {
+        var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use Blackboard context tools to inspect case_status, invoice_total, and incident_log.", "Produce an audit summary for the current case.") .agentName("audit-reviewer") .context(context) .maxTurns(6);
         var result = client.run(request);
         String summary = result.path("content").asText();
         System.out.println("Audit Summary:\n" + summary);

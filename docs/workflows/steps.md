@@ -145,8 +145,8 @@ import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
-try (var ish = IshClient.load();
-     var workflow = new DurableWorkflow(ish.ops(), "record_pipeline", PersistenceCreateRequest.builder()
+try (var ish = new IshClient();
+     var workflow = new DurableWorkflow(ish, "record_pipeline", PersistenceCreateRequest.builder()
          .path("./data/workflow.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {
@@ -193,7 +193,7 @@ persistence store:
 | Rust | `CallbackStepStore` |
 | Go | `client.OpenWorkflowStepStore(ctx, steps)` with an `ish.WorkflowStepStore` |
 | C# | `ish.OpenWorkflowStepStore(steps)` with an `IWorkflowStepStore` |
-| Java | `ish.ops().openWorkflowStepStore(steps)` with an `IWorkflowStepStore` |
+| Java | `ish.openWorkflowStepStore(steps)` with an `IWorkflowStepStore` |
 
 Use the returned store wherever you would use a regular persistence store. The
 shared runtime decides whether to reuse, start, pause, or finish a step. The

@@ -35,7 +35,7 @@ can mask secrets or PII in handled payloads:
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, DataPlanePolicy, RegisterAccessRule
+from ish import Agent, AgentRequest, DataPlanePolicy, RegisterAccessRule
 
 policy = DataPlanePolicy(
     rules=[
@@ -51,9 +51,11 @@ policy = DataPlanePolicy(
 )
 
 agent = Agent(
-    name="reviewer",
-    model="gpt-4o-mini",
-    data_plane_policy=policy,
+    request=AgentRequest(
+        agent_name="reviewer",
+        model="gpt-4o-mini",
+        data_plane_policy=policy,
+    ),
 )
 ```
 
@@ -61,7 +63,7 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DataPlanePolicy, IshClient, type AgentOptions } from "ish-harness";
+import { Agent, DataPlanePolicy, IshClient } from "ish-harness";
 
 const client = new IshClient();
 const policy = new DataPlanePolicy(client, {
@@ -78,12 +80,11 @@ const policy = new DataPlanePolicy(client, {
 });
 console.log("Allowed:", policy.check({ agentName: "public_worker", sourceTool: "read_logs", targetTool: "private_sink" }));
 
-// Pass these options to agent.runAsync(prompt, options).
-const options: AgentOptions = {
-  name: "reviewer",
+const agent = new Agent(client, {
+  agent_name: "reviewer",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   data_policy_handle: policy.handle,
-};
+});
 ```
 
   </TabItem>
@@ -186,7 +187,7 @@ var rule = DataPolicyCreateRequestRulesItem.builder()
     .mode("deny")
     .build();
 
-try (var policy = new DataPlanePolicy(client.ops(), DataPolicyCreateRequest.builder()
+try (var policy = new DataPlanePolicy(client, DataPolicyCreateRequest.builder()
     .rules(List.of(rule))
     .defaultMode("allow")
     .maskSecrets(true)
@@ -370,7 +371,7 @@ import io.github.ishharness.SecurityMaskerMaskRequest;
 import io.github.ishharness.SecurityMaskerRegisterRequest;
 import java.util.List;
 
-var ops = client.ops();
+var ops = client;
 var domain = new SecurityClient(ops).checkDomain(SecurityCheckDomainRequest.builder()
     .url("https://api.example.com/v1/status")
     .allowedDomains(List.of("api.example.com"))

@@ -19,23 +19,24 @@ store the same records in a database or service it already operates.
 
 ```python
 import asyncio
-from ish import Agent, PersistenceStore
+from ish import Agent, AgentRequest, PersistenceStore
 
 
 async def main() -> None:
     persistence = PersistenceStore(path="./data/traces.db")
 
     agent = Agent(
-        name="audited_assistant",
-        model="gpt-4o-mini",
-        persistence=persistence,
+        request=AgentRequest(
+            agent_name="audited_assistant",
+            model="gpt-4o-mini",
+            persistence=persistence,
+        ),
     )
     try:
         result = await agent.run_async("Summarize today's deployment checklist.")
         print(result.content)
         persistence.flush()
     finally:
-        agent.close()
         persistence.close()
 
 
@@ -53,18 +54,17 @@ const store = new PersistenceStore(client, {
   path: "./data/traces.db",
   mode: "DiskSync",
 });
-const agent = new Agent();
+const agent = new Agent(client, {
+  agent_name: "audited_assistant",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  persistence_handle: store.handle,
+});
 
 try {
-  const result = await agent.runAsync("Summarize today's deployment checklist.", {
-    name: "audited_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    persistence_handle: store.handle,
-  });
+  const result = await agent.runAsync("Summarize today's deployment checklist.");
   console.log(result.content);
   store.flush();
 } finally {
-  agent.close();
   store.close();
   client.close();
 }
@@ -96,7 +96,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -111,12 +111,12 @@ func main() {
 	}
 	defer store.Close()
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:         new("audited_assistant"),
 		Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		PersistenceHandle: &store.Handle,
 		UserPrompt:        new("Summarize today's deployment checklist."),
-	}})
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -138,7 +138,7 @@ using var store = new PersistenceStore(client, new PersistenceCreateRequest
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "audited_assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -158,18 +158,12 @@ import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceStore;
 
-try (var client = IshClient.load();
-     var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+try (var client = new IshClient();
+     var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
          .path("./data/traces.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
-         .build());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help review deployment checklists.",
-             "Summarize today's deployment checklist.")
-         .provider("openai_chat")
-         .agentName("audited_assistant")
-         .persistenceHandle(store.handle())) {
+         .build())) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help review deployment checklists.", "Summarize today's deployment checklist.") .agentName("audited_assistant") .persistenceHandle(store.handle());
   var result = client.run(request);
   store.flush();
   System.out.println(result.path("content").asText());

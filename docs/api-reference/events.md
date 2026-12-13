@@ -143,7 +143,7 @@ import io.github.ishharness.EventsPublishRequest;
 import io.github.ishharness.EventsSubscribeRequest;
 import java.util.Map;
 
-try (var bus = new EventBus(client.ops(), EventsCreateRequest.builder().build())) {
+try (var bus = new EventBus(client, EventsCreateRequest.builder().build())) {
   var subscription = bus.subscribe(EventsSubscribeRequest.builder().pattern("infra.*").build());
   bus.publish(EventsPublishRequest.builder()
       .topic("infra.database.failover")

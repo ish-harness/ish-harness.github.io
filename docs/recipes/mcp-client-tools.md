@@ -27,23 +27,22 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent, McpToolSet
+from ish import Agent, AgentRequest, McpToolSet
 
 
 async def main() -> None:
     with McpToolSet(command=["python3", "mcp_server.py"]) as tool_set:
         agent = Agent(
-            name="mcp_user",
-            model="gpt-4o-mini",
-            instructions="Use connected MCP tools when needed.",
-            tools=tool_set.tools(),  # Rust calls the MCP server itself
-            max_turns=4,
+            request=AgentRequest(
+                agent_name="mcp_user",
+                model="gpt-4o-mini",
+                instructions="Use connected MCP tools when needed.",
+                tools=tool_set.tools(),  # Rust calls the MCP server itself
+                max_turns=4,
+            ),
         )
-        try:
-            result = await agent.run_async("Add 40 and 2 using the MCP tool.")
-            print(result.content)
-        finally:
-            agent.close()
+        result = await agent.run_async("Add 40 and 2 using the MCP tool.")
+        print(result.content)
 
 
 asyncio.run(main())
@@ -58,19 +57,18 @@ import { Agent, IshClient, McpClient } from "ish-harness";
 async function main(): Promise<void> {
   const client = new IshClient();
   const mcp = new McpClient(client, { command: ["python3", "mcp_server.py"] });
-  const agent = new Agent();
+  const agent = new Agent(client, {
+    agent_name: "mcp_user",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: "Use connected MCP tools when needed.",
+    tools: mcp.agentTools(), // Rust calls the MCP server itself
+    max_turns: 4,
+  });
 
   try {
-    const result = await agent.runAsync("Add 40 and 2 using the MCP tool.", {
-      name: "mcp_user",
-      model: { provider: "openai_chat", name: "gpt-4o-mini" },
-      instructions: "Use connected MCP tools when needed.",
-      tools: mcp.agentTools(), // Rust calls the MCP server itself
-      max_turns: 4,
-    });
+    const result = await agent.runAsync("Add 40 and 2 using the MCP tool.");
     console.log(result.content);
   } finally {
-    agent.close();
     mcp.close();
     client.close();
   }
@@ -123,7 +121,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -149,14 +147,14 @@ func main() {
 		log.Fatal(err)
 	}
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:    new("mcp_user"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use connected MCP tools when needed."),
 		UserPrompt:   new("Add 40 and 2 using the MCP tool."),
 		Tools:        tools,
 		MaxTurns:     new(int64(4)),
-	}})
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -178,13 +176,13 @@ using var mcp = new McpClient(client, new McpTransportStartRequest
     Timeout = 30,
 });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "mcp_user",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Use connected MCP tools when needed.",
     UserPrompt = "Add 40 and 2 using the MCP tool.",
-    Tools = AgentTool.FromDescriptors(mcp.AgentTools()), // Rust calls the MCP server itself
+    Tools = Tool.FromDescriptors(mcp.AgentTools()), // Rust calls the MCP server itself
     MaxTurns = 4,
 });
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -204,18 +202,12 @@ import java.util.List;
 public class McpClientToolsRecipe {
   public static void main(String[] args) {
     var mapper = new ObjectMapper();
-    try (var client = IshClient.load();
-         var mcp = new McpClient(client.ops(), McpTransportStartRequest.builder()
+    try (var client = new IshClient();
+         var mcp = new McpClient(client, McpTransportStartRequest.builder()
              .command(List.of("python3", "mcp_server.py"))
              .timeout(30.0)
-             .build());
-         var request = new IshClient.AgentRequest(
-                 "gpt-4o-mini",
-                 "Use connected MCP tools when needed.",
-                 "Add 40 and 2 using the MCP tool.")
-             .agentName("mcp_user")
-             .provider("openai_chat")
-             .maxTurns(4)) {
+             .build())) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use connected MCP tools when needed.", "Add 40 and 2 using the MCP tool.") .agentName("mcp_user") .maxTurns(4);
       // The server's tools as agent tool descriptors: Rust calls the MCP server itself.
       for (var tool : mcp.agentTools()) {
         request.operationTool((JsonNode) mapper.valueToTree(tool));

@@ -30,7 +30,7 @@ A cascade lists providers in fallback order. The Rust runtime evaluates it:
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, ModelCascade, ModelProviders
+from ish import Agent, AgentRequest, ModelCascade, ModelProviders
 
 providers = ModelProviders()
 cascade = ModelCascade(
@@ -40,22 +40,21 @@ cascade = ModelCascade(
     ]
 )
 
-agent = Agent(name="assistant", model=cascade)
+agent = Agent(request=AgentRequest(agent_name="assistant", model=cascade))
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ModelCascade, type AgentOptions } from "ish-harness";
+import { Agent, IshClient, ModelCascade } from "ish-harness";
 
 const cascade = new ModelCascade([
   { provider: "openai_chat", name: "gpt-4o-mini" },
   { provider: "anthropic", name: "claude-sonnet-4-6" },
 ]);
 
-// Pass these options to agent.runAsync(prompt, options).
-const options: AgentOptions = { name: "assistant", model: cascade };
+const agent = new Agent(new IshClient(), { agent_name: "assistant", model: cascade });
 ```
 
   </TabItem>
@@ -95,11 +94,11 @@ if err != nil {
 	panic(err)
 }
 
-result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{
+result, err := client.Run(ctx, ish.AgentRequest{
 	AgentName:  new("assistant"),
 	Model:      model,
 	UserPrompt: new("Hello"),
-}})
+})
 ```
 
   </TabItem>
@@ -116,7 +115,7 @@ var cascade = new ModelCascade(ish,
     providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
 ]);
 
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "assistant",
     Model = cascade.ToModelConfig(),
@@ -167,37 +166,37 @@ model:
 | TypeScript | an object with a `generate(request)` method passed as `model` |
 | Rust | `MockModel` |
 | Go | the `Model` callback on `ish.AgentRequest` |
-| C# | the `ModelCallback` delegate on `AgentRunRequest` |
+| C# | `HostModelProvider` on `AgentRequest.ModelProvider` |
 | Java | `AgentRequest.modelProvider(...)` |
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, HostModelProvider
+from ish import Agent, AgentRequest, HostModelProvider
 
 model = HostModelProvider(lambda request: {"content": "fixture response"})
-agent = Agent(name="tester", model=model)
+agent = Agent(request=AgentRequest(agent_name="tester", model=model))
 result = agent.run("Check pipeline")
 print(result.content)  # fixture response
-agent.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, IshClient } from "ish-harness";
 
-const agent = new Agent();
-const result = await agent.runAsync("Check pipeline", {
-  name: "tester",
+const ish = new IshClient();
+
+const agent = new Agent(ish, {
+  agent_name: "tester",
   model: {
     generate: () => ({ content: "fixture response" }),
   },
 });
+const result = await agent.runAsync("Check pipeline");
 console.log(result.content); // fixture response
-agent.close();
 ```
 
   </TabItem>
@@ -231,7 +230,7 @@ let agent = Agent::builder(Arc::new(MockModel::new(vec![response]))).build()?;
 
 ```go
 res, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{AgentName: new("tester"), UserPrompt: new("Check pipeline")},
+	AgentName: new("tester"), UserPrompt: new("Check pipeline"),
 	Model: func(ctx context.Context, req map[string]any) (map[string]any, error) {
 		return map[string]any{"content": "fixture response"}, nil
 	},
@@ -248,7 +247,7 @@ fmt.Println(res.Content)
 ```csharp
 using Ish.Harness;
 
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "tester",
     UserPrompt = "Check pipeline",

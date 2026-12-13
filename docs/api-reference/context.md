@@ -109,8 +109,8 @@ import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var context = new ContextStore(client.ops(), ContextCreateRequest.builder().build(), null)) {
+try (var client = new IshClient();
+     var context = new ContextStore(client, ContextCreateRequest.builder().build(), null)) {
   long rev = context.set(ContextSetRequest.builder()
       .key("case_status")
       .value("under_review")
@@ -143,7 +143,7 @@ flowchart LR
   `null` when the key is absent.
 
 The Go, C#, and Java facades take request objects. In Java, pass
-`client.ops()` to the facade constructor. Each SDK finds the bundled or
+`client` to the facade constructor. Each SDK finds the bundled or
 configured native library on its own; set `ISH_NATIVE_LIBRARY` to override it,
 as described in the [SDK overview](../getting-started/sdks).
 

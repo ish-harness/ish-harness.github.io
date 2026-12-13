@@ -31,7 +31,7 @@ that host-language composition is Python-specific.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, SubagentDefinition, tool
+from ish import Agent, AgentRequest, SubagentDefinition, tool
 
 
 @tool
@@ -41,20 +41,22 @@ def lookup_status(service: str) -> str:
 
 # Build a coordinator with a declarative child agent.
 coordinator = Agent(
-    name="coordinator",
-    model="gpt-4o-mini",
-    instructions="Delegate service checks when useful and summarize the result.",
-    tools=[lookup_status],
-    subagents=[
-        SubagentDefinition(
-            name="service_researcher",
-            description="Check the current status of a service.",
-            instructions="Check the service status using lookup_status and report concisely.",
-            tools=["lookup_status"],
-            max_turns=6,
-            return_direct=True,
-        )
-    ],
+    request=AgentRequest(
+        agent_name="coordinator",
+        model="gpt-4o-mini",
+        instructions="Delegate service checks when useful and summarize the result.",
+        tools=[lookup_status],
+        subagents=[
+            SubagentDefinition(
+                name="service_researcher",
+                description="Check the current status of a service.",
+                instructions="Check the service status using lookup_status and report concisely.",
+                tools=["lookup_status"],
+                max_turns=6,
+                return_direct=True,
+            )
+        ],
+    ),
 )
 ```
 
@@ -62,15 +64,16 @@ coordinator = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, IshClient, SubagentDefinition, Tool } from "ish-harness";
 
-const coordinator = new Agent();
-const options: AgentOptions = {
-  name: "coordinator",
+const ish = new IshClient();
+
+const coordinator = new Agent(ish, {
+  agent_name: "coordinator",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Delegate service checks when useful and summarize the result.",
   tools: [
-    {
+    new Tool({
       name: "lookup_status",
       description: "Return the current status for a service.",
       parameters: {
@@ -82,20 +85,21 @@ const options: AgentOptions = {
         const { service } = args as { service: string };
         return `${service}: operational`;
       },
-    },
+    }),
   ],
   subagents: [
-    {
+    new SubagentDefinition({
       name: "service_researcher",
       description: "Check the current status of a service.",
       instructions: "Check the service status using lookup_status and report concisely.",
       tools: ["lookup_status"],
       max_turns: 6,
       return_direct: true,
-    },
+    }),
   ],
-};
-// Pass the options on each call: coordinator.run("Check the status of billing-api.", options)
+});
+const result = await coordinator.runAsync("Check the status of billing-api.");
+console.log(result.content);
 ```
 
   </TabItem>
@@ -154,7 +158,6 @@ fn build_coordinator(
 
 ```go
 result, err := client.Run(ctx, ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:    new("coordinator"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Delegate service checks when useful and summarize the result."),
@@ -167,8 +170,7 @@ result, err := client.Run(ctx, ish.AgentRequest{
 			MaxTurns:     new(int64(6)),
 			ReturnDirect: new(true),
 		}},
-	},
-	Tools: []ish.AgentTool{{
+	Tools: []ish.Tool{{
 		Descriptor: ish.AgentRunRequestToolsItem{
 			Name:        "lookup_status",
 			Description: new("Return the current status for a service."),
@@ -195,7 +197,7 @@ using Ish.Harness;
 using var schema = JsonDocument.Parse(
     """{"type":"object","properties":{"service":{"type":"string"}},"required":["service"]}""");
 
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "coordinator",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -203,7 +205,7 @@ var request = new AgentRunRequest
     UserPrompt = "Check the status of billing-api.",
     Tools =
     [
-        new AgentTool
+        new Tool
         {
             Name = "lookup_status",
             Description = "Return the current status for a service.",
@@ -214,7 +216,7 @@ var request = new AgentRunRequest
     ],
     Subagents =
     [
-        new AgentSubagent
+        new HostSubagent
         {
             Name = "service_researcher",
             Description = "Check the current status of a service.",
@@ -238,7 +240,7 @@ import java.util.List;
 var schema = new ObjectMapper().readTree(
     "{\"type\":\"object\",\"properties\":{\"service\":{\"type\":\"string\"}},\"required\":[\"service\"]}");
 
-var child = new IshClient.AgentSubagent(
+var child = new IshClient.HostSubagent(
         "service_researcher",
         "Check the service status using lookup_status and report concisely.")
     .description("Check the current status of a service.")
@@ -250,9 +252,8 @@ var request = new IshClient.AgentRequest(
         "gpt-4o-mini",
         "Delegate service checks when useful and summarize the result.",
         "Check the status of billing-api.")
-    .provider("openai_chat")
     .agentName("coordinator")
-    .addTool(IshClient.AgentTool.of(
+    .addTool(IshClient.Tool.of(
         "lookup_status",
         "Return the current status for a service.",
         schema,
@@ -329,7 +330,7 @@ running fleet with `register_subagent` (Python), `registerSubagent`
 ```python
 import asyncio
 
-from ish import Agent, AsyncDelegationFleet
+from ish import Agent, AgentRequest, AsyncDelegationFleet
 
 
 async def research(prompt: str) -> str:
@@ -342,10 +343,12 @@ async def main() -> None:
         persistence_path="async-jobs.sqlite",
     ) as fleet:
         coordinator = Agent(
-            name="fleet_coordinator",
-            model="gpt-4o-mini",
-            instructions="Launch background checks and summarize results once completed.",
-            tools=fleet.get_tools(),
+            request=AgentRequest(
+                agent_name="fleet_coordinator",
+                model="gpt-4o-mini",
+                instructions="Launch background checks and summarize results once completed.",
+                tools=fleet.get_tools(),
+            ),
         )
         try:
             result = await coordinator.run_async("Check billing-api in the background.")
@@ -361,22 +364,21 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, AsyncDelegationFleet, createClient } from "ish-harness";
+import { Agent, AsyncDelegationFleet, IshClient } from "ish-harness";
 
-const client = createClient();
-const fleet = new AsyncDelegationFleet(client, {
+const client = new IshClient();
+const fleet = new AsyncDelegationFleet({
   service_researcher: async (prompt) => `Checked: ${prompt} -> operational`,
 }, "async-jobs.sqlite");
 
-const coordinator = new Agent();
-const result = await coordinator.runAsync("Check billing-api in the background.", {
-  name: "fleet_coordinator",
+const coordinator = new Agent(client, {
+  agent_name: "fleet_coordinator",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Launch background checks and summarize results once completed.",
-  tools: fleet.tools(),
+  tools: fleet.getTools(),
 });
+const result = await coordinator.runAsync("Check billing-api in the background.");
 console.log(result.content);
-coordinator.close();
 await fleet.close();
 client.close();
 ```
@@ -417,7 +419,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -439,12 +441,10 @@ func main() {
 		panic(err)
 	}
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName:    new("fleet_coordinator"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Launch background checks and summarize results once completed."),
 			UserPrompt:   new("Check billing-api in the background."),
-		},
 		Tools: tools,
 	})
 	if err != nil {
@@ -471,7 +471,7 @@ using var fleet = new AsyncDelegationFleet(
     },
     "async-jobs.sqlite");
 
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "fleet_coordinator",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -495,14 +495,9 @@ import java.util.Map;
 Map<String, AsyncDelegationFleet.SubagentHandler> subagents = Map.of(
     "service_researcher", (prompt, job) -> "Checked: " + prompt + " -> operational");
 
-try (var ish = IshClient.load();
-     var fleet = new AsyncDelegationFleet(ish.ops(), subagents, "async-jobs.sqlite");
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Launch background checks and summarize results once completed.",
-             "Check billing-api and auth-api in the background.")
-         .provider("openai_chat")
-         .agentName("fleet_coordinator")) {
+try (var ish = new IshClient();
+     var fleet = new AsyncDelegationFleet(ish, subagents, "async-jobs.sqlite")) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Launch background checks and summarize results once completed.", "Check billing-api and auth-api in the background.") .agentName("fleet_coordinator");
   fleet.addTools(request);
   var result = ish.run(request);
   System.out.println(result.path("content").asText());
@@ -522,5 +517,5 @@ child configuration; see the [context guide](../context/blackboard).
 To delegate to an agent on a remote ISH server, use the shared Rust
 `remote_agent.run` operation. Python and TypeScript wrap it as `RemoteAgent`;
 Go, C#, and Java call it directly (`client.RemoteAgentRun`,
-`ish.RemoteAgentRun`, and `ish.ops().remoteAgentRun`). Local child-agent
+`ish.RemoteAgentRun`, and `ish.remoteAgentRun`). Local child-agent
 definitions continue to run under the parent agent's shared orchestration.

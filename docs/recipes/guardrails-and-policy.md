@@ -31,7 +31,7 @@ flowchart LR
 
 ```python
 import asyncio
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 async def main() -> None:
@@ -40,25 +40,24 @@ async def main() -> None:
         return f"Executed query: {sql}"
 
     agent = Agent(
-        name="secured_agent",
-        model="gpt-4o-mini",
-        instructions="Help inspect database diagnostics safely.",
-        tools=[execute_query],
-        guardrails={
-            "tool_input": [
-                {
-                    "denied_commands": ["rm -rf"],
-                    "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
-                }
-            ]
-        },
-        max_turns=4,
+        request=AgentRequest(
+            agent_name="secured_agent",
+            model="gpt-4o-mini",
+            instructions="Help inspect database diagnostics safely.",
+            tools=[execute_query],
+            guardrails={
+                "tool_input": [
+                    {
+                        "denied_commands": ["rm -rf"],
+                        "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
+                    }
+                ]
+            },
+            max_turns=4,
+        ),
     )
-    try:
-        result = await agent.run_async("Check row counts for the orders table.")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Check row counts for the orders table.")
+    print(result.content)
 
 
 asyncio.run(main())
@@ -76,28 +75,27 @@ async function main(): Promise<void> {
     deniedCommands: ["rm -rf"],
     blockedKeywords: ["DROP TABLE", "SHUTDOWN"],
   });
-  const agent = new Agent();
+  const agent = new Agent(client, {
+    agent_name: "secured_agent",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: "Help inspect database diagnostics safely.",
+    lifecycle: ({ event, context }) => {
+      if (event === "before_tool") {
+        const payload = JSON.stringify(context.input_payload ?? {});
+        const violation = guardrail.check({ payload });
+        if (violation) {
+          throw new Error(
+            `Action blocked (${violation.type}): ${violation.message}`,
+          );
+        }
+      }
+    },
+  });
 
   try {
-    const result = await agent.runAsync("Check row counts for the orders table.", {
-      name: "secured_agent",
-      model: { provider: "openai_chat", name: "gpt-4o-mini" },
-      instructions: "Help inspect database diagnostics safely.",
-      lifecycle: ({ event, context }) => {
-        if (event === "before_tool") {
-          const payload = JSON.stringify(context.input_payload ?? {});
-          const violation = guardrail.check({ payload });
-          if (violation) {
-            throw new Error(
-              `Action blocked (${violation.type}): ${violation.message}`,
-            );
-          }
-        }
-      },
-    });
+    const result = await agent.runAsync("Check row counts for the orders table.");
     console.log(result.content);
   } finally {
-    agent.close();
     guardrail.close();
     client.close();
   }
@@ -188,7 +186,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -220,12 +218,10 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Lifecycle: lifecycle,
-		Request: ish.AgentRunRequest{
 			AgentName:    new("secured_agent"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Help inspect database diagnostics safely."),
 			UserPrompt:   new("Check row counts for the orders table."),
-		},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -248,7 +244,7 @@ using var guardrail = new GuardrailChecker(client, new GuardrailCreateRequest
     BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
 });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "secured_agent",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -286,29 +282,12 @@ import java.util.List;
 
 public class GuardrailsPolicyRecipe {
   public static void main(String[] args) {
-    try (var client = IshClient.load();
-         var guardrail = new GuardrailChecker(client.ops(), GuardrailCreateRequest.builder()
+    try (var client = new IshClient();
+         var guardrail = new GuardrailChecker(client, GuardrailCreateRequest.builder()
              .deniedCommands(List.of("rm -rf"))
              .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
-             .build());
-         var request = new IshClient.AgentRequest(
-                 "gpt-4o-mini",
-                 "Help safely inspect database diagnostics.",
-                 "Check table row counts.")
-             .provider("openai_chat")
-             .agentName("secured_agent")
-             .lifecycle(req -> {
-               if ("before_tool".equals(req.path("event").asText())) {
-                 String payload = req.path("context").path("input_payload").toString();
-                 var violation = guardrail.check(
-                     GuardrailCheckRequest.builder().payload(payload).build());
-                 if (violation != null) {
-                   throw new SecurityException(
-                       "Action blocked (" + violation.type() + "): " + violation.message());
-                 }
-               }
-               return null;
-             })) {
+             .build())) {
+      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help safely inspect database diagnostics.", "Check table row counts.") .agentName("secured_agent") .lifecycle(req -> { if ("before_tool".equals(req.path("event").asText())) { String payload = req.path("context").path("input_payload").toString(); var violation = guardrail.check( GuardrailCheckRequest.builder().payload(payload).build()); if (violation != null) { throw new SecurityException( "Action blocked (" + violation.type() + "): " + violation.message()); } } return null; });
       var result = client.run(request);
       System.out.println(result.path("content").asText());
     }

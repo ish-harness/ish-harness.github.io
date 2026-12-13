@@ -26,14 +26,16 @@ Rather than inventing a proprietary rule format, ISH implements the open
 ```python
 import asyncio
 
-from ish import Agent, AgentsMdMemory
+from ish import Agent, AgentRequest, AgentsMdMemory
 
 repo_mem = AgentsMdMemory(path="AGENTS.md")
 
 agent = Agent(
-    name="developer",
-    model="gpt-4o-mini",
-    instructions=repo_mem.load(),
+    request=AgentRequest(
+        agent_name="developer",
+        model="gpt-4o-mini",
+        instructions=repo_mem.load(),
+    ),
 )
 
 
@@ -54,14 +56,13 @@ import { Agent, AgentsMdMemory, IshClient } from "ish-harness";
 const client = new IshClient();
 const repoMem = new AgentsMdMemory(client, { path: "AGENTS.md" });
 
-const agent = new Agent();
-const result = await agent.runAsync("Review the diff for rule compliance.", {
-  name: "developer",
+const agent = new Agent(client, {
+  agent_name: "developer",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: repoMem.load(),
 });
+const result = await agent.runAsync("Review the diff for rule compliance.");
 console.log(result.content);
-agent.close();
 ```
 
   </TabItem>
@@ -93,7 +94,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -110,12 +111,12 @@ func main() {
 		panic(err)
 	}
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:    new("developer"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new(rules.Content),
 		UserPrompt:   new("Review the diff for rule compliance."),
-	}})
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -132,7 +133,7 @@ using Ish.Harness;
 using var client = new IshClient();
 using var repoMem = client.AgentsMdCreateHandle(new AgentsMdCreateRequest { Path = "AGENTS.md" });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "developer",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -149,15 +150,10 @@ Console.WriteLine(result.GetProperty("content").GetString());
 import io.github.ishharness.AgentsMdCreateRequest;
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var repoMem = client.ops().agentsMdCreateHandle(
-         AgentsMdCreateRequest.builder().path("AGENTS.md").build());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             repoMem.load().content(),
-             "Review the diff for rule compliance.")
-             .agentName("developer")
-             .provider("openai_chat")) {
+try (var client = new IshClient();
+     var repoMem = client.agentsMdCreateHandle(
+         AgentsMdCreateRequest.builder().path("AGENTS.md").build())) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", repoMem.load().content(), "Review the diff for rule compliance.") .agentName("developer");
   var result = client.run(request);
   System.out.println(result.path("content").asText());
 }

@@ -37,12 +37,14 @@ Expose root-relative file operations to an agent:
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, filesystem_tools
+from ish import Agent, AgentRequest, filesystem_tools
 
 agent = Agent(
-    name="repository_helper",
-    model="gpt-4o-mini",
-    tools=filesystem_tools(root_dir="./my-repo"),
+    request=AgentRequest(
+        agent_name="repository_helper",
+        model="gpt-4o-mini",
+        tools=filesystem_tools(root_dir="./my-repo"),
+    ),
 )
 ```
 
@@ -50,17 +52,16 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, Sandbox, type AgentOptions } from "ish-harness";
+import { Agent, IshClient, Sandbox } from "ish-harness";
 
 const client = new IshClient();
 const sandbox = new Sandbox(client, { rootDir: "./my-repo" });
 
-// Pass these options to agent.runAsync(prompt, options).
-const options: AgentOptions = {
-  name: "repository_helper",
+const agent = new Agent(client, {
+  agent_name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: sandbox.agentTools(),
-};
+});
 ```
 
   </TabItem>
@@ -107,19 +108,19 @@ if err := json.Unmarshal(raw, &tools); err != nil {
 	panic(err)
 }
 
-result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+result, err := client.Run(context.Background(), ish.AgentRequest{
 	AgentName:  new("repository_helper"),
 	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt: new("List files in the repository."),
 	Tools:      tools,
-}})
+})
 if err != nil {
 	panic(err)
 }
 fmt.Println(result.Content)
 ```
 
-`Sandbox.AgentTools` returns tool descriptors, not `[]ish.AgentTool`. Convert
+`Sandbox.AgentTools` returns tool descriptors, not `[]ish.Tool`. Convert
 them to `[]ish.AgentRunRequestToolsItem` and put them on `Request.Tools`; Rust
 runs each tool's operation against the sandbox.
 
@@ -132,12 +133,12 @@ using Ish.Harness;
 using var ish = new IshClient();
 using var sandbox = new Sandbox(ish, new SandboxCreateRequest { RootDir = "./my-repo" });
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "repository_helper",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "List files in the repository.",
-    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
+    Tools = Tool.FromDescriptors(sandbox.AgentTools()),
 });
 Console.WriteLine(result.GetProperty("content").GetString());
 ```
@@ -151,11 +152,9 @@ import io.github.ishharness.IshJson;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
 
-try (var client = IshClient.load();
-     var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./my-repo").build());
-     var request = new IshClient.AgentRequest("gpt-4o-mini", "Inspect repository files.", "List files.")
-         .provider("openai_chat")
-         .agentName("repository_helper")) {
+try (var client = new IshClient();
+     var sandbox = new Sandbox(client, SandboxCreateRequest.builder().rootDir("./my-repo").build())) {
+  var request = new IshClient.AgentRequest("gpt-4o-mini", "Inspect repository files.", "List files.") .agentName("repository_helper");
   for (var tool : sandbox.agentTools()) {
     request.operationTool(IshJson.MAPPER.valueToTree(tool));
   }
@@ -296,7 +295,7 @@ import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
 import io.github.ishharness.SandboxProcessExecuteRequest;
 
-try (var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build())) {
+try (var sandbox = new Sandbox(client, SandboxCreateRequest.builder().rootDir("./workspace").build())) {
   var exec = sandbox.executeProcess(SandboxProcessExecuteRequest.builder()
       .command("ls -la")
       .timeoutMs(30_000L)

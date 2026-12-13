@@ -40,14 +40,13 @@ async def run_checked(agent: Agent, prompt: str) -> None:
 import {
   Agent,
   ApprovalRequiredError,
-  type AgentOptions,
   type AgentResult,
   type IshError,
 } from "ish-harness";
 
-async function runChecked(agent: Agent, prompt: string, options: AgentOptions): Promise<void> {
+async function runChecked(agent: Agent, prompt: string): Promise<void> {
   try {
-    const result: AgentResult = await agent.runAsync(prompt, options);
+    const result: AgentResult = await agent.runAsync(prompt);
     console.log(result.content, result.total_tokens);
   } catch (err) {
     if (err instanceof ApprovalRequiredError) {
@@ -84,7 +83,7 @@ async fn inspect_run(agent: &Agent, prompt: &str) -> Result<(), String> {
   <TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: new(prompt)}})
+result, err := client.Run(ctx, ish.AgentRequest{UserPrompt: new(prompt)})
 if err != nil {
 	var approval *ish.ApprovalRequiredError
 	var ishErr *ish.Error

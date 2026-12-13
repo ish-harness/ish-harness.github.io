@@ -29,7 +29,7 @@ Give the agent a persistence store so the snapshot outlives the process:
 ```python
 import asyncio
 
-from ish import Agent, ApprovalRequiredError, PersistenceStore, tool
+from ish import Agent, AgentRequest, ApprovalRequiredError, PersistenceStore, tool
 
 
 @tool(
@@ -49,14 +49,13 @@ async def remove_report(path: str) -> str:
 
 async def main() -> None:
     store = PersistenceStore(path="./data/traces.db")
-    agent = Agent(name="cleaner", model="gpt-4o-mini", tools=[remove_report], persistence=store)
+    agent = Agent(request=AgentRequest(agent_name="cleaner", model="gpt-4o-mini", tools=[remove_report], persistence=store))
     try:
         result = await agent.run_async("Remove the temporary report.")
         print(result.content)
     except ApprovalRequiredError as signal:
         print(f"Review the pending action for snapshot {signal.snapshot_id}")
     finally:
-        agent.close()
         store.close()
 
 
@@ -245,12 +244,12 @@ import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceStore;
 
-try (var client = IshClient.load();
-     var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+try (var client = new IshClient();
+     var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
          .path("./data/traces.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {
-  var inspection = client.ops().approvalResumeInspect(ApprovalResumeInspectRequest.builder()
+  var inspection = client.approvalResumeInspect(ApprovalResumeInspectRequest.builder()
       .handle(store.handle())
       .snapshotId("snap_01")
       .verifyEnvironment(true)
@@ -258,7 +257,7 @@ try (var client = IshClient.load();
       .baseDir(".")
       .build());
   if (!inspection.blocked()) {
-    try (var session = new ApprovalResumeSession(client.ops(), ApprovalResumeSessionBeginRequest.builder()
+    try (var session = new ApprovalResumeSession(client, ApprovalResumeSessionBeginRequest.builder()
         .snapshotId("snap_01")
         .approved(false)
         .feedback("Keep the report and explain why it is no longer needed.")

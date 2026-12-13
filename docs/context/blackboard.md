@@ -23,7 +23,7 @@ read, so a newer change is not silently overwritten. Values are limited to
 ```python
 import asyncio
 
-from ish import Agent, ContextStore
+from ish import Agent, AgentRequest, ContextStore
 
 
 async def main() -> None:
@@ -35,10 +35,12 @@ async def main() -> None:
     rev = context.set("case_status", "ready_for_audit", author="coordinator", expected_rev=rev)
 
     agent = Agent(
-        name="reviewer",
-        model="gpt-4o-mini",
-        instructions="Use the context tools to check the case status and invoice total.",
-        context=context,
+        request=AgentRequest(
+            agent_name="reviewer",
+            model="gpt-4o-mini",
+            instructions="Use the context tools to check the case status and invoice total.",
+            context=context,
+        ),
     )
     result = await agent.run_async("Summarize the current case information.")
     print(result.content)
@@ -66,16 +68,15 @@ rev = context.set({
   expectedRev: rev,
 });
 
-const agent = new Agent();
-const result = await agent.runAsync("Summarize the current case information.", {
-  name: "reviewer",
+const agent = new Agent(client, {
+  agent_name: "reviewer",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions:
     "Use the context tools to check the case status and invoice total.",
   context,
 });
+const result = await agent.runAsync("Summarize the current case information.");
 console.log(result.content);
-agent.close();
 context.close();
 client.close();
 ```
@@ -122,7 +123,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -148,12 +149,10 @@ func main() {
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
 		Context: store,
-		Request: ish.AgentRunRequest{
 			AgentName:    new("reviewer"),
 			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 			SystemPrompt: new("Use the context tools to check the case status and invoice total."),
 			UserPrompt:   new("Summarize the current case information."),
-		},
 	})
 	if err != nil {
 		panic(err)
@@ -182,7 +181,7 @@ context.Set(new ContextSetRequest
     ExpectedRev = rev,
 });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "reviewer",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -201,8 +200,8 @@ import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var context = new ContextStore(client.ops())) {
+try (var client = new IshClient();
+     var context = new ContextStore(client)) {
   long rev = context.set(ContextSetRequest.builder()
       .key("case_status").value("under_review").author("coordinator").build());
   context.set(ContextSetRequest.builder()
@@ -217,7 +216,6 @@ try (var client = IshClient.load();
           "Use the context tools to check the case status and invoice total.",
           "Summarize the current case information.")
           .agentName("reviewer")
-          .provider("openai_chat")
           .context(context);
   var result = client.run(request);
   System.out.println(result.path("content").asText());
@@ -397,7 +395,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -512,9 +510,9 @@ import io.github.ishharness.DocumentIndexSearchRequest;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
-try (var client = IshClient.load()) {
+try (var client = new IshClient()) {
   String source = "{\"service\":{\"name\":\"ledger\",\"retries\":4},\"notes\":\"Retry on 503.\"}";
-  try (var index = new DocumentIndex(client.ops(), DocumentIndexCreateRequest.builder().source(source).build())) {
+  try (var index = new DocumentIndex(client, DocumentIndexCreateRequest.builder().source(source).build())) {
     System.out.println(index.inspect());
     System.out.println(index.search(DocumentIndexSearchRequest.builder().query("ledger retry").limit(4L).build()));
     System.out.println(index.compare(DocumentIndexCompareRequest.builder()
@@ -526,7 +524,7 @@ try (var client = IshClient.load()) {
     System.out.println(index.read(DocumentIndexReadRequest.builder().path("$.service.retries").build()));
     System.out.println(index.stats());
   }
-  try (var store = new ContextStore(client.ops())) {
+  try (var store = new ContextStore(client)) {
     store.set(ContextSetRequest.builder().key("config").value(source).build());
     System.out.println(store.inspectDocument(ContextDocumentInspectRequest.builder().key("config").build()));
     System.out.println(store.searchDocument(ContextDocumentSearchRequest.builder()

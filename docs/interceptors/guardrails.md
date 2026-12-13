@@ -33,21 +33,23 @@ call.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 agent = Agent(
-    name="secured_agent",
-    model="gpt-4o-mini",
-    tools=[execute_query],
-    guardrails={
-        "tool_input": [
-            {
-                "denied_commands": ["rm -rf"],
-                "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
-            }
-        ]
-    },
+    request=AgentRequest(
+        agent_name="secured_agent",
+        model="gpt-4o-mini",
+        tools=[execute_query],
+        guardrails={
+            "tool_input": [
+                {
+                    "denied_commands": ["rm -rf"],
+                    "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
+                }
+            ]
+        },
+    ),
 )
 ```
 
@@ -55,7 +57,7 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, GuardrailChecker, IshClient, type AgentOptions } from "ish-harness";
+import { Agent, GuardrailChecker, IshClient, type AgentRequest } from "ish-harness";
 
 const client = new IshClient();
 const guardrail = new GuardrailChecker(client, {
@@ -63,8 +65,8 @@ const guardrail = new GuardrailChecker(client, {
   blockedKeywords: ["DROP TABLE", "SHUTDOWN"],
 });
 
-const options: AgentOptions = {
-  name: "secured_agent",
+const options: Partial<AgentRequest> = {
+  agent_name: "secured_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
     if (event === "before_tool") {
@@ -76,12 +78,11 @@ const options: AgentOptions = {
     }
   },
 };
+const agent = new Agent(client, options);
 
-const agent = new Agent();
-const result = await agent.runAsync("Inspect recent logs.", options);
+const result = await agent.runAsync("Inspect recent logs.");
 console.log(result.content);
 
-agent.close();
 guardrail.close();
 client.close();
 ```
@@ -157,11 +158,9 @@ lifecycle := func(_ context.Context, req map[string]any) (any, bool, error) {
 }
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("secured_agent"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Inspect recent logs."),
-	},
 	Lifecycle: lifecycle,
 })
 if err != nil {
@@ -183,7 +182,7 @@ using var guardrail = client.GuardrailCreateHandle(new GuardrailCreateRequest
     BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
 });
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "secured_agent",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -218,28 +217,12 @@ import io.github.ishharness.GuardrailCreateRequest;
 import io.github.ishharness.IshClient;
 import java.util.List;
 
-try (var client = IshClient.load();
-     var guardrail = client.ops().guardrailCreateHandle(GuardrailCreateRequest.builder()
+try (var client = new IshClient();
+     var guardrail = client.guardrailCreateHandle(GuardrailCreateRequest.builder()
          .deniedCommands(List.of("rm -rf"))
          .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
-         .build());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help safely inspect database diagnostics.",
-             "Check table row counts.")
-         .provider("openai_chat")
-         .agentName("secured_agent")
-         .lifecycle(req -> {
-             if ("before_tool".equals(req.path("event").asText())) {
-                 String payload = req.path("context").path("input_payload").toString();
-                 var violation = guardrail.check(GuardrailCheckRequest.builder().payload(payload).build()).violation();
-                 if (violation != null) {
-                     throw new SecurityException(
-                         "Action blocked (" + violation.type().value() + "): " + violation.message());
-                 }
-             }
-             return null;
-         })) {
+         .build())) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help safely inspect database diagnostics.", "Check table row counts.") .agentName("secured_agent") .lifecycle(req -> { if ("before_tool".equals(req.path("event").asText())) { String payload = req.path("context").path("input_payload").toString(); var violation = guardrail.check(GuardrailCheckRequest.builder().payload(payload).build()).violation(); if (violation != null) { throw new SecurityException( "Action blocked (" + violation.type().value() + "): " + violation.message()); } } return null; });
     var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
@@ -305,7 +288,7 @@ callback can also return an updated context to normalize tool arguments
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 
 def sanitize_email_arguments(request: dict) -> dict | None:
@@ -328,9 +311,11 @@ def sanitize_email_arguments(request: dict) -> dict | None:
 
 
 agent = Agent(
-    name="email_assistant",
-    model="gpt-4o-mini",
-    lifecycle=sanitize_email_arguments,
+    request=AgentRequest(
+        agent_name="email_assistant",
+        model="gpt-4o-mini",
+        lifecycle=sanitize_email_arguments,
+    ),
 )
 ```
 
@@ -338,10 +323,12 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, IshClient } from "ish-harness";
 
-const options: AgentOptions = {
-  name: "email_assistant",
+const ish = new IshClient();
+
+const agent = new Agent(ish, {
+  agent_name: "email_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: ({ event, context }) => {
     if (
@@ -361,9 +348,7 @@ const options: AgentOptions = {
       };
     }
   },
-};
-
-const agent = new Agent();
+});
 ```
 
 </TabItem>
@@ -416,10 +401,8 @@ lifecycle := func(_ context.Context, req map[string]any) (any, bool, error) {
 }
 
 agentReq := ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName: new("email_assistant"),
 		Model:     &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-	},
 	Lifecycle: lifecycle,
 }
 ```
@@ -449,7 +432,7 @@ LifecycleHook sanitizeEmail = req =>
     return null;
 };
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "email_assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -512,7 +495,7 @@ if not decision["allowed"]:
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, PermissionsManager, Sandbox, type AgentOptions } from "ish-harness";
+import { Agent, IshClient, PermissionsManager, Sandbox, type AgentRequest } from "ish-harness";
 
 const client = new IshClient();
 const sandbox = new Sandbox(client, { rootDir: "./workspace" });
@@ -524,8 +507,8 @@ const permissions = new PermissionsManager(client, {
   defaultMode: "deny",
 });
 
-const options: AgentOptions = {
-  name: "sandboxed_bot",
+const options: Partial<AgentRequest> = {
+  agent_name: "sandboxed_bot",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: sandbox.agentTools(),
   lifecycle: ({ event, context }) => {
@@ -546,12 +529,11 @@ const options: AgentOptions = {
     }
   },
 };
+const agent = new Agent(client, options);
 
-const agent = new Agent();
-const result = await agent.runAsync("List workspace files.", options);
+const result = await agent.runAsync("List workspace files.");
 console.log(result.content);
 
-agent.close();
 permissions.close();
 sandbox.close();
 client.close();
@@ -618,12 +600,10 @@ if err != nil {
 defer permissions.Close()
 
 result, err := client.Run(ctx, ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("sandboxed_bot"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("List workspace files."),
 		Tools:      tools,
-	},
 	Lifecycle: func(_ context.Context, req map[string]any) (any, bool, error) {
 		ctxMap, _ := req["context"].(map[string]any)
 		if req["event"] == "before_tool" {
@@ -667,11 +647,11 @@ using var permissions = new PermissionsManager(client, new PermissionsCreateRequ
     DefaultMode = "deny",
 });
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "sandboxed_bot",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    Tools = AgentTool.FromDescriptors(sandbox.AgentTools()),
+    Tools = Tool.FromDescriptors(sandbox.AgentTools()),
     UserPrompt = "List workspace files.",
     Lifecycle = req =>
     {
@@ -717,22 +697,17 @@ import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
 import java.util.List;
 
-try (var client = IshClient.load();
-     var sandbox = new Sandbox(client.ops(), SandboxCreateRequest.builder().rootDir("./workspace").build());
-     var permissions = new PermissionsManager(client.ops(), PermissionsCreateRequest.builder()
+try (var client = new IshClient();
+     var sandbox = new Sandbox(client, SandboxCreateRequest.builder().rootDir("./workspace").build());
+     var permissions = new PermissionsManager(client, PermissionsCreateRequest.builder()
          .rules(List.of(
              PermissionsCreateRequestRulesItem.builder()
                  .paths(List.of(".env*", "secrets/**")).operations(List.of("*")).mode("deny").build(),
              PermissionsCreateRequestRulesItem.builder()
                  .paths(List.of("**")).operations(List.of("read", "write")).mode("allow").build()))
          .defaultMode("deny")
-         .build());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Stay inside workspace files.",
-             "List workspace files.")
-         .provider("openai_chat")
-         .agentName("sandboxed_bot")) {
+         .build())) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Stay inside workspace files.", "List workspace files.") .agentName("sandboxed_bot");
     for (var tool : sandbox.agentTools()) {
         request.operationTool(IshJson.MAPPER.valueToTree(tool));
     }

@@ -20,24 +20,23 @@ skill tools and catalog prompt to the run.
 
 ```python
 import asyncio
-from ish import Agent, SkillCatalog
+from ish import Agent, AgentRequest, SkillCatalog
 
 skills = SkillCatalog()
 skills.add_search_path(path="./.agents/skills")
 
 agent = Agent(
-    model="gpt-4o-mini",
-    instructions="Help with the user's task. Use an available skill when relevant.",
-    skills=skills,
-    max_active_skills=5,
+    request=AgentRequest(
+        model="gpt-4o-mini",
+        instructions="Help with the user's task. Use an available skill when relevant.",
+        skills=skills,
+        max_active_skills=5,
+    ),
 )
 
 async def main() -> None:
-    try:
-        result = await agent.run_async("Review our deployment checklist and verify prerequisites.")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("Review our deployment checklist and verify prerequisites.")
+    print(result.content)
 
 asyncio.run(main())
 ```
@@ -52,16 +51,15 @@ const client = new IshClient();
 const catalog = new SkillCatalog(client);
 catalog.addSearchPath({ path: "./.agents/skills" });
 
-const agent = new Agent();
-const result = await agent.runAsync("Review our deployment checklist and verify prerequisites.", {
+const agent = new Agent(client, {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Help with the user's task. Use an available skill when relevant.",
   skill_catalog: catalog,
   max_active_skills: 5,
 });
+const result = await agent.runAsync("Review our deployment checklist and verify prerequisites.");
 console.log(result.content);
 
-agent.close();
 catalog.close();
 client.close();
 ```
@@ -99,7 +97,7 @@ println!("{}", result.content);
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.Open("")
+client, err := ish.NewClient("")
 if err != nil {
 	panic(err)
 }
@@ -116,13 +114,11 @@ if _, err := catalog.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: new("./.
 }
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		Model:              &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt:       new("Help with the user's task. Use an available skill when relevant."),
 		UserPrompt:         new("Review our deployment checklist and verify prerequisites."),
 		SkillCatalogHandle: &catalog.Handle,
 		MaxActiveSkills:    new(int64(5)),
-	},
 })
 if err != nil {
 	panic(err)
@@ -140,7 +136,7 @@ using var client = new IshClient();
 using var catalog = new SkillCatalog(client);
 catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./.agents/skills" });
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Help with the user's task. Use an available skill when relevant.",
@@ -161,13 +157,9 @@ import io.github.ishharness.IshClient;
 import io.github.ishharness.SkillCatalog;
 import io.github.ishharness.SkillsAddSearchPathRequest;
 
-try (var client = IshClient.load();
-     var catalog = new SkillCatalog(client.ops());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help with the user's task. Use an available skill when relevant.",
-             "Review our deployment checklist and verify prerequisites.")
-         .provider("openai_chat")) {
+try (var client = new IshClient();
+     var catalog = new SkillCatalog(client)) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help with the user's task. Use an available skill when relevant.", "Review our deployment checklist and verify prerequisites.");
     catalog.addSearchPath(SkillsAddSearchPathRequest.builder().path("./.agents/skills").build());
     request.skillCatalogHandle(catalog.handle()).maxActiveSkills(5);
     var result = client.run(request);

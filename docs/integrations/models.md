@@ -18,7 +18,7 @@ You can also supply a host callback for tests or custom providers. The language 
 
 ```python
 import asyncio
-from ish import Agent, ModelCascade, ModelProviders
+from ish import Agent, AgentRequest, ModelCascade, ModelProviders
 
 async def main() -> None:
     providers = ModelProviders()
@@ -35,12 +35,9 @@ async def main() -> None:
     #     api_key="local-token",
     # )
 
-    agent = Agent(name="assistant", model=cascade, instructions="Be concise.")
-    try:
-        result = await agent.run_async("Explain failover cascades in one sentence.")
-        print(result.content)
-    finally:
-        agent.close()
+    agent = Agent(request=AgentRequest(agent_name="assistant", model=cascade, instructions="Be concise."))
+    result = await agent.run_async("Explain failover cascades in one sentence.")
+    print(result.content)
 
 asyncio.run(main())
 ```
@@ -49,7 +46,9 @@ asyncio.run(main())
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ModelCascade } from "ish-harness";
+import { Agent, ModelCascade, IshClient } from "ish-harness";
+
+const ish = new IshClient();
 
 const cascade = new ModelCascade([
   { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -57,17 +56,13 @@ const cascade = new ModelCascade([
   { provider: "gemini", name: "gemini-2.5-flash" },
 ]);
 
-const agent = new Agent();
-try {
-  const result = await agent.runAsync("Explain failover cascades in one sentence.", {
-    name: "assistant",
-    model: cascade,
-    instructions: "Be concise.",
-  });
-  console.log(result.content);
-} finally {
-  agent.close();
-}
+const agent = new Agent(ish, {
+  agent_name: "assistant",
+  model: cascade,
+  instructions: "Be concise.",
+});
+const result = await agent.runAsync("Explain failover cascades in one sentence.");
+console.log(result.content);
 ```
 
 </TabItem>
@@ -116,7 +111,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -129,11 +124,11 @@ func main() {
 	model, err := cascade.Model()
 	if err != nil { panic(err) }
 
-	res, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	res, err := client.Run(context.Background(), ish.AgentRequest{
 		Model:        model,
 		SystemPrompt: new("Be concise."),
 		UserPrompt:   new("Explain failover cascades in one sentence."),
-	}})
+	})
 	if err != nil { panic(err) }
 	fmt.Println(res.Content)
 }
@@ -155,7 +150,7 @@ var cascade = new ModelCascade(ish,
     providers.Gemini(new ModelConfigRequest { Model = "gemini-2.5-flash" }),
 ]);
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     Model = cascade.ToModelConfig(),
     SystemPrompt = "Be concise.",
@@ -177,7 +172,7 @@ import java.util.List;
 
 public class ModelProvidersExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var cascade =
           ModelCascade.fromOptions(
               ish,
@@ -186,10 +181,8 @@ public class ModelProvidersExample {
                   provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
                   provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
-      try (var request =
-          new IshClient.AgentRequest("Explain failover cascades in one sentence.")
-              .systemPrompt("Be concise.")
-              .modelCascade(cascade)) {
+      {
+        var request = new IshClient.AgentRequest("Explain failover cascades in one sentence.") .systemPrompt("Be concise.") .modelCascade(cascade);
         JsonNode result = ish.run(request);
         System.out.println(result.path("content").asText());
       }
@@ -252,18 +245,15 @@ Run deterministic unit tests without network calls using a host-language model c
 
 ```python
 import asyncio
-from ish import Agent, HostModelProvider, HostModelRequest, ModelResponse
+from ish import Agent, AgentRequest, HostModelProvider, HostModelRequest, ModelResponse
 
 def generate(request: HostModelRequest) -> ModelResponse:
     return ModelResponse(content="Fixed test response")
 
 async def main() -> None:
-    agent = Agent(name="tester", model=HostModelProvider(generate))
-    try:
-        result = await agent.run_async("Check pipeline")
-        assert result.content == "Fixed test response"
-    finally:
-        agent.close()
+    agent = Agent(request=AgentRequest(agent_name="tester", model=HostModelProvider(generate)))
+    result = await agent.run_async("Check pipeline")
+    assert result.content == "Fixed test response"
 
 asyncio.run(main())
 ```
@@ -272,23 +262,17 @@ asyncio.run(main())
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, HostModelProvider, IshClient } from "ish-harness";
 
-const agent = new Agent();
-try {
-  const result = await agent.runAsync("Check pipeline", {
-    name: "tester",
-    model: {
-      generate(_request) {
-        return { content: "Fixed test response" };
-      },
-    },
-    instructions: "Be concise.",
-  });
-  console.log(result.content);
-} finally {
-  agent.close();
-}
+const ish = new IshClient();
+
+const agent = new Agent(ish, {
+  agent_name: "tester",
+  model_provider: new HostModelProvider(() => ({ content: "Fixed test response" })),
+  instructions: "Be concise.",
+});
+const result = await agent.runAsync("Check pipeline");
+console.log(result.content);
 ```
 
 </TabItem>
@@ -339,12 +323,12 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: new("Check pipeline")},
+		UserPrompt: new("Check pipeline"),
 		// The host model callback answers every model turn.
 		Model: func(ctx context.Context, req map[string]any) (map[string]any, error) {
 			return map[string]any{"content": "Fixed test response"}, nil
@@ -363,7 +347,7 @@ using Ish.Harness;
 
 using var ish = new IshClient();
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     UserPrompt = "Check pipeline",
     // The host model callback answers every model turn.
@@ -382,11 +366,8 @@ import java.util.Map;
 
 public class OfflineModelExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load();
-        var request =
-            new IshClient.AgentRequest("Check pipeline")
-                // The host model callback answers every model turn.
-                .modelProvider(req -> Map.of("content", "Fixed test response"))) {
+    try (var ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("Check pipeline") // The host model callback answers every model turn. .modelProvider(req -> Map.of("content", "Fixed test response"));
       JsonNode result = ish.run(request);
       System.out.println(result.path("content").asText());
     }
@@ -481,7 +462,7 @@ println!("{:?}", result.answers);
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.Open("")
+client, err := ish.NewClient("")
 if err != nil { panic(err) }
 defer client.Close()
 
@@ -535,8 +516,8 @@ import java.util.List;
 
 public class DecisionsExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load()) {
-      var decisions = new DecisionsClient(ish.ops());
+    try (var ish = new IshClient()) {
+      var decisions = new DecisionsClient(ish);
       var result =
           decisions.decide(
               ModelDecideRequest.builder()

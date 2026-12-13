@@ -33,9 +33,9 @@ In Rust, `AcpSessionManager` handles initialization, session status, and prompt 
 ```python
 import asyncio
 import json
-from ish import ACPServer, Agent
+from ish import ACPServer, Agent, AgentRequest
 
-agent = Agent(name="ide_assistant", model="gpt-4o-mini")
+agent = Agent(request=AgentRequest(agent_name="ide_assistant", model="gpt-4o-mini"))
 
 async def run_prompt(prompt: str, session_id: str) -> str:
     result = await agent.run_async(prompt)
@@ -72,12 +72,13 @@ asyncio.run(main())
 import { ACPServer, Agent, IshClient } from "ish-harness";
 
 const client = new IshClient();
-const agent = new Agent();
-const server = new ACPServer(client, async (prompt) => {
-  const result = await agent.runAsync(prompt, {
-    name: "ide_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  });
+const agent = new Agent(client, {
+  agent_name: "ide_assistant",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+});
+const server = new ACPServer(client);
+server.setRunner(async (prompt) => {
+  const result = await agent.runAsync(prompt);
   return result.content;
 });
 
@@ -146,7 +147,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil { panic(err) }
 	defer client.Close()
 
@@ -215,8 +216,8 @@ import java.util.Map;
 
 public class AcpExample {
   public static void main(String[] args) {
-    try (var ish = IshClient.load();
-        var server = new ACPServer(ish.ops(), (prompt, sessionId) -> "handled: " + prompt)) {
+    try (var ish = new IshClient();
+        var server = new ACPServer(ish, (prompt, sessionId) -> "handled: " + prompt)) {
       server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
       var created = server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}");
       var sessionId = (String) ((Map<?, ?>) created.get("result")).get("sessionId");

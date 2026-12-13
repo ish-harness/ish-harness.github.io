@@ -35,7 +35,7 @@ flowchart LR
 ```python
 import asyncio
 import os
-from ish import Agent, ModelCascade, ModelProviders, PersistenceStore
+from ish import Agent, AgentRequest, ModelCascade, ModelProviders, PersistenceStore
 
 
 async def main() -> None:
@@ -50,11 +50,13 @@ async def main() -> None:
     ])
 
     agent = Agent(
-        name="resilient-assistant",
-        model=cascade,
-        persistence=store,
-        instructions="Answer clearly and concisely.",
-        max_turns=4,
+        request=AgentRequest(
+            agent_name="resilient-assistant",
+            model=cascade,
+            persistence=store,
+            instructions="Answer clearly and concisely.",
+            max_turns=4,
+        ),
     )
 
     try:
@@ -69,7 +71,6 @@ async def main() -> None:
             f"Duration: {result.duration_ms} ms"
         )
     finally:
-        agent.close()
         store.close()
 
 
@@ -97,17 +98,16 @@ async function main(): Promise<void> {
     { provider: "gemini", name: "gemini-2.5-flash", timeout: 30 },
   ]);
 
-  const agent = new Agent();
+  const agent = new Agent(client, {
+    agent_name: "resilient-assistant",
+    model: cascade,
+    persistence_handle: store.handle,
+    instructions: "Answer clearly and concisely.",
+    max_turns: 4,
+  });
   try {
     const result = await agent.runAsync(
       "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.",
-      {
-        name: "resilient-assistant",
-        model: cascade,
-        persistence_handle: store.handle,
-        instructions: "Answer clearly and concisely.",
-        max_turns: 4,
-      },
     );
     console.log("Response:\n", result.content);
     console.log(
@@ -115,7 +115,6 @@ async function main(): Promise<void> {
         `Completion: ${result.completion_tokens} | Duration: ${result.duration_ms} ms`,
     );
   } finally {
-    agent.close();
     store.close();
     client.close();
   }
@@ -191,7 +190,7 @@ import (
 
 func main() {
 	_ = os.MkdirAll("./data", 0o755)
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -220,14 +219,12 @@ func main() {
 	}
 
 	res, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName:         new("resilient-assistant"),
 			Model:             model,
 			SystemPrompt:      new("Answer clearly and concisely."),
 			UserPrompt:        new("Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs."),
 			MaxTurns:          new(int64(4)),
 			PersistenceHandle: &store.Handle,
-		},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -262,7 +259,7 @@ var cascade = new ModelCascade(client,
     providers.Gemini(new ModelConfigRequest { Model = "gemini-2.5-flash" }),
 ]);
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "resilient-assistant",
     Model = cascade.ToModelConfig(),
@@ -301,8 +298,8 @@ public class ModelCascadeTracingRecipe {
 
   public static void main(String[] args) throws Exception {
     Files.createDirectories(Path.of("./data"));
-    try (var client = IshClient.load();
-         var store = new PersistenceStore(client.ops(), PersistenceCreateRequest.builder()
+    try (var client = new IshClient();
+         var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
              .path("./data/traces.db")
              .mode(PersistenceCreateRequestMode.DISKSYNC)
              .build())) {
@@ -311,14 +308,8 @@ public class ModelCascadeTracingRecipe {
           provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
           provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
 
-      try (var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer clearly and concisely.",
-              "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.")
-          .agentName("resilient-assistant")
-          .modelCascade(cascade)
-          .persistenceHandle(store.handle())
-          .maxTurns(4)) {
+      {
+        var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer clearly and concisely.", "Explain why a Rust-owned ModelCascade avoids duplicate retry logic across SDKs.") .agentName("resilient-assistant") .modelCascade(cascade) .persistenceHandle(store.handle()) .maxTurns(4);
         JsonNode result = client.run(request);
         System.out.println("Response:\n" + result.path("content").asText());
         System.out.println("Trace: " + result.path("trace_id").asText());

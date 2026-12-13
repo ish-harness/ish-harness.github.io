@@ -70,7 +70,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -114,8 +114,8 @@ import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
 
-try (var client = IshClient.load();
-     var context = new ContextStore(client.ops())) {
+try (var client = new IshClient();
+     var context = new ContextStore(client)) {
   long rev = context.set(ContextSetRequest.builder()
       .key("case_status").value("under_review").author("coordinator").build());
   var entry = context.get(ContextGetRequest.builder().key("case_status").build());
@@ -170,7 +170,7 @@ it only configures the rooted file area.
 | TypeScript | `new ContextStore(client, { storageDir: "./artifacts", namespace: "tenant-42" }, store)` |
 | Go | `ish.NewContextStore(client, ish.ContextCreateRequest{StorageDir: new("./artifacts"), Namespace: new("tenant-42")}, store)` |
 | C# | `new ContextStore(client, new ContextCreateRequest { StorageDir = "./artifacts", Namespace = "tenant-42" }, store)` |
-| Java | `new ContextStore(client.ops(), ContextCreateRequest.builder().storageDir("./artifacts").namespace("tenant-42").build(), store)` |
+| Java | `new ContextStore(client, ContextCreateRequest.builder().storageDir("./artifacts").namespace("tenant-42").build(), store)` |
 | Rust core | `SqliteWalLogger` exposes app-record methods; the shared `context.create` operation accepts `persistence_handle` and `namespace` for the Rust-owned store. |
 
 The namespace is an application-level isolation boundary. Recreate the store

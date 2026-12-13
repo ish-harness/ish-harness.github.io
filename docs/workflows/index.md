@@ -87,7 +87,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -155,9 +155,9 @@ import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
-try (var ish = IshClient.load();
+try (var ish = new IshClient();
      // Reuse this workflow ID when resuming this same business job.
-     var workflow = new DurableWorkflow(ish.ops(), "run-123", PersistenceCreateRequest.builder()
+     var workflow = new DurableWorkflow(ish, "run-123", PersistenceCreateRequest.builder()
          .path("./data/workflow.db")
          .mode(PersistenceCreateRequestMode.DISKSYNC)
          .build())) {

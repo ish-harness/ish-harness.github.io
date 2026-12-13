@@ -18,9 +18,9 @@ language-idiomatic bindings:
 | Python | `@tool` decorator, or a plain function | `DurableWorkflow.add_step(..., retries=..., backoff_seconds=...)`, or `run_host_step` |
 | TypeScript | `ToolDefinition` objects | `DurableWorkflow.runHostStep` / `runHostStepAsync` |
 | Rust | `ToolBackend` implementations | `run_durable_step` (`ish-workflows` crate) |
-| Go | `ish.AgentTool` | `client.WorkflowCallbackStepRunHandler` |
-| C# | `AgentTool` | `ish.WorkflowCallbackStepRunHandler` |
-| Java | `AgentRequest.addTool(IshClient.AgentTool.of(...))` | `ops().workflowCallbackStepRunHandler` |
+| Go | `ish.Tool` | `client.WorkflowCallbackStepRunHandler` |
+| C# | `Tool` | `ish.WorkflowCallbackStepRunHandler` |
+| Java | `AgentRequest.addTool(IshClient.Tool.of(...))` | `ops().workflowCallbackStepRunHandler` |
 
 ## Tool definitions
 
@@ -43,9 +43,9 @@ async def update_account(account_id: str, status: str) -> dict[str, str]:
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import type { ToolDefinition } from "ish-harness";
+import { Tool } from "ish-harness";
 
-const updateAccount: ToolDefinition = {
+const updateAccount = new Tool({
   name: "update_account",
   description: "Update an account status after approval.",
   parameters: {
@@ -62,7 +62,7 @@ const updateAccount: ToolDefinition = {
     const { account_id, status } = args as { account_id: string; status: string };
     return { account_id, status };
   },
-};
+});
 ```
 
   </TabItem>
@@ -118,7 +118,7 @@ impl ToolBackend for UpdateAccountTool {
   <TabItem value="go" label="Go">
 
 ```go
-updateAccountTool := ish.AgentTool{
+updateAccountTool := ish.Tool{
 	Descriptor: ish.AgentRunRequestToolsItem{
 		Name:             "update_account",
 		Description:      new("Update an account status after approval."),
@@ -149,7 +149,7 @@ using Ish.Harness;
 using var schema = JsonDocument.Parse(
     """{"type":"object","properties":{"account_id":{"type":"string"},"status":{"type":"string"}},"required":["account_id","status"]}""");
 
-var updateAccountTool = new AgentTool
+var updateAccountTool = new Tool
 {
     Name = "update_account",
     Description = "Update an account status after approval.",
@@ -176,7 +176,7 @@ var mapper = new ObjectMapper();
 var schema = mapper.readTree(
     "{\"type\":\"object\",\"properties\":{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"account_id\",\"status\"]}");
 
-request.addTool(IshClient.AgentTool.of(
+request.addTool(IshClient.Tool.of(
         "update_account",
         "Update an account status after approval.",
         schema,
@@ -377,8 +377,8 @@ import io.github.ishharness.PersistenceStore;
 import io.github.ishharness.WorkflowCallbackStepRunRequest;
 import java.util.Map;
 
-try (var client = IshClient.load();
-     var store = new PersistenceStore(client.ops(),
+try (var client = new IshClient();
+     var store = new PersistenceStore(client,
          PersistenceCreateRequest.builder().path("./data/workflow.db").build())) {
   var request = WorkflowCallbackStepRunRequest.builder()
       .handle(store.handle())
@@ -389,7 +389,7 @@ try (var client = IshClient.load();
       .retries(2L)
       .backoffSeconds(0.5)
       .build();
-  var result = client.ops().workflowCallbackStepRunHandler(request, input ->
+  var result = client.workflowCallbackStepRunHandler(request, input ->
       Map.of("record_id", input.path("record_id").asText(), "status", "valid"));
   System.out.println(result.output());
 }

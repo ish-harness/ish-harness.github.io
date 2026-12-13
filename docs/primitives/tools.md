@@ -18,7 +18,7 @@ permissions; after it runs, ISH checks the result and returns it to the model.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 
 
 @tool
@@ -28,10 +28,12 @@ def double(value: int) -> int:
 
 
 agent = Agent(
-    name="math_agent",
-    model="gpt-4o-mini",
-    instructions="Use the supplied tool when it helps answer.",
-    tools=[double],
+    request=AgentRequest(
+        agent_name="math_agent",
+        model="gpt-4o-mini",
+        instructions="Use the supplied tool when it helps answer.",
+        tools=[double],
+    ),
 )
 ```
 
@@ -39,15 +41,16 @@ agent = Agent(
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient, Tool } from "ish-harness";
 
-const agent = new Agent();
-const options: AgentOptions = {
-  name: "math_agent",
+const ish = new IshClient();
+
+const options: Partial<AgentRequest> = {
+  agent_name: "math_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when it helps answer.",
   tools: [
-    {
+    new Tool({
       name: "double",
       description: "Double an integer.",
       parameters: {
@@ -57,10 +60,11 @@ const options: AgentOptions = {
       },
       read_only: true,
       execute: async (args) => (args as { value: number }).value * 2,
-    },
+    }),
   ],
 };
-// Pass the options on each call: agent.run("Double 21.", options)
+const agent = new Agent(ish, options);
+// Pass the options on each call: agent.run("Double 21.")
 ```
 
   </TabItem>
@@ -118,13 +122,11 @@ fn build_agent(model: Arc<OpenAIModel>) -> Result<Agent, String> {
 
 ```go
 res, err := client.Run(ctx, ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:    new("math_agent"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use the supplied tool when it helps answer."),
 		UserPrompt:   new("Double 21."),
-	},
-	Tools: []ish.AgentTool{{
+	Tools: []ish.Tool{{
 		Descriptor: ish.AgentRunRequestToolsItem{
 			Name:        "double",
 			Description: new("Double an integer."),
@@ -157,7 +159,7 @@ using Ish.Harness;
 using var schema = JsonDocument.Parse(
     """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
 
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "math_agent",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -165,7 +167,7 @@ var request = new AgentRunRequest
     UserPrompt = "Double 21.",
     Tools =
     [
-        new AgentTool
+        new Tool
         {
             Name = "double",
             Description = "Double an integer.",
@@ -191,9 +193,8 @@ var request = new IshClient.AgentRequest(
         "gpt-4o-mini",
         "Use the supplied tool when it helps answer.",
         "Double 21.")
-    .provider("openai_chat")
     .agentName("math_agent")
-    .addTool(IshClient.AgentTool.of(
+    .addTool(IshClient.Tool.of(
             "double",
             "Double an integer.",
             schema,
@@ -249,16 +250,18 @@ print(weather.parameters_schema)  # city is required; days defaults to 3
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { createClient, toolSchemaFromSignature } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const client = createClient();
-const schema = toolSchemaFromSignature(client, {
-  name: "get_weather",
-  doc: "Get weather for a city.",
-  parameters: [
-    { name: "city", annotation: { type: "str" } },
-    { name: "days", annotation: { type: "int" }, has_default: true, default: 3 },
-  ],
+const client = new IshClient();
+const schema = client.toolSchemaFromSignature({
+  function: {
+    name: "get_weather",
+    doc: "Get weather for a city.",
+    parameters: [
+      { name: "city", annotation: { type: "str" } },
+      { name: "days", annotation: { type: "int" }, has_default: true, default: 3 },
+    ],
+  },
 });
 console.log(schema.name, schema.description, JSON.stringify(schema.parameters_schema));
 client.close();

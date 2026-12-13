@@ -102,7 +102,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -168,8 +168,8 @@ import io.github.ishharness.MemorySearchRequest;
 import io.github.ishharness.MemoryStore;
 import io.github.ishharness.MemoryStoreRequest;
 
-try (var client = IshClient.load();
-     var mem = new MemoryStore(client.ops())) {
+try (var client = new IshClient();
+     var mem = new MemoryStore(client)) {
   mem.store(MemoryStoreRequest.builder()
       .key("deployment_policy").content("Review migrations before rollout").scope("agent").build());
   mem.store(MemoryStoreRequest.builder().key("primary_region").content("eu-west-1").scope("project").build());
@@ -299,7 +299,7 @@ instructions and pass the memory tools on the run:
 | Python | `mem.get_system_prompt_block()` | `Agent(tools=mem.agent_tools())` |
 | TypeScript | `mem.getSystemPromptBlock()` | `tools: mem.agentTools()` |
 | Go | `mem.GetSystemPromptBlock()` | Decode `mem.AgentTools()` into `[]ish.AgentRunRequestToolsItem` |
-| C# | `mem.GetSystemPromptBlock()` | `AgentTool.FromDescriptors(mem.AgentTools())` |
+| C# | `mem.GetSystemPromptBlock()` | `Tool.FromDescriptors(mem.AgentTools())` |
 | Java | `mem.getSystemPromptBlock()` | Register each `mem.agentTools()` descriptor with `request.operationTool(...)` |
 
 <Tabs groupId="language">
@@ -308,7 +308,7 @@ instructions and pass the memory tools on the run:
 ```python
 import asyncio
 
-from ish import Agent, MemoryStore
+from ish import Agent, AgentRequest, MemoryStore
 
 
 async def main() -> None:
@@ -316,19 +316,20 @@ async def main() -> None:
     mem.store("deployment_policy", "Review migrations before rollout", scope="agent")
 
     agent = Agent(
-        name="assistant",
-        model="gpt-4o-mini",
-        instructions=(
-            "Use saved deployment guidance. Save stable new rollout rules when useful.\n\n"
-            + mem.get_system_prompt_block()
+        request=AgentRequest(
+            agent_name="assistant",
+            model="gpt-4o-mini",
+            instructions=(
+                "Use saved deployment guidance. Save stable new rollout rules when useful.\n\n"
+                + mem.get_system_prompt_block()
+            ),
+            tools=mem.agent_tools(),
         ),
-        tools=mem.agent_tools(),
     )
     try:
         result = await agent.run_async("What should be checked before deployment?")
         print(result.content)
     finally:
-        agent.close()
         mem.close()
 
 
@@ -345,15 +346,14 @@ const client = new IshClient();
 const mem = new MemoryStore(client);
 mem.store({ key: "deployment_policy", content: "Review migrations before rollout", scope: "agent" });
 
-const agent = new Agent();
-const result = await agent.runAsync("What should be checked before deployment?", {
-  name: "assistant",
+const agent = new Agent(client, {
+  agent_name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: `Use saved deployment guidance. Save stable new rollout rules when useful.\n\n${mem.getSystemPromptBlock()}`,
   tools: mem.agentTools(),
 });
+const result = await agent.runAsync("What should be checked before deployment?");
 console.log(result.content);
-agent.close();
 mem.close();
 client.close();
 ```
@@ -402,7 +402,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -433,13 +433,13 @@ func main() {
 		panic(err)
 	}
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{Request: ish.AgentRunRequest{
+	result, err := client.Run(context.Background(), ish.AgentRequest{
 		AgentName:    new("assistant"),
 		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use saved deployment guidance. Save stable new rollout rules when useful.\n\n" + promptBlock),
 		Tools:        tools,
 		UserPrompt:   new("What should be checked before deployment?"),
-	}})
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -457,12 +457,12 @@ using var client = new IshClient();
 using var mem = new MemoryStore(client, new MemoryCreateRequest(), null);
 mem.Store(new MemoryStoreRequest { Key = "deployment_policy", Content = "Review migrations before rollout", Scope = "agent" });
 
-var result = client.Run(new AgentRunRequest
+var result = client.Run(new AgentRequest
 {
     AgentName = "assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = $"Use saved deployment guidance. Save stable new rollout rules when useful.\n\n{mem.GetSystemPromptBlock()}",
-    Tools = AgentTool.FromDescriptors(mem.AgentTools()),
+    Tools = Tool.FromDescriptors(mem.AgentTools()),
     UserPrompt = "What should be checked before deployment?",
 });
 Console.WriteLine(result.GetProperty("content").GetString());
@@ -477,8 +477,8 @@ import io.github.ishharness.IshJson;
 import io.github.ishharness.MemoryStore;
 import io.github.ishharness.MemoryStoreRequest;
 
-try (var client = IshClient.load();
-     var mem = new MemoryStore(client.ops())) {
+try (var client = new IshClient();
+     var mem = new MemoryStore(client)) {
   mem.store(MemoryStoreRequest.builder()
       .key("deployment_policy").content("Review migrations before rollout").scope("agent").build());
   var request = new IshClient.AgentRequest(
@@ -486,7 +486,7 @@ try (var client = IshClient.load();
           "Use saved deployment guidance. Save stable new rollout rules when useful.\n\n" + mem.getSystemPromptBlock(),
           "What should be checked before deployment?")
           .agentName("assistant")
-          .provider("openai_chat");
+;
   for (var tool : mem.agentTools()) {
     request.operationTool(IshJson.parse(IshJson.text(tool)));
   }

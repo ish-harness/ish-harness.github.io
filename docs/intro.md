@@ -31,23 +31,22 @@ that value. It needs an `OPENAI_API_KEY`.
 
 ```python
 import asyncio
-from ish import Agent, ContextStore
+from ish import Agent, AgentRequest, ContextStore
 
 
 async def main() -> None:
     context = ContextStore()
     context.set("case_status", "under_review", author="host")
     agent = Agent(
-        name="reviewer",
-        model="gpt-4o-mini",
-        instructions="Summarize the active case status from context.",
-        context=context,
+        request=AgentRequest(
+            agent_name="reviewer",
+            model="gpt-4o-mini",
+            instructions="Summarize the active case status from context.",
+            context=context,
+        ),
     )
-    try:
-        result = await agent.run_async("What is the current case status?")
-        print(result.content)
-    finally:
-        agent.close()
+    result = await agent.run_async("What is the current case status?")
+    print(result.content)
 
 
 asyncio.run(main())
@@ -57,23 +56,22 @@ asyncio.run(main())
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ContextStore, createClient } from "ish-harness";
+import { Agent, ContextStore, IshClient } from "ish-harness";
 
-const client = createClient();
+const client = new IshClient();
 const context = new ContextStore(client);
 context.set({ key: "case_status", value: "under_review", author: "host" });
 
-const agent = new Agent();
+const agent = new Agent(client, {
+  agent_name: "reviewer",
+  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  instructions: "Summarize the active case status from context.",
+  context,
+});
 try {
-  const result = await agent.runAsync("What is the current case status?", {
-    name: "reviewer",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Summarize the active case status from context.",
-    context,
-  });
+  const result = await agent.runAsync("What is the current case status?");
   console.log(result.content);
 } finally {
-  agent.close();
   context.close();
   client.close();
 }
@@ -128,7 +126,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -145,7 +143,6 @@ func main() {
 	}
 
 	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{
 			AgentName: new("reviewer"),
 			Model: &ish.ModelConfig{
 				Provider: new(ish.ModelConfigProviderOpenaiChat),
@@ -153,7 +150,6 @@ func main() {
 			},
 			SystemPrompt: new("Summarize the active case status from context."),
 			UserPrompt:   new("What is the current case status?"),
-		},
 		Context: store,
 	})
 	if err != nil {
@@ -173,7 +169,7 @@ using var ish = new IshClient();
 using var context = new ContextStore(ish);
 context.Set(new ContextSetRequest { Key = "case_status", Value = "under_review", Author = "host" });
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     AgentName = "reviewer",
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -195,8 +191,8 @@ import io.github.ishharness.IshClient;
 
 public class Main {
   public static void main(String[] args) {
-    try (IshClient ish = IshClient.load();
-         ContextStore context = new ContextStore(ish.ops())) {
+    try (IshClient ish = new IshClient();
+         ContextStore context = new ContextStore(ish)) {
       context.set(ContextSetRequest.builder()
           .key("case_status")
           .value("under_review")
@@ -206,7 +202,6 @@ public class Main {
               "gpt-4o-mini",
               "Summarize the active case status from context.",
               "What is the current case status?")
-          .provider("openai_chat")
           .agentName("reviewer")
           .context(context);
 

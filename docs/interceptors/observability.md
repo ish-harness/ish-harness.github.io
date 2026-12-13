@@ -54,7 +54,7 @@ calls, errors, usage, and elapsed time.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, MetricsInterceptor
+from ish import Agent, AgentRequest, MetricsInterceptor
 
 metrics = MetricsInterceptor()
 
@@ -67,9 +67,11 @@ def record_lifecycle(request: dict) -> None:
 
 
 agent = Agent(
-    name="profiled_assistant",
-    model="gpt-4o-mini",
-    lifecycle=record_lifecycle,
+    request=AgentRequest(
+        agent_name="profiled_assistant",
+        model="gpt-4o-mini",
+        lifecycle=record_lifecycle,
+    ),
 )
 
 # After running the agent:
@@ -85,9 +87,8 @@ import { Agent, IshClient, type JsonObject, MetricsInterceptor } from "ish-harne
 const client = new IshClient();
 const metrics = new MetricsInterceptor(client);
 
-const agent = new Agent();
-const result = await agent.runAsync("Check workspace status.", {
-  name: "profiled_assistant",
+const agent = new Agent(client, {
+  agent_name: "profiled_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   lifecycle: (req) => {
     metrics.onLifecycle({ request: req as unknown as JsonObject });
@@ -96,9 +97,9 @@ const result = await agent.runAsync("Check workspace status.", {
     }
   },
 });
+const result = await agent.runAsync("Check workspace status.");
 console.log(metrics.snapshot(), result.total_tokens);
 
-agent.close();
 metrics.close();
 client.close();
 ```
@@ -162,12 +163,10 @@ if err != nil {
 }
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("profiled_assistant"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		UserPrompt: new("Check workspace status."),
 		LifecycleObservers: []ish.LifecycleObserver{metricsObserver},
-	},
 })
 if err != nil {
 	panic(err)
@@ -189,7 +188,7 @@ using Ish.Harness;
 using var client = new IshClient();
 using var metrics = new MetricsInterceptor(client);
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "profiled_assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -211,15 +210,9 @@ import io.github.ishharness.IshClient;
 import io.github.ishharness.MetricsInterceptor;
 import java.util.List;
 
-try (var client = IshClient.load();
-     var metrics = new MetricsInterceptor(client.ops());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Report concise status.",
-             "Check workspace status.")
-         .provider("openai_chat")
-         .agentName("profiled_assistant")
-         .lifecycleObservers(List.of(metrics.observer()))) {
+try (var client = new IshClient();
+     var metrics = new MetricsInterceptor(client)) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Report concise status.", "Check workspace status.") .agentName("profiled_assistant") .lifecycleObservers(List.of(metrics.observer()));
     var result = client.run(request);
     var snapshot = metrics.snapshot();
     System.out.println("Calls: " + snapshot.calls() + ", errors: " + snapshot.errors());
@@ -242,12 +235,14 @@ model behavior are involved.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, AgentRequest
 
 agent = Agent(
-    name="bounded_assistant",
-    model="gpt-4o-mini",
-    max_turns=5,
+    request=AgentRequest(
+        agent_name="bounded_assistant",
+        model="gpt-4o-mini",
+        max_turns=5,
+    ),
 )
 ```
 
@@ -255,13 +250,15 @@ agent = Agent(
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, type AgentRequest, IshClient } from "ish-harness";
+
+const ish = new IshClient();
 
 let modelCalls = 0;
 const maxCalls = 5;
 
-const options: AgentOptions = {
-  name: "bounded_assistant",
+const options: Partial<AgentRequest> = {
+  agent_name: "bounded_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   max_turns: 5,
   lifecycle: ({ event }) => {
@@ -273,9 +270,9 @@ const options: AgentOptions = {
     }
   },
 };
+const agent = new Agent(ish, options);
 
-const agent = new Agent();
-const result = await agent.runAsync("Analyze dependencies.", options);
+const result = await agent.runAsync("Analyze dependencies.");
 ```
 
 </TabItem>
@@ -321,12 +318,10 @@ calls := 0
 const maxCalls = 5
 
 req := ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("bounded_assistant"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
 		MaxTurns:   new(int64(5)),
 		UserPrompt: new("Analyze dependencies."),
-	},
 	Lifecycle: func(_ context.Context, request map[string]any) (any, bool, error) {
 		if request["event"] == "before_model" {
 			calls++
@@ -348,7 +343,7 @@ using Ish.Harness;
 int calls = 0;
 const int maxCalls = 5;
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "bounded_assistant",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
@@ -375,21 +370,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 var calls = new AtomicInteger();
 final int maxCalls = 5;
 
-try (var client = IshClient.load();
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Answer concisely.",
-             "Analyze dependencies.")
-         .provider("openai_chat")
-         .agentName("bounded_assistant")
-         .maxTurns(5)
-         .lifecycle(req -> {
-             if ("before_model".equals(req.path("event").asText())
-                     && calls.incrementAndGet() > maxCalls) {
-                 throw new IllegalStateException("Exceeded model call budget of " + maxCalls);
-             }
-             return null;
-         })) {
+try (var client = new IshClient()) {
+  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Answer concisely.", "Analyze dependencies.") .agentName("bounded_assistant") .maxTurns(5) .lifecycle(req -> { if ("before_model".equals(req.path("event").asText()) && calls.incrementAndGet() > maxCalls) { throw new IllegalStateException("Exceeded model call budget of " + maxCalls); } return null; });
     var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
@@ -456,7 +438,7 @@ export LANGFUSE_HOST="https://cloud.langfuse.com"
 ```python
 import asyncio
 
-from ish import Agent, OTelInterceptor
+from ish import Agent, AgentRequest, OTelInterceptor
 
 
 async def main() -> None:
@@ -466,9 +448,11 @@ async def main() -> None:
         trace_export_data="digest",
     )
     agent = Agent(
-        name="financial_analyst",
-        model="gpt-4o",
-        lifecycle=interceptor.on_lifecycle,
+        request=AgentRequest(
+            agent_name="financial_analyst",
+            model="gpt-4o",
+            lifecycle=interceptor.on_lifecycle,
+        ),
     )
     result = await agent.run_async("Analyze Q4 performance and save key metrics.")
     print(result.content)
@@ -491,15 +475,14 @@ const interceptor = new OTelInterceptor(client, {
   genai: true,
 });
 
-const agent = new Agent();
-const result = await agent.runAsync("Analyze Q4 performance and save key metrics.", {
-  name: "financial_analyst",
+const agent = new Agent(client, {
+  agent_name: "financial_analyst",
   model: { provider: "openai_chat", name: "gpt-4o" },
   lifecycle: (req) => interceptor.onLifecycle({ request: req as unknown as JsonObject }),
 });
+const result = await agent.runAsync("Analyze Q4 performance and save key metrics.");
 console.log(result.content);
 
-agent.close();
 interceptor.close();
 client.close();
 ```
@@ -531,12 +514,10 @@ if err != nil {
 }
 
 result, err := client.Run(context.Background(), ish.AgentRequest{
-	Request: ish.AgentRunRequest{
 		AgentName:  new("financial_analyst"),
 		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o")},
 		UserPrompt: new("Analyze Q4 performance and save key metrics."),
 		LifecycleObservers: []ish.LifecycleObserver{otelObserver},
-	},
 })
 if err != nil {
 	panic(err)
@@ -559,7 +540,7 @@ using var otel = new OTelInterceptor(client, new OtelExporterCreateRequest
     Preset = "langfuse", // reads LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY
 });
 
-using var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = "financial_analyst",
     Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o" }),
@@ -580,20 +561,14 @@ import io.github.ishharness.OTelInterceptor;
 import io.github.ishharness.OtelExporterCreateRequest;
 import java.util.List;
 
-try (var client = IshClient.load();
-     var otel = new OTelInterceptor(client.ops(), OtelExporterCreateRequest.builder()
+try (var client = new IshClient();
+     var otel = new OTelInterceptor(client, OtelExporterCreateRequest.builder()
          .serviceName("finance-workflow")
          .traceExportData("digest")
          .genai(true)         // enable GenAI span attributes
          .preset("langfuse")  // reads LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY
-         .build());
-     var request = new IshClient.AgentRequest(
-             "gpt-4o",
-             "Analyze financial performance accurately.",
-             "Analyze Q4 performance and save key metrics.")
-         .provider("openai_chat")
-         .agentName("financial_analyst")
-         .lifecycleObservers(List.of(otel.observer()))) {
+         .build())) {
+  var request = new IshClient.AgentRequest( "gpt-4o", "Analyze financial performance accurately.", "Analyze Q4 performance and save key metrics.") .agentName("financial_analyst") .lifecycleObservers(List.of(otel.observer()));
     var result = client.run(request);
     System.out.println(result.path("content").asText());
 }
