@@ -288,8 +288,8 @@ multi-action `blackboard` tool:
 Use `DocumentIndex` when you have an immutable source string and want a
 standalone, reusable retrieval handle. Rust owns the index, retrieval actions,
 and handle lifetime; each SDK class forwards those calls. If the source already
-lives in a `ContextStore`, its `document_inspect`, `document_search`,
-`document_compare`, and `document_read` methods reuse an index keyed by that
+lives in a `ContextStore`, its `inspect_document`, `search_document`,
+`compare_document`, and `read_document` methods (`document_inspect` and so on in Rust) reuse an index keyed by that
 entry. Large documents are returned in bounded pieces; the full text stays in
 the store. See the [Context API reference](../api-reference/context) for
 operation options and limits.
@@ -310,10 +310,10 @@ with DocumentIndex(source) as index:
 
 context = ContextStore()
 context.set("config", source)
-print(context.document_inspect("config"))
-print(context.document_search("config", "ledger retry", limit=4))
-print(context.document_compare("config", [("service", "ledger"), ("errors", "503")]))
-print(context.document_read("config", path="$.service.retries"))
+print(context.inspect_document("config"))
+print(context.search_document("config", "ledger retry", limit=4))
+print(context.compare_document("config", [("service", "ledger"), ("errors", "503")]))
+print(context.read_document("config", path="$.service.retries"))
 ```
 
   </TabItem>

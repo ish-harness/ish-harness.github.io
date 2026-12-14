@@ -27,8 +27,8 @@ export OPENAI_API_KEY="your-api-key"
 
 | Language | Requirement |
 | --- | --- |
-| Python | Python 3.11+ and `ish-harness` 0.1.4. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
-| TypeScript | Node.js 22+ and `ish-harness` 0.1.4. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
+| Python | Python 3.11+ and `ish-harness` 0.1.5. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.1.5. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
 | Rust | Rust 1.97+ and the `ish-harness` crate. |
 | Go | Go 1.26+ with cgo, and `ISH_NATIVE_LIBRARY` pointing at a built `libish_core`. |
 | C# | .NET 10+. The NuGet package bundles the native library for common platforms. |
@@ -469,7 +469,7 @@ public final class OrderAssistant {
 </Tabs>
 
 TypeScript can apply the same inference rules as Python. Describe the function
-and call `toolSchemaFromSignature`; explicit values you pass win:
+and call `client.toolSchemaFromSignature`; explicit values you pass win:
 
 ```typescript
 import { IshClient } from "ish-harness";

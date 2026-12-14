@@ -17,8 +17,8 @@ These callbacks are host adapters, not a Python-only interceptor registry:
 
 | Language | Where the callback goes |
 | --- | --- |
-| Python | `lifecycle=` on `Agent` |
-| TypeScript | `lifecycle` in the `Partial<AgentRequest>` passed to `runAsync` / `streamAsync` (or `run` / `stream`) |
+| Python | `lifecycle=` on `AgentRequest` |
+| TypeScript | `lifecycle` in the `Partial<AgentRequest>` passed to `new Agent(client, request)` |
 | Rust | a `LifecycleObserver` in `RunnerConfig::lifecycle_observer` |
 | Go | `Lifecycle` on `ish.AgentRequest` |
 | C# | `Lifecycle` (or `LifecycleAsync`) on `AgentRequest` |

@@ -20,7 +20,7 @@ with the Foreign Function & Memory API.
 
 ## Install a release
 
-The current SDK release is **0.1.4**. Registry versions can differ while a
+The current SDK release is **0.1.5**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -28,35 +28,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.1.4
+pip install ish-harness==0.1.5
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.1.4
+npm install ish-harness@0.1.5
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.1.4
+cargo add ish-harness@0.1.5
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.1.4
+go get github.com/ish-harness/ish-harness/sdks/go@v0.1.5
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.1.4
+dotnet add package Ish.Harness --version 0.1.5
 ```
 
   </TabItem>
@@ -66,7 +66,7 @@ dotnet add package Ish.Harness --version 0.1.4
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.4</version>
+  <version>0.1.5</version>
 </dependency>
 ```
 
@@ -196,8 +196,11 @@ setup for that language:
 - [C# SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
-Every SDK changed its public API in 0.1.4. If you are upgrading, the
-[0.1.4 changelog](../changelog) lists the renamed and removed names.
+Every SDK changed its public API in 0.1.3 and 0.1.4. If you are upgrading, the
+[changelog](../changelog) lists the renamed and removed names. 0.1.5 mostly
+changes behavior, not names: every SDK now raises Rust's own error for an invalid
+argument. It removes only the `BlockingCallInAsyncContext` error type and the
+`host.blocking_call_in_async_context` operation.
 
 ## Advanced details
 

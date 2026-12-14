@@ -13,7 +13,9 @@ import TabItem from '@theme/TabItem';
 ISH has a Rust crate (`ish-harness`, re-exporting `ish-core`) and SDKs for
 Python, TypeScript, Go, C#, and Java. All five non-Rust SDKs are generated from
 the Rust core's published specs and call the same stable C ABI
-(`sdks/c/include/ish.h`). The C ABI is also usable directly from C.
+(`sdks/c/include/ish.h`). The C ABI is also usable directly from C. In 0.1.5 it
+is version 3.0 and registers 473 operations, each with a published request
+schema.
 
 Each SDK exposes the same runtime operations through language-specific types
 and callback conventions. The conformance catalog documents which shared
@@ -246,14 +248,14 @@ Use the README for the SDK you are using as the primary API reference:
 
 ## Conformance scope
 
-- **ABI:** version 2.0, with 467 registered operations and 467 published
+- **ABI:** version 3.0, with 473 registered operations and 473 published
   request schemas.
-- **Differential suite:** 228 shared cases across Rust, Python, TypeScript,
-  Go, C#, and Java (1,354 case-and-SDK pairs; seven cases run on a subset of
+- **Differential suite:** 232 shared cases across Rust, Python, TypeScript,
+  Go, C#, and Java (1,378 case-and-SDK pairs; seven cases run on a subset of
   the SDKs).
-- **API inventories:** 2,614 Rust declarations and 11,021 Python and TypeScript
-  declarations, all mapped with zero unmapped items. Go, C#, and Java are
-  generated and checked by `sdks/generator/check_generated.py`.
+- **API inventories:** 2,614 Rust declarations and 11,096 public SDK
+  declarations (Python, TypeScript, Go, C#, and Java), all mapped with zero
+  unmapped items.
 
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest

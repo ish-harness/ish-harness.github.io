@@ -50,7 +50,7 @@ async def main() -> None:
     try:
         await asyncio.sleep(3600)  # serve until the process is stopped
     finally:
-        await server.stop()
+        await server.stop_async()
 
 asyncio.run(main())
 ```

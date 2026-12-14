@@ -244,8 +244,8 @@ public class Main {
 </Tabs>
 
 Agents and workflows both use shared Rust runtime operations for portable
-execution and state. SDKs also adapt user callbacks, language runtimes, opaque
-host objects, and native or HTTP/MCP transports. Public APIs and adapter
+execution and state. SDKs also adapt user callbacks, language runtimes, and native or
+HTTP/MCP transports. Public APIs and adapter
 behavior can differ by language. Add tools, context, memory, permissions, and
 persistence as needed.
 

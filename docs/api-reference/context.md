@@ -134,12 +134,12 @@ flowchart LR
 
 `set` returns the new revision. What `get` returns depends on the language:
 
-- **Python** returns the entry as a dict (`value`, `revision`, `author`,
+- **Python** returns a `ContextEntry` (`value`, `revision`, `author`,
   `description`, `timestamp`, `key`), or `None` when the key is absent.
 - **TypeScript** takes a `{ key }` request and returns the entry object with the
   same fields, or `null`. **Rust** returns the `ContextEntry` record.
 - **Go, C#, and Java** take a `ContextGetRequest` and return the typed
-  `ContextGetResponseEntry` with the same fields. Go and C# return `nil` /
+  `ContextEntry` with the same fields. Go and C# return `nil` /
   `null` when the key is absent.
 
 The Go, C#, and Java facades take request objects. In Java, pass
@@ -155,13 +155,13 @@ the six SDKs. Method casing, signatures, and result types are language-specific:
 | Category | Operation | Shared Semantics in `ish_context::ContextStore` |
 | :--- | :--- | :--- |
 | **KV & OCC** | `set` / `Set` (`expected_rev`) | Stores JSON up to `10 MiB` (`10,485,760` bytes) and returns the new `u64` revision. Passing `expected_rev` enforces CAS (`0` requires insert-only; mismatch raises a revision conflict). |
-| **KV & OCC** | `get` / `Get` | Python returns the decoded JSON value (or default); TS, Rust, Go, C#, and Java return the `ContextEntry` (`value`, `revision`, `author`, `description`, `timestamp`). |
-| **KV & OCC** | `has`, `delete` / `delete_entry`, `list` / `list_entries`, `clear` | Check presence, delete (optionally guarded by `expected_rev`), enumerate metadata with 120-char `preview` strings, or reset entries. |
-| **Prompt Block** | `get_system_prompt_block` / `systemPromptBlock` | Renders keys, authors, revisions, and single-line 120-char previews so models browse on demand instead of ingesting full values. |
-| **Document Retrieval** | `document_inspect`, `document_search`, `document_compare`, `document_read`, `section`, `project` | Modality-aware structural outlines (`json`, `yaml`, `markdown`, `code`, `text`), cached `Bm25Index` (`k1=1.5, b=0.75`) passage search, and bounded 80-line slices (`MAX_OUTPUT_CHARS = 9,000`). |
-| **Slice & Patch** | `read_lines`, `read_bytes`, `grep`, `append`, `replace_lines`, `patch` | Line-range, byte-offset, regex match, append, line-splice, and structural JSON merge-patch / code-anchor mutations. |
-| **Rooted Artifacts** | `write_file`, `read_file`, `list_files` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
-| **Agent Tools** | `get_tools` / `agentTools` / `AgentTools` | Exposes the Rust-backed context tool descriptors (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) for an agent loop. |
+| **KV & OCC** | `get` / `Get` | Return the `ContextEntry` (`value`, `revision`, `author`, `description`, `timestamp`), or no entry when the key is absent. |
+| **KV & OCC** | `has`, `delete`, `list`, `list_formatted`, `list_sections`, `clear` | Check presence, delete (optionally guarded by `expected_rev`), enumerate metadata with 120-char `preview` strings, or reset entries. |
+| **Prompt Block** | `prompt` (Rust `system_prompt_block`) | Renders keys, authors, revisions, and single-line 120-char previews so models browse on demand instead of ingesting full values. |
+| **Document Retrieval** | `inspect_document`, `search_document`, `compare_document`, `read_document`, `document_stats` (Rust `document_inspect`, `document_search`, `document_compare`, `document_read`), plus `section` and `project` | Modality-aware structural outlines (`json`, `yaml`, `markdown`, `code`, `text`), cached `Bm25Index` (`k1=1.5, b=0.75`) passage search, and bounded 80-line slices (`MAX_OUTPUT_CHARS = 9,000`). |
+| **Slice & Patch** | `read_lines`, `read_bytes`, `read_formatted_slice`, `grep`, `append`, `replace_lines`, `patch` | Line-range, byte-offset, regex match, append, line-splice, and structural JSON merge-patch / code-anchor mutations. |
+| **Rooted Artifacts** | `write_file`, `read_file`, `check_storage_path`, `storage_directory` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
+| **Agent Tools** | `agent_tools` / `agentTools` / `AgentTools` | Exposes the Rust-backed context tool descriptors (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) for an agent loop. |
 
 ## Portability
 

@@ -183,8 +183,9 @@ Use `max_steps` and per-step `max_visits` to stop loops that run too long. A ste
 A workflow runs against a persistence store: a SQLite path, an in-memory
 store, or an existing `PersistenceStore` (for example from `open_storage_connector`). Every SDK
 builds the workflow with `DurableWorkflow` over a path, or borrows a store
-(`persistence=` in Python, the `persistence` option in TypeScript,
-`NewDurableWorkflowWithPersistenceStore` in Go). When a caller
+(`persistence=` in Python, the `persistence` option in TypeScript, the
+`persistence` argument of `ish.NewDurableWorkflow` in Go, and a `PersistenceStore`
+in place of the request in the C# and Java constructors). When a caller
 passes a store, closing the workflow does not close that caller-owned store.
 Reusing the same workflow ID and store reuses completed step results without
 calling their handlers again.

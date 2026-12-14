@@ -440,7 +440,10 @@ Java `ish.run`.
 Every agent call has a blocking form and an asynchronous form, named the same
 way in each SDK: the bare name blocks (`run`, `stream`), and the `Async` suffix
 (`run_async` in Python, `runAsync` in TypeScript, `RunAsync` in Go and C#,
-`runAsync` in Java) does not. Use the asynchronous form from `async` code.
+`runAsync` in Java) does not. Use the asynchronous form from `async` code, and
+whenever a handler you registered is itself asynchronous: a blocking call whose
+handler returns a pending awaitable fails with `AsyncHandlerInSyncCallError`
+(`AsyncHandlerInSyncCallException` in C# and Java).
 
 To run an agent on a remote ISH server, Python, TypeScript, Go, C#, and Java
 provide a `RemoteAgent` that calls the `remote_agent.run` operation.
