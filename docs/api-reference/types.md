@@ -181,7 +181,7 @@ which ends the run with `ApprovalRequiredError` carrying `step_name` and
 | Condition | Python / TypeScript | Rust | Go | C# / Java |
 | --- | --- | --- | --- | --- |
 | Human approval interrupt | `ApprovalRequiredError` | `Err(...)` | `*ish.ApprovalRequiredError` (code `approval_required`) | `ApprovalRequiredException` |
-| Workflow step approval | `pending_approval` result with `snapshot_id`, or `ApprovalRequiredError` with `raise_on_pending_approval` | `WorkflowStepOutcome::PendingApproval` | `pending_approval` result, or `*ish.ApprovalRequiredError` with `RaiseOnPendingApproval(true)` | `pending_approval` result, or `ApprovalRequiredException` with `raiseOnPendingApproval` |
+| Workflow step approval | `pending_approval` result with `snapshot_id`, or `ApprovalRequiredError` with `raise_on_pending_approval` | `GraphRunOutcome::PendingApproval` | `pending_approval` result, or `*ish.ApprovalRequiredError` with `RaiseOnPendingApproval(true)` | `pending_approval` result, or `ApprovalRequiredException` with `raiseOnPendingApproval` |
 | Budget stop | `BudgetExceededError` | `Err(...)` | `*ish.BudgetExceededError` | `BudgetExceededException` |
 | Policy denial | `DataPlanePolicyViolationError` | `Err(...)` | `*ish.DataPlanePolicyViolationError` | `DataPlanePolicyViolationException` |
 | Other native ABI failure | `IshError` or its typed subclass | `Err(...)` | `*ish.Error` | `IshException` or its typed subclass |

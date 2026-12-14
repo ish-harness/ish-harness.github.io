@@ -23,8 +23,7 @@ The SDKs expose four policy helpers:
   `[SECRET:...]` references.
 
 These APIs do not automatically intercept arbitrary network or filesystem calls
-inside custom application code. Python does not currently expose a
-`NetworkPolicy` class.
+inside custom application code.
 
 ## Data-plane policy (`DataPlanePolicy`)
 

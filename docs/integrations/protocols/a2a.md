@@ -57,7 +57,7 @@ try {
   }));
 
   const message = router.createMessage("planner", "reviewer", "delegate", { pr: 42 });
-  const response = await router.send(message);
+  const response = await router.sendAsync(message);
   console.log("Response:", response);
   console.log("History count:", router.history().length);
 } finally {

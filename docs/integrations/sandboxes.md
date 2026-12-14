@@ -82,6 +82,7 @@ A capability profile lists `read_roots`, `write_roots`, `network`, `limits`, and
 
 ```python
 import asyncio
+import base64
 from pathlib import Path
 from ish import KernelSandbox, assess_sandbox_profile, run_wasi_module
 
@@ -100,7 +101,7 @@ async def main() -> None:
     # Run a WASI Preview 1 module (WAT text or compiled .wasm bytes). Without a
     # profile, Rust requires runtime isolation by default.
     wat_module = b'(module (func (export "_start")))'
-    wasi = run_wasi_module(wat_module, fuel_limit=100_000)
+    wasi = run_wasi_module(module_b64=base64.b64encode(wat_module).decode(), fuel_limit=100_000)
     print("WASI exit code:", wasi["exit_code"])
 
 asyncio.run(main())
@@ -368,7 +369,7 @@ Use `LocalSandbox` (Python/Rust) or `Sandbox` (TypeScript/Go/C#/Java) to keep fi
 
 - **Python**: `filesystem_tools(...)` returns the tool list.
 - **TypeScript**: `sandbox.agentTools()` returns tool definitions for `tools`.
-- **Go, C#, and Java**: the sandbox's agent-tools call returns descriptors bound to that sandbox's handle. Rust runs each tool's operation. Go converts them to `[]ish.AgentRunRequestToolsItem` with a JSON round trip, C# wraps them with `Tool.FromDescriptors`, and Java adds each one with `request.operationTool(...)`.
+- **Go, C#, and Java**: the sandbox's agent-tools call returns descriptors bound to that sandbox's handle. Rust runs each tool's operation. Go converts them to `[]ish.AgentRunRequestToolsItem` with a JSON round trip, C# wraps them with `Tool.FromDescriptors`, and Java adds them with `request.addTools(IshClient.Tool.fromDescriptors(...))`.
 - **Rust**: `AgentBuilder::sandbox` mounts native tool backends; `AgentBuilder::sandbox_with_eval` also mounts the restricted deterministic expression evaluator.
 
 All of them use the same Rust-defined descriptors and sandbox operations.
@@ -650,7 +651,7 @@ try (var fs = Functions.filesystemTools(null, "./workspace")) {
 
 ## 3. Declarative Permission Rules (`PermissionsManager`)
 
-Guard sensitive paths with glob-based allow/deny rules. Python and Rust use `PermissionRule`, TypeScript uses plain rule objects, and Go, C#, and Java use `PermissionsCreateRequestRulesItem` inside a `PermissionsCreateRequest`:
+Guard sensitive paths with glob-based allow/deny rules. Python and Rust use `PermissionRule`, TypeScript uses plain rule objects, and Go, C#, and Java use `PermissionRule` inside a `PermissionsCreateRequest`:
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

@@ -188,8 +188,8 @@ persistence store:
 
 | SDK | Adapter entry point |
 | --- | --- |
-| Python | `open_workflow_adapter(adapter)` |
-| TypeScript | `openWorkflowAdapter(client, adapter)` |
+| Python | `client.open_workflow_step_store(steps)` with a `WorkflowStepStore` (or `AsyncWorkflowStepStore`) |
+| TypeScript | `client.openWorkflowStepStore(steps)` with a `WorkflowStepStore` (or `AsyncWorkflowStepStore`) |
 | Rust | `CallbackStepStore` |
 | Go | `client.OpenWorkflowStepStore(ctx, steps)` with an `ish.WorkflowStepStore` |
 | C# | `ish.OpenWorkflowStepStore(steps)` with an `IWorkflowStepStore` |

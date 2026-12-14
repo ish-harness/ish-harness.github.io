@@ -8,7 +8,7 @@ sidebar_position: 1
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.1.4`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.1.5`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -35,7 +35,7 @@ Rust applications use the Rust package directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.1.4`. See [Language SDKs](./getting-started/sdks)
+The registry packages are version `0.1.5`. See [Language SDKs](./getting-started/sdks)
 for install commands and pins.
 
 ### Build the native library from source
@@ -245,8 +245,7 @@ assert memory_again.get("preferred_style", scope="profile") == "concise"
 
 This was verified against a temporary database. `ContextStore.get` returns the
 saved entry, with the stored value under `"value"`. Values must be
-JSON-compatible to survive a process restart; Python-only objects remain local
-to the process. Memory is not
+JSON-compatible; a value that is not JSON-serializable is rejected. Memory is not
 silently collected from every conversation. The agent can save a memory when
 you attach its memory tools and tell it when to do so.
 
@@ -335,27 +334,27 @@ or create tables for you.
 
 ## Names across languages
 
-The following names were checked against the 0.1.4 API locks of each SDK. They
+The following names were checked against the 0.1.5 API locks of each SDK. They
 show where constructors and argument orders differ when you move an example
 between languages.
 
 | Capability | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Agent | `Agent(name=..., model=..., instructions=...)`, then `agent.run_async(prompt)` (`agent.run(prompt)` blocks) | `new Agent()`, then `agent.runAsync(prompt, { name, model, instructions })` (`agent.run(...)` blocks) | `Agent::builder(model)` with `.instructions(...)`, `.tool(...)` |
-| Tool | A plain function, or `@tool` on a function | `{ name, description, parameters, execute }` in `tools` | A `ToolBackend` implementation passed to `.tool(...)` |
+| Agent | `Agent(request=AgentRequest(agent_name=..., model=..., instructions=...))`, then `agent.run_async(prompt)` (`agent.run(prompt)` blocks) | `new Agent(client, { agent_name, model, instructions })`, then `agent.runAsync(prompt)` (`agent.run(prompt)` blocks) | `Agent::builder(model)` with `.instructions(...)`, `.tool(...)` |
+| Tool | A plain function, or `@tool` on a function | `new Tool({ name, description, parameters, execute })` in `tools` | A `ToolBackend` implementation passed to `.tool(...)` |
 | Working context | `ContextStore(persistence=..., namespace=...)` | `new ContextStore(client)` | `ContextStore::new()` |
 | Long-term memory write | `store(key, content, scope=...)` | `store({ key, content, scope })` | `store(scope, key, content)` |
 | Persistence | `PersistenceStore(path=...)` | `new PersistenceStore(client, { path })` | An in-memory or file-backed store |
-| Durable workflow | `DurableWorkflow.with_persistence_store(store, workflow_id)`, then `.entry(...)` | `DurableWorkflow.withPersistenceStore(store, workflowId)` | Ordered steps defined with functions |
+| Durable workflow | `DurableWorkflow(workflow_id, path=...)` (or `persistence=store`), then `.entry(...)` | `new DurableWorkflow(client, workflowId, { path })` | Ordered steps defined with functions |
 
 | Capability | Go | C# | Java |
 | --- | --- | --- | --- |
 | Agent | `client.Run(ctx, ish.AgentRequest{...})`, or `ish.NewAgent(client)` with `Defaults` set | `ish.Run(new AgentRequest { ... })` or `new Agent(ish, request)` | `ish.run(new IshClient.AgentRequest(prompt).model(...))` or `new Agent(ish, request)` |
-| Tool | `ish.Tool{Descriptor: ..., Execute: fn}` in `AgentRequest.Tools` | `new Tool { Name = ..., Execute = ... }` in `AgentRequest.Tools` | `request.addTool(IshClient.Tool.of(name, description, schema, handler))` |
+| Tool | `ish.Tool{...}` in `AgentRequest.Tools` | `new Tool { Name = ..., Execute = ... }` in `AgentRequest.Tools` | `request.addTool(IshClient.Tool.of(name, description, schema, handler))` |
 | Working context | `ish.NewContextStore(client, ish.ContextCreateRequest{...}, persistence)` | `new ContextStore(ish, new ContextCreateRequest { ... }, persistence)` | `new ContextStore(ish, ContextCreateRequest.builder()...build(), persistence)` |
 | Long-term memory write | `Store(ish.MemoryStoreRequest{Key: ..., Content: ..., Scope: ...})` | `Store(new MemoryStoreRequest { Key = ..., Content = ..., Scope = ... })` | `store(MemoryStoreRequest.builder().key(...).content(...).scope(...).build())` |
 | Persistence | `ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{Path: ...})` | `new PersistenceStore(ish, new PersistenceCreateRequest { Path = ... })` | `new PersistenceStore(ish, PersistenceCreateRequest.builder().path(...).build())` |
-| Durable workflow | `ish.NewWorkflowGraphBuilder()`, then `client.WorkflowGraphRunHandlers(...)` | `WorkflowGraphBuilder`, then `ish.WorkflowGraphRunHandlers(request, handlers, fallback, cancellationToken)` | `WorkflowGraphBuilder`, then `ish.workflowGraphRunHandlers(...)` |
+| Durable workflow | `ish.NewDurableWorkflow(client, workflowID, ish.PersistenceCreateRequest{Path: ...}, nil)` | `new DurableWorkflow(ish, workflowId, new PersistenceCreateRequest { Path = ... })` | `new DurableWorkflow(ish, workflowId, PersistenceCreateRequest.builder().path(...).build())` |
 
 Python and the positional Rust API differ in memory argument order: Python
 writes `(key, content, scope)`, while Rust writes `(scope, key, content)`.
@@ -364,7 +363,7 @@ there.
 
 Check the language README before copying a constructor: optional arguments and
 close methods use each language's conventions. Every SDK changed its
-public API in 0.1.4; the [0.1.4 changelog](./changelog) lists the renamed and removed names.
+public API in 0.1.3 and 0.1.4; the [changelog](./changelog) lists the renamed and removed names.
 
 ## Safety before production
 

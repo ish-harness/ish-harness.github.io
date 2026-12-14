@@ -137,7 +137,7 @@ are written to the connector's configured database or record service under the
 same logical collection.
 
 `storage_dir` is still only the rooted file area; it does not select the state
-database. Python host objects that are not JSON remain local to the process.
+database. Context values must be JSON; a value that is not JSON-serializable is rejected.
 
 For example, in Python, this persists portable context values in
 `./data/agent-state.sqlite3`. Reopen that same file and use the same namespace

@@ -290,6 +290,16 @@ key in the process environment or another secure configuration source.
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `gemini` | Google Gemini GenerateContent API | `GEMINI_API_KEY` |
 
+A model with no `base_url` (including a plain model name) uses the endpoint in
+the provider's variable, which Rust reads when the run starts, so every SDK sees
+the same default. Without the variable, it uses the provider's own endpoint.
+
+| Provider identifier | Endpoint variable |
+| --- | --- |
+| `openai_chat`, `openai_responses` | `OPENAI_BASE_URL`, then `AZURE_AI_ENDPOINT` |
+| `anthropic` | `ANTHROPIC_BASE_URL` |
+| `gemini` | `GEMINI_BASE_URL` |
+
 `ModelCascade` accepts an ordered list of these providers. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
 provider remains available.
@@ -468,7 +478,7 @@ The [control plane](./control-plane.md) exposes `model.decide` as the authentica
 
 Each SDK exposes a `DecisionsClient` that submits a decision request to the shared Rust runtime. Rust applications can use that same client directly; the C ABI also makes the operation available to native callers.
 
-Every SDK can set the provider and model as client defaults (Python `DecisionsClient.with_defaults(...)`) or pass them in each request.
+Every SDK can set the provider and model as client defaults (Python `DecisionsClient(defaults=DecisionsClientDefaults(...))`, TypeScript `new DecisionsClient(client, defaults)`) or pass them in each request.
 
 Questions use Rust's tagged schema: `predicate` has `name` and `instructions`; `choice` adds a `choices` string array; `score` adds a `levels` string array. Answers are keyed by `name`.
 

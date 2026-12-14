@@ -216,12 +216,13 @@ description, and JSON Schema:
 - **Secrets**: a parameter whose name contains `token`, `secret`, `key`,
   `password`, `auth`, or `credential` is marked `x-ish-secret-input`.
 
-Explicit `name=`, `description=`, and `parameters_schema=` always win.
+Explicit `name=`, `description=`, and `parameters=` always win.
 
-TypeScript types are not available at run time, so TypeScript exports the same
-operation as `toolSchemaFromSignature(client, fn, explicit?)`. It takes the
-function facts (name, doc, and parameters with type descriptors and defaults)
-and returns `name`, `description`, and `parameters_schema`. Go, C#, and Java
+TypeScript types are not available at run time, so TypeScript exposes the same
+operation as `client.toolSchemaFromSignature(request)` (and the exported
+`toolSchemaFromSignature(request)`). It takes the function facts (name, doc, and
+parameters with type descriptors and defaults) in `request.function` and returns
+`name`, `description`, and `parameters_schema`. Go, C#, and Java
 declare the JSON Schema explicitly, as in the example above. Every SDK uses the
 same Rust execution and policy rules.
 
@@ -240,7 +241,7 @@ def get_weather(city: str, days: int = 3) -> str:
 weather = tool(get_weather)  # or decorate the function with @tool
 print(weather.name)               # get_weather
 print(weather.description)        # Get weather for a city.
-print(weather.parameters_schema)  # city is required; days defaults to 3
+print(weather.parameters)         # city is required; days defaults to 3
 ```
 
   </TabItem>

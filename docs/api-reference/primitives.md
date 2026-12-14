@@ -193,11 +193,12 @@ In Python, a plain function passed as a tool, `tool(fn)`, or a bare `@tool`
 gets its name, description, and JSON Schema inferred. Python reads the facts
 off the function (name, docstring, parameter annotations, and defaults). Rust
 applies the rules through the shared `tool.schema_from_signature` operation.
-Explicit `name=`, `description=`, and `parameters_schema=` always win.
+Explicit `name=`, `description=`, and `parameters=` always win.
 
-TypeScript exports the same rules as
-`toolSchemaFromSignature(client, fn, explicit?)`, which turns function facts
-into a tool name, description, and parameters schema.
+TypeScript exposes the same rules as
+`client.toolSchemaFromSignature(request)` (also exported as
+`toolSchemaFromSignature(request)`), which turns function facts into a tool
+name, description, and parameters schema.
 
 Go, C#, Java, and Rust tools pass an explicit JSON Schema or implement
 `ToolBackend`. Every language carries the same safety and scheduling metadata:

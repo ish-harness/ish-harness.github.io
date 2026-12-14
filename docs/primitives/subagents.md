@@ -436,7 +436,7 @@ const coordinator = new Agent(client, {
 });
 const result = await coordinator.runAsync("Check billing-api in the background.");
 console.log(result.content);
-await fleet.close();
+await fleet.closeAsync();
 client.close();
 ```
 

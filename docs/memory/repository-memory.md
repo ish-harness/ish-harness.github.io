@@ -18,7 +18,7 @@ Rather than inventing a proprietary rule format, ISH implements the open
 | SDK | Repository memory type |
 | --- | --- |
 | Python, TypeScript, Rust | `AgentsMdMemory` |
-| Go, C#, Java | An `AgentsMdMemory` from `AgentsMdCreateHandle` (`agentsMdCreateHandle` in Java) |
+| Go, C#, Java | An `AgentsMdMemory` built from an `AgentsMdCreateRequest` (`ish.NewAgentsMdMemory` in Go) |
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

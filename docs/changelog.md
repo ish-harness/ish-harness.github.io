@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.5."
 ---
 
 # Release Changelog
@@ -9,7 +9,45 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.4` (Current)
+## `0.1.5` (Current)
+
+Every SDK is a thin generated wrapper over the Rust core, and Rust decides every rule. This release comes from PRs #20, #21, #22, and #23.
+
+### Rust decides every rule (#23)
+
+- The shared C ABI is now **3.0**, with **473 operations**. Every crate, package, and generated SDK carries 0.1.5.
+- The wrapper-only check now covers all five SDKs (Python, TypeScript, Go, C#, Java) and the generator templates. It scans for rules that belong in Rust and checks every error an SDK raises itself: it is either a Rust error passed through or listed host plumbing with its reason. It reports 0 portable findings in every SDK.
+- 117 SDK-local rules moved into Rust (172 sites, mostly in C# and Java): required and null arguments, value kinds, MCP registration, A2A endpoints, persistence and storage connector arguments, model arguments, sandbox type, option names, and enum values. An invalid call now raises the same Rust error in every SDK.
+- One new operation, `host.value.require`, reports value-kind and required-argument errors with neutral kind names. The other new checks are `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register`, `agent.subagent.require_executor`, and `stream.demand.validate`. The `a2a.endpoint.register` operation takes an optional `has_handler`.
+- Java enums carry the caller's value to Rust, so a bad value gets the same error as in every other SDK.
+- A missing client fails the same way in every SDK, and an unknown skill reference returns null in every SDK.
+- Blocking calls behave the same in every SDK. The `host.blocking_call_in_async_context` operation and the `BlockingCallInAsyncContextError` / `BlockingCallInAsyncContextException` types were removed; a blocking call whose host handler is asynchronous fails with `AsyncHandlerInSyncCallError`, so use the `Async` form of the call.
+- HTTP stream producers are released when a request is abandoned mid-open.
+
+### Models given by name run in every SDK (#20)
+
+- A plain-string model (`model="gpt-4o-mini"`) is the schema's string shorthand and runs Rust's model in every SDK. Python's host runner used to fail on it with "'str' object has no attribute '_serve'".
+- A model with no `base_url` reads the provider's endpoint variable in Rust: `OPENAI_BASE_URL` or `AZURE_AI_ENDPOINT` for OpenAI-compatible models, `ANTHROPIC_BASE_URL`, and `GEMINI_BASE_URL`. Every SDK sees the same default.
+- Every Python, TypeScript, Go, C#, and Java snippet in the package READMEs now compiles or runs against the current API, and CI checks them.
+
+### Rust failures always surface (#21, #22)
+
+- The Go runner no longer drops Rust's error from `events.durable_mailbox.close` or from streams.
+- A cancelled run always fails as cancelled in every SDK.
+- Java fault-injection traces are written one whole line at a time.
+- Every SDK has tests for Rust's answers to `agui.stream.emit`, `bm25.add`, and `plan.update`.
+- The weekly parity checks run unsampled. #22 fixed a test-only crash of the `ish-core` library tests on Windows; it does not change the library.
+
+The differential conformance suite contains 232 cases and 1,378 case-and-SDK pairs across the six languages.
+
+### Documentation
+
+- This site was brought up to 0.1.5: every snippet was compiled against the 0.1.5 build, and complete programs were run against a local OpenAI-compatible stub.
+- **`ish-code` `0.1.5`:** version aligned with `ish-harness` `0.1.5`.
+
+---
+
+## `0.1.4`
 
 ### One generated SDK surface
 
@@ -25,6 +63,22 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 - `Agent` and `AgentRequest` are values, not owned native handles. They are no longer closeable or disposable; keep only clients, streams, stores, sandboxes, and other handle-owning objects in `with`, `using`, or try-with-resources scopes.
 - `agent.stream.next`, `data_policy.engine.decide`, and `policy_engine_not_configured` were removed.
 - The C# and Java `RunWithPolicy(DataPlanePolicy)` overloads were removed. Pass a policy callback to `RunWithPolicy`, or attach an engine-backed policy handle to the request.
+
+### Behaviour in Rust, parity on every platform
+
+- Rust also owns host handlers and callbacks, the data-plane policy engine, model providers, the runner, workflows, subagents, sandboxes, and host persistence.
+- A stream answer that carries an event is never `done`, and a consumer that fails on the last event still fails the run. Pumped streams settle only after the host has handled the last event.
+- Windows parity: forward-slash relative paths, sandbox glob and grep path joins, file URLs, verbatim `cmd.exe` commands, and SQLite data source names that keep drive paths. Hosts without kernel isolation report Rust's `Kernel isolation is unavailable` in every SDK.
+- Fleet cancel waits for the host call.
+- The release expects the one NuGet package, `Ish.Harness` (#18).
+
+### Renamed in 0.1.4
+
+| 0.1.3 | 0.1.4 |
+|---|---|
+| Go `ish.Open(path)` | `ish.NewClient(path)` |
+| Python `DurableWorkflow.with_persistence_store(store, workflow_id)` | `DurableWorkflow(workflow_id, persistence=store)` (or `path=...`) |
+| Python `open_workflow_adapter(adapter)`, TypeScript `openWorkflowAdapter(client, adapter)` | `client.open_workflow_step_store(steps)`, `client.openWorkflowStepStore(steps)`, with a `WorkflowStepStore` |
 
 The differential conformance suite contains 228 cases and 1,354 case-and-SDK pairs across the six languages.
 
@@ -46,6 +100,7 @@ the upgrade reference; the package READMEs show the current API.
 
 **Every SDK**
 
+- The separate `Ish.Harness.AspNetCore` NuGet package is gone. `AgentHttpServer`, in the base `Ish.Harness` package for C#, serves HTTP in every SDK.
 - The bare name blocks and the `Async` form is asynchronous: Python `run` / `run_async` and `stream` / `stream_async`,
   TypeScript `run` / `runAsync`, Go `Run` / `RunAsync`, C# `Run` / `RunAsync`, Java `run` / `runAsync`. The same rule
   holds for every call, such as `run_host_step` / `runHostStepAsync` and `execute` / `executeAsync`.

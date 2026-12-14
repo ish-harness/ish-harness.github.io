@@ -408,7 +408,7 @@ Use a bounded mailbox when producers need explicit queue and payload limits or m
 | :--- | :--- | :--- |
 | `max_queue_messages` | `1000` | Maximum queued entries inside one mailbox instance |
 | `max_queue_bytes` | `10 * 1024 * 1024` (`10 MiB`) | Maximum sum of payload sizes inside one mailbox instance |
-| `max_message_bytes` | `1024 * 1024` (`1 MiB`) | Per-message payload byte cap (returns `BackpressureError::MessageTooLarge`) |
+| `max_message_bytes` | `1024 * 1024` (`1 MiB`) | Per-message payload byte cap (returns `BackpressureError::MessageBytesExceeded`) |
 | `max_tenant_backlog_bytes` | `50 * 1024 * 1024` (`50 MiB`) | Aggregate backlog across all mailboxes sharing a `tenant_id` via `TenantQuotaLease` |
 
 Unlike generic drop-oldest queues, `BoundedMailbox` differentiates overflow behavior by **`MessageClass`**:

@@ -161,10 +161,6 @@ try (var client = new IshClient();
 - **Large content storage** (`BlobTable` / `ObjectTable`): Keep large or binary
   results outside the conversation and pass a short reference to the stored
   value. Storage can use disk with a bounded memory cache.
-- **Objects kept in the current application process** (Python only): Python's
-  `ContextStore` can hold values such as database connections that cannot be
-  represented as JSON. They are available only to that running process and are
-  lost when it exits.
 
 ```mermaid
 flowchart LR
@@ -183,7 +179,6 @@ flowchart LR
 | `ContextStore` | Named JSON values and searchable documents | Application, agent, and subagents | In memory by default; durable with a persistence store and namespace. `storage_dir` still stores files, not these values |
 | `Scratchpad` | Small values updated by concurrent workers | Workers using the same scratchpad | In memory; export or synchronize state explicitly |
 | Blob references | Large text or binary tool results | Tools that receive the reference | Can use disk-backed blob storage |
-| Python host objects | Non-JSON objects such as connection pools | Code in the same Python process | No; the object is process-local |
 
 ## Context values, rooted files
 
@@ -376,12 +371,11 @@ Large binary values can be kept outside the prompt and passed as short reference
 | --- | --- | --- |
 | Shared values and document search | Available in all six SDKs | The class is `ContextStore` in every language |
 | Workspace files | `ContextStore` can read and write files under its configured root | Path checks prevent escaping that root |
-| Host objects | Python only: kept in process-local host memory | Not shared across processes |
 | Collaborative notes | The worker update store merges updates by timestamp | Available across all six SDKs |
 | Large values | Stored separately and passed between tools as short references | Available across all six SDKs |
 
-Keep values shared between processes in JSON format; Python objects such as
-connections stay local to the process. Attaching a
+Every `ContextStore` value is JSON held by Rust, so it can be shared between
+processes. Attaching a
 `ContextStore` with `storage_dir` to an agent mounts artifact tools
 (`write_artifact`, `read_artifact`, `list_artifacts`), but does not inject file
 bodies into model prompts automatically. See the
