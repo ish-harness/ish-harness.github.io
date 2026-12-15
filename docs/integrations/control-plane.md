@@ -21,146 +21,132 @@ You can run the same control plane in two ways:
 
 Both serve plain HTTP from Rust-owned threads. Neither adds a TLS stack, so put a TLS-terminating reverse proxy in front of the service before exposing it beyond the local machine.
 
-The separate Rust-only `ish` task runner accepts `--model` and runs one task from a source checkout. It is not a full coding-agent application and is not part of the control plane. The Rust SDK also remains available as a library (`Agent::builder(...).build()?.run(...)`).
+The separate `ish` task runner (`cargo install ish-cli`) accepts `--model` and runs one headless task. It is not a full coding-agent application and is not part of the control plane. The Rust SDK is the `ish-harness` crate, which has the same `ControlPlaneServer` as every other SDK.
 
 ## In-process control plane
 
-`ish-core` includes the control plane through its default `server` cargo feature. Every SDK exposes it as `ControlPlaneServer`, which calls three operations:
+`ish-core` includes the control plane through its default `server` cargo feature. Every SDK exposes it as `ControlPlaneServer`, which you create with `ControlPlaneServer.create(client, request)` and which calls three operations:
 
 | Operation | Request | Response |
 | --- | --- | --- |
-| `control_plane.start` | `host?`, `port?`, `workspace?`, `database_path?`, `ui_dir?`, `admin_api_key?` | `handle`, `host`, `port`, `address`, `url`, `database_path`, `workspace`, `admin_api_key?` |
+| `control_plane.start` | `host?`, `port?`, `workspace?`, `database_path?`, `ui_dir?`, `admin_api_key?`, `cors_origin?`, `rate_limit_enabled?`, `default_rate_limit?`, `decisions_rate_limit?`, `max_body_bytes?`, `blob_dir?`, `provider_api_keys?` | `handle`, `host`, `port`, `address`, `url`, `database_path`, `workspace`, `admin_api_key?` |
 | `control_plane.status` | `handle` | `handle`, `host`, `port`, `address`, `url`, `running`, `uptime_seconds` |
 | `control_plane.stop` | `handle`, `timeout_ms?` | `stopped`, `drained` |
+
+The same three operations are methods of the client (`control_plane_start`, `control_plane_status`, `control_plane_stop`); the class keeps the handle for you, answers the start result as properties (`url`, `address`, `host`, `port`, `database_path`, `workspace`, `admin_api_key`), and releases the handle with `close()`.
 
 Unset start options use Rust's defaults:
 
 - `host` is `127.0.0.1`, and `port` 0 binds a free port.
 - `workspace` is the current directory, and `database_path` is `ish-control-plane.sqlite3` inside it. Relative paths resolve against the workspace.
 - `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. A key you supply must contain at least 32 non-whitespace characters; a shorter one fails with code `invalid_argument`.
-- With neither set, Rust generates a random 64-character key and returns it as `admin_api_key` in the start response. Every SDK exposes it on the server object: `server.admin_api_key` (Python), `server.adminApiKey` (TypeScript), `server.AdminApiKey` (Go, C#), `server.adminApiKey()` (Java). A key you supply is never echoed back.
+- With neither set, Rust generates a random 64-character key and returns it as `admin_api_key` in the start response. Every SDK exposes it on the server object: `server.admin_api_key` (Python), `server.adminApiKey` (TypeScript), `server.admin_api_key()` (Rust), `server.AdminApiKey()` (Go), `server.AdminApiKey` (C#), `server.adminApiKey()` (Java). A key you supply is never echoed back.
+- `cors_origin`, `rate_limit_enabled`, `default_rate_limit`, `decisions_rate_limit`, and `blob_dir` fall back to the `ISH_CORS_ORIGIN`, `ISH_ENABLE_RATE_LIMIT`, `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT`, and `ISH_BLOB_DIR` environment variables. `max_body_bytes` defaults to 1 MiB, and larger bodies are answered 413.
+- `provider_api_keys` holds server-side model provider keys by provider name; each provider you do not give falls back to its usual environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and so on).
 
 `stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). Stopping an unknown or already stopped handle returns `stopped: false`. Calling `status` on such a handle fails with code `invalid_argument`.
 
 The examples below run as written: with no key set, the server generates one. Send it as the `X-Ish-Key` header on admin API requests.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ControlPlaneServer
+from ish import ControlPlaneServer, ControlPlaneStartRequest, ControlPlaneStatusRequest, ControlPlaneStopRequest
 
-# Leaving the block calls stop(), which drains open connections.
-with ControlPlaneServer(port=0, database_path="control.sqlite3") as server:
-    print("Control plane at", server.url)
-    status = server.status()
-    print(status["running"], status["uptime_seconds"])
+server = ControlPlaneServer.create(client, ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
+print("Control plane at", server.url)
+status = server.status(ControlPlaneStatusRequest())
+print(status.running, status.uptime_seconds)
+print(server.stop(ControlPlaneStopRequest()))  # ControlPlaneStopResult(stopped=True, drained=True)
+server.close()
 ```
-
-`ControlPlaneServer` also exposes `handle`, `address`, `port`, and `database_path`. Call `stop(timeout_ms=...)` or `close()` when you do not use the `with` block.
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ControlPlaneServer, IshClient } from "ish-harness";
+import { ControlPlaneServer } from "ish-harness";
 
-const client = new IshClient();
-const server = new ControlPlaneServer(client, { port: 0, databasePath: "control.sqlite3" });
-try {
-  console.log("Control plane at", server.url);
-  const status = server.status();
-  console.log(status.running, status.uptime_seconds);
-} finally {
-  console.log(server.stop()); // { stopped: true, drained: true }
-}
+const server = ControlPlaneServer.create(
+  client,
+  { port: 0, database_path: "control.sqlite3" },
+);
+console.log("Control plane at", server.url);
+const status = server.status({});
+console.log(status.running, status.uptime_seconds);
+console.log(server.stop({})); // { stopped: true, drained: true }
+server.close();
 ```
-
-The options are `host`, `port`, `workspace`, `databasePath`, `uiDir`, and `adminApiKey`. `stop(timeoutMs?)` returns the stop result; `close()` stops with the default timeout.
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_core::ffi::ish_invoke_json;
-use serde_json::{json, Value};
+use ish_harness::{ControlPlaneServer, ControlPlaneStartRequest, ControlPlaneStatusRequest, ControlPlaneStopRequest};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Each call returns the JSON envelope {"ok":true,"data":...} or {"ok":false,"code":...,"error":...}.
-    let started: Value = serde_json::from_str(&ish_invoke_json(
-        "control_plane.start",
-        &json!({"port": 0, "database_path": "control.sqlite3"}).to_string(),
-    ))?;
-    let handle = started["data"]["handle"].as_str().ok_or("control plane did not start")?;
-    println!("Control plane at {}", started["data"]["url"]);
-
-    let status: Value = serde_json::from_str(&ish_invoke_json(
-        "control_plane.status",
-        &json!({"handle": handle}).to_string(),
-    ))?;
-    println!("{} {}", status["data"]["running"], status["data"]["uptime_seconds"]);
-
-    ish_invoke_json("control_plane.stop", &json!({"handle": handle}).to_string());
-    Ok(())
-}
+let server = ControlPlaneServer::create(
+    &client,
+    ControlPlaneStartRequest {
+        port: Some(0),
+        database_path: Some("control.sqlite3".into()),
+        ..Default::default()
+    },
+)?;
+println!("Control plane at {}", server.url());
+let status = server.status(ControlPlaneStatusRequest::default())?;
+println!("{} {:?}", status.running, status.uptime_seconds);
+println!("{:?}", server.stop(ControlPlaneStopRequest::default())?);
+server.close()?;
 ```
 
-Add `ish-core` (with its default features) and `serde_json` to `Cargo.toml`. To embed the server without `ish-core`, the `ish-server` crate exposes `start_control_plane(ControlPlaneConfig, Arc<dyn CoreHost>)`, which returns a `ServerHandle` with `local_addr()`, `url()`, `uptime()`, and `shutdown(timeout)`.
+To embed the server without the SDK, the `ish-server` crate exposes `start_control_plane(ControlPlaneConfig, Arc<dyn CoreHost>)`, which returns a `ServerHandle` with `local_addr()`, `url()`, `uptime()`, and `shutdown(timeout)`.
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-package main
-
-import (
-	"errors"
-	"fmt"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
-)
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil { panic(err) }
-	defer client.Close()
-
-	server, err := ish.NewControlPlaneServer(client, ish.ControlPlaneStartRequest{
-		Port:         new(int64(0)),
-		DatabasePath: new("control.sqlite3"),
-	})
-	var ishErr *ish.Error
-	if errors.As(err, &ishErr) && ishErr.Code == "feature_disabled" {
-		panic("this ish-core build has no control plane")
-	}
-	if err != nil { panic(err) }
-	defer server.Close() // control_plane.stop
-
-	fmt.Println("Control plane at", server.Url)
-	status, err := server.Status()
-	if err != nil { panic(err) }
-	fmt.Println(status.Running, status.UptimeSeconds)
+server, err := ish.CreateControlPlaneServer(client, ish.ControlPlaneStartRequest{
+	Port:         new(int64(0)),
+	DatabasePath: new("control.sqlite3"),
+})
+if err != nil {
+	panic(err)
 }
+defer server.Close()
+
+fmt.Println("Control plane at", server.Url())
+status, err := server.Status(ish.ControlPlaneStatusRequest{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(status.Running, status.UptimeSeconds)
+stopped, err := server.Stop(ish.ControlPlaneStopRequest{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(stopped.Stopped, stopped.Drained)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using System;
 using Ish.Harness;
 
-using var ish = new IshClient();
-
-// Disposing the server calls control_plane.stop.
-using var server = new ControlPlaneServer(ish, new ControlPlaneStartRequest
+using var server = ControlPlaneServer.Create(client, new ControlPlaneStartRequest
 {
     Port = 0,
     DatabasePath = "control.sqlite3",
 });
 Console.WriteLine($"Control plane at {server.Url}");
 
-var status = server.Status();
+var status = server.Status(new ControlPlaneStatusRequest());
 Console.WriteLine($"{status.Running} {status.UptimeSeconds}");
+
+var stopped = server.Stop(new ControlPlaneStopRequest());
+Console.WriteLine($"{stopped.Stopped} {stopped.Drained}");
 ```
 
   </TabItem>
@@ -169,20 +155,15 @@ Console.WriteLine($"{status.Running} {status.UptimeSeconds}");
 ```java
 import io.github.ishharness.ControlPlaneServer;
 import io.github.ishharness.ControlPlaneStartRequest;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.ControlPlaneStatusRequest;
+import io.github.ishharness.ControlPlaneStopRequest;
 
-public class ControlPlaneExample {
-  public static void main(String[] args) {
-    try (var ish = new IshClient();
-        var server =
-            new ControlPlaneServer(
-                ish,
-                ControlPlaneStartRequest.builder().port(0L).databasePath("control.sqlite3").build())) {
-      System.out.println("Control plane at " + server.url());
-      var status = server.status();
-      System.out.println(status.running() + " " + status.uptimeSeconds());
-    } // close() calls control_plane.stop
-  }
+try (var server = ControlPlaneServer.create(client, new ControlPlaneStartRequest().withPort(0L).withDatabasePath("control.sqlite3"))) {
+  System.out.println("Control plane at " + server.url());
+  var status = server.status(new ControlPlaneStatusRequest());
+  System.out.println(status.running() + " " + status.uptimeSeconds());
+  var stopped = server.stop(new ControlPlaneStopRequest());
+  System.out.println(stopped.stopped() + " " + stopped.drained());
 }
 ```
 
@@ -209,15 +190,16 @@ int main(void) {
   </TabItem>
 </Tabs>
 
-A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code on its error: Python `IshError.code`, TypeScript `IshError.code`, Go `*ish.Error`, C# `IshException.Code`, and Java `IshException.code()`.
+A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code as its `FeatureDisabled` error class: `FeatureDisabledError` in Python, TypeScript, Rust, and Go, and `FeatureDisabledException` in C# and Java. All of them carry the code and Rust's message.
 
 ## Check that the service is running
 
 The root route answers without authentication. Ask for JSON to get a small status object instead of the default HTML page:
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```python
 from urllib.request import Request, urlopen
 
@@ -229,6 +211,7 @@ with urlopen(request) as response:
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```typescript
 const response = await fetch("http://127.0.0.1:8080/", {
   headers: { Accept: "application/json" },
@@ -239,6 +222,7 @@ console.log(response.status, await response.text());
   </TabItem>
   <TabItem value="rust" label="Rust">
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```rust
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -258,6 +242,7 @@ fn main() -> std::io::Result<()> {
   </TabItem>
   <TabItem value="go" label="Go">
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```go
 package main
 
@@ -283,32 +268,34 @@ func main() {
   </TabItem>
   <TabItem value="csharp" label="C#">
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```csharp
-using var client = new HttpClient();
-client.DefaultRequestHeaders.Add("Accept", "application/json");
-using var response = await client.GetAsync("http://127.0.0.1:8080/");
+using System;
+using System.Net.Http;
+
+using var http = new HttpClient();
+http.DefaultRequestHeaders.Add("Accept", "application/json");
+using var response = await http.GetAsync("http://127.0.0.1:8080/");
 Console.WriteLine($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
+{/* ish:no-run: needs a control plane already listening on 127.0.0.1:8080 (the standalone ish-server) */}
 ```java
 import java.net.URI;
-import java.net.http.*;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 
-class HealthCheck {
-  public static void main(String[] args) throws Exception {
-    var client = HttpClient.newHttpClient();
-    var request =
-        HttpRequest.newBuilder(URI.create("http://127.0.0.1:8080/"))
-            .header("Accept", "application/json")
-            .GET()
-            .build();
-    var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-    System.out.println(response.statusCode() + " " + response.body());
-  }
-}
+var http = HttpClient.newHttpClient();
+var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8080/"))
+    .header("Accept", "application/json")
+    .GET()
+    .build();
+var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+System.out.println(response.statusCode() + " " + response.body());
 ```
 
   </TabItem>
@@ -392,23 +379,149 @@ ish-server memories --db ./data/traces.sqlite3
 
 ## Persist SDK telemetry
 
-Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. For example, the Python SDK writes agent traces and spans to the configured file:
+Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. Open a `PersistenceStore` with `PersistenceStore.create(client, request)` and pass its handle in the agent request as `persistence_handle`; the agent run then writes its traces and spans to the configured file:
+
+<Tabs groupId="language" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest, PersistenceStore
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore
 
-store = PersistenceStore(path="./data/traces.sqlite3")
-agent = Agent(
-    request=AgentRequest(
-        agent_name="release_review",
-        model="gpt-4o-mini",
-        instructions="Summarize release readiness.",
-        persistence_handle=store,
-    ),
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.sqlite3"))
+request = AgentRunRequest(
+    agent_name="release_review",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    system_prompt="Summarize release readiness.",
+    user_prompt="Is the release ready?",
+    persistence_handle=store.handle_id(),
 )
+print(client.agent_run(request, AgentHandlers()).content)
+store.close()
 ```
 
-Rust, Python, TypeScript, Go, C#, and Java can all write to the shared persistence contract. The control plane reads those records from SQLite; it does not need to host agent execution.
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { PersistenceStore } from "ish-harness";
+
+const store = PersistenceStore.create(
+  client,
+  { path: "./data/traces.sqlite3" },
+);
+const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const response = client.agentRun(
+  {
+    agent_name: "release_review",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    system_prompt: "Summarize release readiness.",
+    user_prompt: "Is the release ready?",
+    persistence_handle: store.handleId(),
+  },
+  handlers,
+);
+console.log(response.content);
+store.close();
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, ModelConfigProvider, PersistenceCreateRequest, PersistenceStore};
+
+let store = PersistenceStore::create(
+    &client,
+    PersistenceCreateRequest { path: Some("./data/traces.sqlite3".into()), ..Default::default() },
+)?;
+let request = AgentRunRequest {
+    agent_name: Some("release_review".into()),
+    model: Some(ModelConfig {
+        provider: Some(ModelConfigProvider::OPENAI_CHAT),
+        name: Some("gpt-4o-mini".into()),
+        ..Default::default()
+    }),
+    system_prompt: Some("Summarize release readiness.".into()),
+    user_prompt: Some("Is the release ready?".into()),
+    persistence_handle: Some(store.handle_id()?.to_string()),
+    ..Default::default()
+};
+println!("{}", client.agent_run(request, AgentHandlers::default(), None)?.content);
+store.close()?;
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
+
+```go
+store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/traces.sqlite3")})
+if err != nil {
+	panic(err)
+}
+defer store.Close()
+
+handle, err := store.HandleID()
+if err != nil {
+	panic(err)
+}
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:         new("release_review"),
+	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	SystemPrompt:      new("Summarize release readiness."),
+	UserPrompt:        new("Is the release ready?"),
+	PersistenceHandle: &handle,
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(response.Content)
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+using System;
+using Ish.Harness;
+
+using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/traces.sqlite3" });
+var response = client.AgentRun(new AgentRunRequest
+{
+    AgentName = "release_review",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    SystemPrompt = "Summarize release readiness.",
+    UserPrompt = "Is the release ready?",
+    PersistenceHandle = store.HandleId(),
+}, new AgentHandlers());
+Console.WriteLine(response.Content);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.PersistenceCreateRequest;
+import io.github.ishharness.PersistenceStore;
+
+try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/traces.sqlite3"))) {
+  var request = new AgentRunRequest()
+      .withAgentName("release_review")
+      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withSystemPrompt("Summarize release readiness.")
+      .withUserPrompt("Is the release ready?")
+      .withPersistenceHandle(store.handleId());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+}
+```
+
+</TabItem>
+</Tabs>
+
+All six SDKs write to the shared persistence contract. The control plane reads those records from SQLite; it does not need to host agent execution.
 
 ## Security notes
 

@@ -9,8 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # SQLite database storage
 
-`SqliteWalLogger` (called `PersistenceStore` in Python, TypeScript, Go, C#, and
-Java) stores records in the SQLite database file you
+`PersistenceStore` stores records in the SQLite database file you
 configure. SQLite uses a write-ahead log (WAL), a recovery file that helps it
 restore committed changes after an interruption. The database stores traces,
 conversation history, workflow progress, approvals, and namespaced context and
@@ -21,17 +20,31 @@ store and a namespace to keep their entries after the process exits. The
 optional standalone `ish-server` binary also accepts a database path through
 `--db`.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import PersistenceStore
+from ish import PersistenceCreateRequest, PersistenceFlushRequest, PersistenceSpanLogRequest, PersistenceStore
+from ish import PersistenceTraceFinishRequest, PersistenceTraceStartRequest
 
-store = PersistenceStore(path="./data/traces.db")
+store = PersistenceStore.create(client, PersistenceCreateRequest(
+    path="./traces.db",
+    mode="DiskSync",
+    capacity=1024,
+    overflow_policy="Block",
+))
 
-store.start_trace(trace_id="tr_example", agent_name="planner", input_prompt="Audit repo")
-store.finish_trace(trace_id="tr_example", status="completed")
-store.flush()
+store.start_trace(PersistenceTraceStartRequest(trace_id="tr_example", agent_name="planner", input_prompt="Audit repo"))
+store.log_span(PersistenceSpanLogRequest(
+    span_id="sp_01",
+    trace_id="tr_example",
+    name="list_files",
+    entity_type="tool",
+    output={"count": 4},
+    duration_ms=12.4,
+))
+store.finish_trace(PersistenceTraceFinishRequest(trace_id="tr_example", status="completed"))
+store.flush(PersistenceFlushRequest())
 store.close()
 ```
 
@@ -39,97 +52,102 @@ store.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, PersistenceStore } from "ish-harness";
+import { PersistenceStore } from "ish-harness";
 
-const client = new IshClient();
-const store = new PersistenceStore(client, {
-  path: "./data/traces.db",
-  mode: "DiskSync",
-  capacity: 1024,
-  overflowPolicy: "Block",
-});
+const store = PersistenceStore.create(
+  client,
+  { path: "./traces.db", mode: "DiskSync", capacity: 1024, overflow_policy: "Block" },
+);
 
-store.startTrace({ traceId: "tr_example", agentName: "planner", inputPrompt: "Audit repo" });
+store.startTrace({ trace_id: "tr_example", agent_name: "planner", input_prompt: "Audit repo" });
 store.logSpan({
-  spanId: "sp_01",
-  traceId: "tr_example",
+  span_id: "sp_01",
+  trace_id: "tr_example",
   name: "list_files",
-  entityType: "tool",
-  durationMs: 12.4,
+  entity_type: "tool",
   output: { count: 4 },
+  duration_ms: 12.4,
 });
-store.finishTrace({ traceId: "tr_example", status: "completed" });
-store.flush();
-
+store.finishTrace({ trace_id: "tr_example", status: "completed" });
+store.flush({});
 store.close();
-client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::persistence::{OverflowPolicy, SqliteWalLogger, WalMode};
+use ish_harness::{PersistenceCreateRequest, PersistenceFlushRequest, PersistenceSpanLogRequest, PersistenceStore};
+use ish_harness::{PersistenceTraceFinishRequest, PersistenceTraceStartRequest};
+use serde_json::json;
 
-let logger = SqliteWalLogger::new_with_mode(
-    "./data/traces.db",
-    WalMode::DiskSync,
-    1024,
-    OverflowPolicy::Block,
-)?;
+let store = PersistenceStore::create(&client, PersistenceCreateRequest {
+    path: Some("./traces.db".into()),
+    mode: Some("DiskSync".into()),
+    capacity: Some(1024),
+    overflow_policy: Some("Block".into()),
+    ..Default::default()
+})?;
 
-logger.start_trace("tr_example", "planner", "Audit repo", 1_735_000_000.0)?;
-logger.log_span(
-    "sp_01",
-    "tr_example",
-    "list_files",
-    "tool",
-    Some(r#"{"count":4}"#),
-    12.4,
-)?;
-logger.finish_trace("tr_example", 1_735_000_001.0, "completed")?;
-logger.flush()?;
+store.start_trace(PersistenceTraceStartRequest {
+    trace_id: Some("tr_example".into()),
+    agent_name: Some("planner".into()),
+    input_prompt: Some("Audit repo".into()),
+    ..Default::default()
+})?;
+store.log_span(PersistenceSpanLogRequest {
+    span_id: Some("sp_01".into()),
+    trace_id: Some("tr_example".into()),
+    name: Some("list_files".into()),
+    entity_type: Some("tool".into()),
+    output: Some(json!({"count": 4})),
+    duration_ms: Some(12.4.into()),
+    ..Default::default()
+})?;
+store.finish_trace(PersistenceTraceFinishRequest {
+    trace_id: Some("tr_example".into()),
+    status: Some("completed".into()),
+    ..Default::default()
+})?;
+store.flush(PersistenceFlushRequest::default())?;
+store.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-package main
+store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{
+	Path:           new("./traces.db"),
+	Mode:           new(ish.PersistenceCreateRequestModeDiskSync),
+	Capacity:       new(int64(1024)),
+	OverflowPolicy: new(ish.PersistenceCreateRequestOverflowPolicyBlock),
+})
+if err != nil {
+	panic(err)
+}
+defer store.Close()
 
-import "github.com/ish-harness/ish-harness/sdks/go/ish"
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
-		Path:           new("./data/traces.db"),
-		Mode:           new(ish.PersistenceCreateRequestModeDiskSync),
-		Capacity:       new(int64(1024)),
-		OverflowPolicy: new(ish.PersistenceCreateRequestOverflowPolicyBlock),
-	})
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-
-	_ = store.StartTrace(ish.PersistenceTraceStartRequest{
-		TraceId: new("tr_example"), AgentName: new("planner"), InputPrompt: new("Audit repo"),
-	})
-	_ = store.LogSpan(ish.PersistenceSpanLogRequest{
-		SpanId:     "sp_01",
-		TraceId:    "tr_example",
-		Name:       "list_files",
-		EntityType: new("tool"),
-		Output:     map[string]any{"count": 4},
-		DurationMs: new(12.4),
-	})
-	_ = store.FinishTrace(ish.PersistenceTraceFinishRequest{TraceId: new("tr_example"), Status: new("completed")})
-	_, _ = store.Flush()
+if err := store.StartTrace(ish.PersistenceTraceStartRequest{
+	TraceId: new("tr_example"), AgentName: new("planner"), InputPrompt: new("Audit repo"),
+}); err != nil {
+	panic(err)
+}
+if err := store.LogSpan(ish.PersistenceSpanLogRequest{
+	SpanId:     new("sp_01"),
+	TraceId:    new("tr_example"),
+	Name:       new("list_files"),
+	EntityType: new("tool"),
+	Output:     map[string]any{"count": 4},
+	DurationMs: new(12.4),
+}); err != nil {
+	panic(err)
+}
+if err := store.FinishTrace(ish.PersistenceTraceFinishRequest{TraceId: new("tr_example"), Status: new("completed")}); err != nil {
+	panic(err)
+}
+if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
+	panic(err)
 }
 ```
 
@@ -137,12 +155,12 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var store = new PersistenceStore(client, new PersistenceCreateRequest
+using var store = PersistenceStore.Create(client, new PersistenceCreateRequest
 {
-    Path = "./data/traces.db",
+    Path = "./traces.db",
     Mode = PersistenceCreateRequestMode.DiskSync,
     Capacity = 1024,
     OverflowPolicy = PersistenceCreateRequestOverflowPolicy.Block,
@@ -155,46 +173,43 @@ store.LogSpan(new PersistenceSpanLogRequest
     TraceId = "tr_example",
     Name = "list_files",
     EntityType = "tool",
-    Output = new { count = 4 },
+    Output = JsonSerializer.SerializeToElement(new { count = 4 }),
     DurationMs = 12.4,
 });
 store.FinishTrace(new PersistenceTraceFinishRequest { TraceId = "tr_example", Status = "completed" });
-store.Flush();
+store.Flush(new PersistenceFlushRequest());
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
 import io.github.ishharness.PersistenceCreateRequestOverflowPolicy;
+import io.github.ishharness.PersistenceFlushRequest;
 import io.github.ishharness.PersistenceSpanLogRequest;
 import io.github.ishharness.PersistenceStore;
 import io.github.ishharness.PersistenceTraceFinishRequest;
 import io.github.ishharness.PersistenceTraceStartRequest;
-import java.util.Map;
 
-try (var client = new IshClient();
-     var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
-         .path("./data/traces.db")
-         .mode(PersistenceCreateRequestMode.DISKSYNC)
-         .capacity(1024L)
-         .overflowPolicy(PersistenceCreateRequestOverflowPolicy.BLOCK)
-         .build())) {
-  store.startTrace(PersistenceTraceStartRequest.builder()
-      .traceId("tr_example").agentName("planner").inputPrompt("Audit repo").build());
-  store.logSpan(PersistenceSpanLogRequest.builder()
-      .spanId("sp_01")
-      .traceId("tr_example")
-      .name("list_files")
-      .entityType("tool")
-      .output(Map.of("count", 4))
-      .durationMs(12.4)
-      .build());
-  store.finishTrace(PersistenceTraceFinishRequest.builder().traceId("tr_example").status("completed").build());
-  store.flush();
+try (var store = PersistenceStore.create(client, new PersistenceCreateRequest()
+    .withPath("./traces.db")
+    .withMode(PersistenceCreateRequestMode.DISK_SYNC)
+    .withCapacity(1024L)
+    .withOverflowPolicy(PersistenceCreateRequestOverflowPolicy.BLOCK))) {
+  store.startTrace(new PersistenceTraceStartRequest()
+      .withTraceId("tr_example").withAgentName("planner").withInputPrompt("Audit repo"));
+  store.logSpan(new PersistenceSpanLogRequest()
+      .withSpanId("sp_01")
+      .withTraceId("tr_example")
+      .withName("list_files")
+      .withEntityType("tool")
+      .withOutput(new ObjectMapper().createObjectNode().put("count", 4))
+      .withDurationMs(12.4));
+  store.finishTrace(new PersistenceTraceFinishRequest().withTraceId("tr_example").withStatus("completed"));
+  store.flush(new PersistenceFlushRequest());
 }
 ```
 
@@ -203,11 +218,10 @@ try (var client = new IshClient();
 
 ## Choose a write mode
 
-`SqliteWalLogger::open_with_options` selects `WalMode::Memory` by default when
-no path (or `":memory:"`) is supplied, and `WalMode::DiskSync` when a
-filesystem path is given. `SqliteWalLogger::new(path)` defaults to
-`WalMode::DiskSync`, ring capacity `1024`, and `OverflowPolicy::Reject`.
-Explicit `Tiered` or `DiskSync` modes require a file path.
+Without a `path` (or with `":memory:"`), `PersistenceCreateRequest` selects the
+`Memory` mode. With a filesystem path the default mode is `DiskSync`, the ring
+capacity is `1024`, and the overflow policy is `Reject`. An explicit `Tiered` or
+`DiskSync` mode requires a file path: Rust refuses the request otherwise.
 
 ```mermaid
 flowchart TD
@@ -222,7 +236,7 @@ flowchart TD
     Policy -->|"Block"| Wait["Wait for buffer space"]
 ```
 
-### `WalMode` Semantics
+### Write mode semantics
 
 | Mode | When a write returns | Tradeoff |
 | --- | --- | --- |
@@ -232,10 +246,14 @@ flowchart TD
 
 ## SQLite settings
 
-SQLite uses write-ahead logging. The trace store uses `synchronous=NORMAL` to
-balance throughput with recovery from application crashes; a host or power
-failure can lose recent commits. Durable mailboxes use `synchronous=FULL` for
-each commit, which asks SQLite to sync the WAL before reporting commit success:
+SQLite uses write-ahead logging. The trace store uses `synchronous=NORMAL` and
+a 5000 ms busy timeout by default to balance throughput with recovery from
+application crashes; a host or power failure can lose recent commits. Set
+`sqlite_synchronous` (`OFF`, `NORMAL`, `FULL`, or `EXTRA`) and
+`sqlite_busy_timeout_ms` in `PersistenceCreateRequest` to change them. Durable
+mailboxes and the async job store use `synchronous=FULL` for each commit by
+default, which asks SQLite to sync the WAL before reporting commit success;
+`EventsDurableMailboxOpenRequest` accepts the same `sqlite_synchronous` member:
 
 | Store | Contains | Commit behavior |
 | --- | --- | --- |
@@ -260,7 +278,8 @@ policies; these policies do not apply to durable trace or workflow records.
 ## Wait for durable writes
 
 In `Tiered` mode, reads flush earlier writes first, so the same store returns
-the latest value. Use the store's durable-acknowledgment method when a caller
+the latest value. Use `await_durable_ack` (`awaitDurableAck`, `AwaitDurableAck`)
+with a `PersistenceAwaitDurableAckRequest` (`seq`, `timeout_ms`) when a caller
 must know that a buffered write reached SQLite before continuing.
 
 ## Inspect the database
@@ -284,11 +303,12 @@ records its duration; adding a write to a buffer does not count as a completed
 commit. The percentile methods summarize those storage samples. They do not
 measure model latency or total agent run time.
 
-`PersistenceStore` exposes `diagnostics`, `clear_diagnostics()`,
-`set_diagnostic_capacity()`, and `get_commit_latency_percentiles()` in Python.
-The other SDKs expose the same operations under their own casing. They
-use the same persistence behavior in every language. Host code can also add a
-diagnostic message through `record_diagnostic` or its language-specific name.
+`PersistenceStore` exposes `diagnostics`, `clear_diagnostics`,
+`set_diagnostic_capacity`, `record_diagnostic`, and `get_commit_latency_percentiles`
+in Python and Rust (`diagnostics`, `clearDiagnostics`, ... in TypeScript and Java;
+`Diagnostics`, `ClearDiagnostics`, ... in Go and C#). They take a
+`PersistenceTelemetryRequest` and use the same persistence behavior in every
+language. Host code can also add a diagnostic message through `record_diagnostic`.
 
 ## Configure a database path
 
@@ -300,16 +320,17 @@ ish-server logs --db ./data/traces.db
 
 ## Attach persistence to an agent
 
-Pass the persistence store into agent runs:
+Pass the store's handle to agent runs with the `persistence_handle` member of
+`AgentRunRequest`:
 
 | SDK | Setting |
 | --- | --- |
-| Python | `Agent(persistence=store)` |
-| TypeScript | `persistence_handle: store.handle` |
-| Go | `AgentRequest.PersistenceHandle: &store.Handle` (a `*string`) |
-| C# | `AgentRequest.PersistenceHandle = store.Handle` |
-| Java | `.persistenceHandle(store.handle())` |
+| Python | `AgentRunRequest(persistence_handle=store.handle_id())` |
+| TypeScript | `persistence_handle: store.handleId()` |
+| Rust | `persistence_handle: Some(store.handle_id()?.to_string())` |
+| Go | `AgentRunRequest.PersistenceHandle: &handle` with `handle, err := store.HandleID()` (a `*string`) |
+| C# | `PersistenceHandle = store.HandleId()` |
+| Java | `.withPersistenceHandle(store.handleId())` |
 
-Call `flush()` or the durable-acknowledgment method directly when custom
-tooling requires an explicit commit barrier before handing off work across
-processes.
+Call `flush` or `await_durable_ack` directly when custom tooling requires an
+explicit commit barrier before handing off work across processes.

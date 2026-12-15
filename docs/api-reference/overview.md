@@ -10,12 +10,12 @@ import TabItem from '@theme/TabItem';
 
 # Native interface (advanced)
 
-ISH has a Rust crate (`ish-harness`, re-exporting `ish-core`) and SDKs for
-Python, TypeScript, Go, C#, and Java. All five non-Rust SDKs are generated from
-the Rust core's published specs and call the same stable C ABI
-(`sdks/c/include/ish.h`). The C ABI is also usable directly from C. In 0.1.5 it
-is version 3.0 and registers 473 operations, each with a published request
-schema.
+ISH has a Rust crate (`ish-harness`) and SDKs for Python, TypeScript, Go, C#,
+and Java. All six SDKs are generated from the same description of the Rust
+core's operations. The Python, TypeScript, Go, C#, and Java SDKs call the same
+stable C ABI (`sdks/c/include/ish.h`); the Rust SDK calls `ish-core` in
+process. The C ABI is also usable directly from C. In 0.1.6 it is version 4.0
+and accepts 491 operations, each with a published request and response schema.
 
 Each SDK exposes the same runtime operations through language-specific types
 and callback conventions. The conformance catalog documents which shared
@@ -28,9 +28,12 @@ schema of the `agent.run` operation. None of them needs a model provider.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import abi_schema
+from ish import AbiSchemaRequest
 
-print(abi_schema(operation="agent.run"))
+version = client.abi_version()
+print(f"ABI {version.major}.{version.minor}")
+schema = client.abi_schema(AbiSchemaRequest(operation="agent.run"))
+print(schema.schema)
 ```
 
   </TabItem>
@@ -39,11 +42,11 @@ print(abi_schema(operation="agent.run"))
 ```typescript
 import { IshClient } from "ish-harness";
 
-const client = new IshClient();
+const client = IshClient.open({});
 try {
-  const { major, minor } = client.abiVersion;
+  const { major, minor } = client.abiVersion();
   console.log(`ABI ${major}.${minor}`);
-  console.log(client.abiSchema({ operation: "agent.run" }));
+  console.log(client.abiSchema({ operation: "agent.run" }).schema);
 } finally {
   client.close();
 }
@@ -53,11 +56,18 @@ try {
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::ish_invoke_json;
+use ish_harness::{AbiSchemaRequest, ClientOptions, IshClient};
 
-fn main() {
-    let schema = ish_invoke_json("abi.schema", r#"{"operation":"agent.run"}"#);
-    println!("{schema}");
+fn main() -> Result<(), ish_harness::Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let version = client.abi_version()?;
+    println!("ABI {}.{}", version.major, version.minor);
+    let schema = client.abi_schema(AbiSchemaRequest {
+        operation: Some("agent.run".into()),
+        ..Default::default()
+    })?;
+    println!("{:?}", schema.schema);
+    client.close()
 }
 ```
 
@@ -75,12 +85,17 @@ import (
 )
 
 func main() {
-	client, err := ish.NewClient("")
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
+	version, err := client.AbiVersion()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("ABI %d.%d\n", version.Major, version.Minor)
 	schema, err := client.AbiSchema(ish.AbiSchemaRequest{Operation: new("agent.run")})
 	if err != nil {
 		panic(err)
@@ -89,7 +104,6 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println("ABI", schema.AbiVersion)
 	fmt.Println(string(out))
 }
 ```
@@ -101,9 +115,10 @@ func main() {
 using System.Text.Json;
 using Ish.Harness;
 
-using var ish = new IshClient();
-var schema = ish.AbiSchema(new AbiSchemaRequest { Operation = "agent.run" });
-Console.WriteLine($"ABI {schema.AbiVersion}");
+using var client = IshClient.Open(new ClientOptions());
+var version = client.AbiVersion();
+Console.WriteLine($"ABI {version.Major}.{version.Minor}");
+var schema = client.AbiSchema(new AbiSchemaRequest { Operation = "agent.run" });
 Console.WriteLine(JsonSerializer.Serialize(schema.Schema));
 ```
 
@@ -111,15 +126,13 @@ Console.WriteLine(JsonSerializer.Serialize(schema.Schema));
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AbiSchemaRequest;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.*;
 
-public class SchemaCheck {
-  public static void main(String[] args) {
-    try (IshClient ish = new IshClient()) {
-      System.out.println(ish.abiSchema(AbiSchemaRequest.builder().operation("agent.run").build()).schema());
-    }
-  }
+try (var client = IshClient.open(new ClientOptions())) {
+  var version = client.abiVersion();
+  System.out.println("ABI " + version.major() + "." + version.minor());
+  var schema = client.abiSchema(new AbiSchemaRequest().withOperation("agent.run"));
+  System.out.println(schema.schema().orElseThrow());
 }
 ```
 
@@ -150,73 +163,116 @@ int main(void) {
 
 All SDKs and C ABI consumers connect to the same Rust runtime operation
 catalog. Inspect it with `abi.schema` and validate payloads with
-`abi.validate`. Every operation also has a typed method in each SDK, for
-example `AbiSchema` in Go and C# or `ops().abiSchema` in Java.
+`abi.validate`. Every operation also has one typed method on `IshClient` in
+each SDK, with one typed request and one typed response, for example
+`abi_schema` (Python and Rust), `abiSchema` (TypeScript and Java), or
+`AbiSchema` (Go and C#), and an async form of each.
 
 Most application code should use the typed SDK methods. The raw C interface and
 operation catalog are optional details for people building bindings or
 debugging integrations.
 
-## Host handler tables (`HostHandlers`)
+## Host handler maps
 
-An operation that calls back into your code, such as `a2a.message.send` or `acp.serve_rpc`, takes a `HostHandlers` table: one handler per name Rust dispatches to. `HostHandlers` is a generated class in every SDK (not a dictionary or map). Rust checks each name when you add it and never calls a name that is not in the table.
+An operation that calls back into your code, such as `a2a.message.send` or `acp.serve_rpc`, takes a map from handler name to `ToolHandler`: one handler per name Rust dispatches to (a `dict` in Python, an object in TypeScript, a `BTreeMap` in Rust, a `map` in Go, a `Dictionary` in C#, a `Map` in Java). Rust only dispatches to names you registered. The `host.handlers.add` operation (`host_handlers_add`) turns a list of names into the ordered table of handler names.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish.client import HostHandlers
+from ish import HostHandlersAddRequest, ToolHandler
 
-handlers = HostHandlers()
-handlers.add("echo", lambda payload: {"echo": payload})
-print(handlers.names)
+# One ToolHandler per name; the handler receives the name it was called by and the payload.
+handlers = {"echo": ToolHandler.blocking(lambda name, payload, cancellation: {"echo": payload})}
+table = client.host_handlers_add(HostHandlersAddRequest(table=[], names=list(handlers)))
+print(table.table)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { HostHandlers } from "ish-harness";
+import { ToolHandler } from "ish-harness";
 
-const handlers = new HostHandlers().add("echo", (payload) => ({ echo: payload }));
-console.log(handlers.names);
+// One ToolHandler per name; the handler receives the name it was called by and the payload.
+const handlers = { echo: ToolHandler.blocking((_name, payload) => ({ echo: payload })) };
+const { table } = client.hostHandlersAdd({ table: [], names: Object.keys(handlers) });
+console.log(table);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
-Rust passes handler closures to the operation directly.
+```rust
+use std::collections::BTreeMap;
+use ish_harness::{HostHandlersAddRequest, ToolHandler};
+
+// One ToolHandler per name; the handler receives the name it was called by and the payload.
+let handlers = BTreeMap::from([(
+    "echo".to_string(),
+    ToolHandler::blocking(|_name, payload, _cancel| Ok(serde_json::json!({ "echo": payload }))),
+)]);
+let response = client.host_handlers_add(HostHandlersAddRequest {
+    table: Some(vec![]),
+    names: Some(handlers.keys().cloned().collect()),
+    ..Default::default()
+})?;
+println!("{:?}", response.table);
+```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-handlers, err := ish.NewHostHandlers(nil)
-if err != nil {
-	log.Fatal(err)
+// One ToolHandler per name; the handler receives the name it was called by and the payload.
+handlers := map[string]ish.ToolHandler{
+	"echo": ish.BlockingToolHandler(func(ctx context.Context, name string, payload any) (any, error) {
+		return map[string]any{"echo": payload}, nil
+	}),
 }
-err = handlers.Add("echo", ish.HostFunc(func(ctx context.Context, payload map[string]any) (any, error) {
-	return map[string]any{"echo": payload}, nil
-}))
-fmt.Println(handlers.Names())
+names := make([]string, 0, len(handlers))
+for name := range handlers {
+	names = append(names, name)
+}
+response, err := client.HostHandlersAdd(ish.HostHandlersAddRequest{Table: []string{}, Names: names})
+if err != nil {
+	panic(err)
+}
+fmt.Println(response.Table)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-var handlers = new HostHandlers();
-handlers.Add("echo", (payload, _) => new Dictionary<string, object?> { ["echo"] = payload });
-Console.WriteLine(string.Join(", ", handlers.Names));
+using System.Text.Json;
+using Ish.Harness;
+
+// One ToolHandler per name; the handler receives the name it was called by and the payload.
+var handlers = new Dictionary<string, ToolHandler>
+{
+    ["echo"] = ToolHandler.Blocking((name, payload, cancel) => JsonSerializer.SerializeToElement(new { echo = payload })),
+};
+var response = client.HostHandlersAdd(new HostHandlersAddRequest { Table = [], Names = handlers.Keys.ToList() });
+Console.WriteLine(string.Join(", ", response.Table));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-var handlers = new HostHandlers()
-    .add("echo", payload -> Map.of("echo", payload));
-System.out.println(handlers.names());
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.*;
+import java.util.List;
+import java.util.Map;
+
+var mapper = new ObjectMapper();
+// One ToolHandler per name; the handler receives the name it was called by and the payload.
+var handlers = Map.of("echo", ToolHandler.blocking((name, payload, cancel) -> mapper.valueToTree(Map.of("echo", payload))));
+var response = client.hostHandlersAdd(new HostHandlersAddRequest()
+    .withTable(List.of())
+    .withNames(List.copyOf(handlers.keySet())));
+System.out.println(response.table());
 ```
 
   </TabItem>
@@ -248,14 +304,14 @@ Use the README for the SDK you are using as the primary API reference:
 
 ## Conformance scope
 
-- **ABI:** version 3.0, with 473 registered operations and 473 published
-  request schemas.
-- **Differential suite:** 232 shared cases across Rust, Python, TypeScript,
-  Go, C#, and Java (1,378 case-and-SDK pairs; seven cases run on a subset of
-  the SDKs).
-- **API inventories:** 2,614 Rust declarations and 11,096 public SDK
-  declarations (Python, TypeScript, Go, C#, and Java), all mapped with zero
-  unmapped items.
+- **ABI:** version 4.0, with 491 operations, each with a request and a
+  response schema.
+- **Differential suite:** 172 shared cases across Rust, Python, TypeScript,
+  Go, C#, and Java (1019 case-and-SDK pairs; five cases run on a subset of
+  the SDKs), as declared in the conformance README.
+- **API inventories:** the strict gate requires every Rust and SDK public
+  declaration to map to a portable contract or an explicit host-specific
+  contract, with zero unmapped items.
 
 The StorageConnector case covers connector-backed traces, spans, session
 messages, snapshot and approval-resume CAS transitions, checkpoint digest

@@ -11,96 +11,610 @@ import TabItem from '@theme/TabItem';
 
 A durable workflow can be one saved step or a pipeline with parallel branches,
 joins, bounded `map` work, JSON-based conditions, loops, approval gates, and
-cleanup after failure. Every SDK builds it with `DurableWorkflow`: you add steps
-and edges, then call `run` (`run_async` in Python, `runAsync` in TypeScript, and
-`RunAsync` in Go and C#; `runAsync` in Java).
+cleanup after failure. Every SDK describes it the same way: a `WorkflowGraph`
+request value that lists nodes and edges, plus a map from handler names to
+`ToolHandler` functions. You pass both to `DurableWorkflow.run_graph`
+(`runGraph` in TypeScript and Java, `RunGraph` in Go and C#), which also has an
+async form (`run_graph_async`, `runGraphAsync`, `RunGraphAsync`).
 
 Every SDK sends the same workflow description to the shared runtime. Routing,
 combining results, scheduling, loop limits, cleanup order, and replay are
-consistent across languages. Your callbacks perform the named work for each
+consistent across languages. Your handlers perform the named work for each
 step.
 
 Use this page when routes follow application rules or workflow state. If a step
-needs model reasoning, run an `Agent` inside that step and pass its structured
-result into the workflow condition. This keeps routing reproducible and
-inspectable while allowing model reasoning where it is useful.
+needs model reasoning, run an agent (`agent_run`) inside that step's handler and
+pass its structured result into the workflow condition. This keeps routing
+reproducible and inspectable while allowing model reasoning where it is useful.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Condition, DurableWorkflow
-
-# load, left, right, join, inspect_item, draft and verify are your step handlers.
-wf = (
-    DurableWorkflow("review-42", path="./data/review.db")
-    .entry("start")
-    .add_step("start", load)
-    .add_step("left", left)
-    .add_step("right", right)
-    .add_join_step("join", join)
-    .add_map_step("items", inspect_item, "items", "reports", max_concurrency=4)
-    .add_step("draft", draft)
-    .add_step("verify", verify)
-    .add_parallel("start", "left", "right")
-    .add_edge("left", "join").add_edge("right", "join")
-    .add_edge("join", "items").add_edge("items", "draft")
-    .add_edge("draft", "verify")
-    .add_conditional("verify", [{"when": Condition.lt("score", 0.8), "to": "draft"}], "END")
-    .set_reducer("reports", "append").set_reducer("score", "max")
-    .max_steps(20)
+from ish import (
+    ConditionalBranch,
+    ConditionalEdges,
+    ConditionCompare,
+    DurableWorkflow,
+    DurableWorkflowOptions,
+    GraphNode,
+    GraphNodeKind,
+    PersistenceCreateRequest,
+    StateReducer,
+    ToolHandler,
+    WorkflowGraph,
+    WorkflowGraphRunRequest,
 )
-result = await wf.run_async({})
+
+
+def step(fn):
+    return ToolHandler.blocking(lambda name, state, cancellation: fn(state))
+
+
+# Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+handlers = {
+    "load": step(lambda state: {"items": [1, 2, 3], "score": 0.5}),
+    "left": step(lambda state: {"left": True}),
+    "right": step(lambda state: {"right": True}),
+    "join": step(lambda state: {"joined": True}),
+    "inspect": step(lambda state: state["item"] * 2),
+    "draft": step(lambda state: {"score": state["score"] + 0.2}),
+    "verify": step(lambda state: {"verified": True}),
+}
+
+graph = WorkflowGraph(
+    entry="start",
+    max_steps=20,
+    nodes=[
+        GraphNode(id="start", handler="load"),
+        GraphNode(id="left", handler="left"),
+        GraphNode(id="right", handler="right"),
+        GraphNode(id="join", handler="join", join=True),
+        GraphNode(
+            id="items",
+            kind=GraphNodeKind.MAP_FAN_OUT,
+            handler="inspect",
+            items_path="items",
+            output_key="reports",
+            max_concurrency=4,
+        ),
+        GraphNode(id="draft", handler="draft", max_visits=5),
+        GraphNode(id="verify", handler="verify"),
+    ],
+    parallel_edges={"start": ["left", "right"]},
+    edges={"left": ["join"], "right": ["join"], "join": ["items"], "items": ["draft"], "draft": ["verify"]},
+    conditional_edges={
+        "verify": ConditionalEdges(
+            branches=[ConditionalBranch(when=ConditionCompare(op="lt", path="score", value=0.8), to="draft")],
+            default="END",
+        )
+    },
+    reducers={"reports": StateReducer.APPEND, "score": StateReducer.MAX},
+)
+
+workflow = DurableWorkflow.create(
+    client,
+    PersistenceCreateRequest(path="./data/review.db"),
+    DurableWorkflowOptions(workflow_id="review-42"),
+)
+try:
+    result = workflow.run_graph(WorkflowGraphRunRequest(graph=graph, initial_state={}), handlers)
+    print(result.status, result.executed_steps, result.state)
+finally:
+    workflow.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Condition, DurableWorkflow, IshClient } from "ish-harness";
+import { DurableWorkflow, ToolHandler, type WorkflowGraph } from "ish-harness";
 
-const client = new IshClient();
-// load, left, right, join, inspect, draft and verify are your step handlers: (input) => output.
-const wf = new DurableWorkflow(client, "review-42", { path: "./data/review.db" })
-  .entry("start")
-  .addStep("start", load).addStep("left", left).addStep("right", right)
-  .addJoinStep("join", join).addMapStep("items", inspect, "items", "reports", 4)
-  .addStep("draft", draft).addStep("verify", verify)
-  .addParallel("start", "left", "right")
-  .addEdge("left", "join").addEdge("right", "join")
-  .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
-  .addConditional("verify", [{ when: Condition.lt("score", 0.8).value, to: "draft" }], "END")
-  .setReducer("reports", "append").setReducer("score", "max").maxSteps(20);
-const result = await wf.runAsync({});
+type State = { score: number };
+const step = (fn: (state: any) => unknown) => ToolHandler.asynchronous(async (_name, state) => fn(state));
+
+// Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+const handlers = {
+  load: step(() => ({ items: [1, 2, 3], score: 0.5 })),
+  left: step(() => ({ left: true })),
+  right: step(() => ({ right: true })),
+  join: step(() => ({ joined: true })),
+  inspect: step((state: { item: number }) => state.item * 2),
+  draft: step((state: State) => ({ score: state.score + 0.2 })),
+  verify: step(() => ({ verified: true })),
+};
+
+const graph: WorkflowGraph = {
+  entry: "start",
+  max_steps: 20,
+  nodes: [
+    { id: "start", handler: "load" },
+    { id: "left", handler: "left" },
+    { id: "right", handler: "right" },
+    { id: "join", handler: "join", join: true },
+    { id: "items", kind: "map_fan_out", handler: "inspect", items_path: "items", output_key: "reports", max_concurrency: 4 },
+    { id: "draft", handler: "draft", max_visits: 5 },
+    { id: "verify", handler: "verify" },
+  ],
+  parallel_edges: { start: ["left", "right"] },
+  edges: { left: ["join"], right: ["join"], join: ["items"], items: ["draft"], draft: ["verify"] },
+  conditional_edges: {
+    verify: { branches: [{ when: { op: "lt", path: "score", value: 0.8 }, to: "draft" }], default: "END" },
+  },
+  reducers: { reports: "append", score: "max" },
+};
+
+const workflow = DurableWorkflow.create(
+  client,
+  { path: "./data/review.db" },
+  { workflowId: "review-42" },
+);
+try {
+  const result = await workflow.runGraphAsync({ graph, initial_state: {} }, handlers);
+  console.log(result.status, result.executed_steps, result.state);
+} finally {
+  workflow.close();
+}
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
-The Rust API uses typed workflow methods. See the [workflow API reference](../api-reference/primitives) for its names and signatures.
+```rust
+use std::collections::BTreeMap;
+use ish_harness::{ConditionCompare, Condition, ConditionalBranch, ConditionalEdges, DurableWorkflow, DurableWorkflowOptions, GraphNode, GraphNodeKind, Json, PersistenceCreateRequest, StateReducer, ToolHandler, WorkflowGraph, WorkflowGraphRunRequest};
+use serde_json::json;
+
+fn step(f: fn(Json) -> Json) -> ToolHandler {
+    ToolHandler::blocking(move |_name, state, _cancel| Ok(f(state)))
+}
+
+fn node(id: &str, handler: &str) -> GraphNode {
+    GraphNode {
+        id: Some(id.into()),
+        handler: Some(handler.into()),
+        ..Default::default()
+    }
+}
+
+// Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+let handlers = BTreeMap::from([
+    ("load".to_string(), step(|_| json!({ "items": [1, 2, 3], "score": 0.5 }))),
+    ("left".to_string(), step(|_| json!({ "left": true }))),
+    ("right".to_string(), step(|_| json!({ "right": true }))),
+    ("join".to_string(), step(|_| json!({ "joined": true }))),
+    ("inspect".to_string(), step(|state| json!(state["item"].as_i64().unwrap() * 2))),
+    ("draft".to_string(), step(|state| json!({ "score": state["score"].as_f64().unwrap() + 0.2 }))),
+    ("verify".to_string(), step(|_| json!({ "verified": true }))),
+]);
+
+let strings = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+let graph = WorkflowGraph {
+    entry: Some("start".into()),
+    max_steps: Some(20),
+    nodes: Some(vec![
+        node("start", "load"),
+        node("left", "left"),
+        node("right", "right"),
+        GraphNode { join: Some(true), ..node("join", "join") },
+        GraphNode {
+            kind: Some(GraphNodeKind::MAP_FAN_OUT),
+            items_path: Some("items".into()),
+            output_key: Some("reports".into()),
+            max_concurrency: Some(4),
+            ..node("items", "inspect")
+        },
+        GraphNode { max_visits: Some(5), ..node("draft", "draft") },
+        node("verify", "verify"),
+    ]),
+    parallel_edges: Some(BTreeMap::from([("start".to_string(), strings(&["left", "right"]))])),
+    edges: Some(BTreeMap::from([
+        ("left".to_string(), strings(&["join"])),
+        ("right".to_string(), strings(&["join"])),
+        ("join".to_string(), strings(&["items"])),
+        ("items".to_string(), strings(&["draft"])),
+        ("draft".to_string(), strings(&["verify"])),
+    ])),
+    conditional_edges: Some(BTreeMap::from([(
+        "verify".to_string(),
+        ConditionalEdges {
+            branches: Some(vec![ConditionalBranch {
+                when: Some(Condition::Compare(ConditionCompare {
+                    op: Some("lt".into()),
+                    path: Some("score".into()),
+                    value: Some(json!(0.8)),
+                })),
+                to: Some("draft".into()),
+            }]),
+            default: Some("END".into()),
+        },
+    )])),
+    reducers: Some(BTreeMap::from([
+        ("reports".to_string(), StateReducer::APPEND),
+        ("score".to_string(), StateReducer::MAX),
+    ])),
+    ..Default::default()
+};
+
+let workflow = DurableWorkflow::create(
+    &client,
+    PersistenceCreateRequest {
+        path: Some("./data/review.db".into()),
+        ..Default::default()
+    },
+    DurableWorkflowOptions {
+        workflow_id: Some("review-42".into()),
+    },
+)?;
+let result = workflow.run_graph(
+    WorkflowGraphRunRequest {
+        graph: Some(graph),
+        initial_state: Some(json!({})),
+        ..Default::default()
+    },
+    handlers,
+    None,
+    None,
+)?;
+println!("{:?} {} {}", result.status, result.executed_steps, result.state);
+workflow.close()?;
+```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-// store is a persistence store (ish.NewPersistenceStore).
-// load, left, right, join, inspectItem, draft and verify are your step handlers (ish.ExecutorHandler).
-wf, err := ish.NewDurableWorkflow(client, "review-42", ish.PersistenceCreateRequest{}, store)
+// Numbers arrive as json.Number so that large integers stay exact.
+number := func(value any) float64 {
+	f, _ := value.(json.Number).Float64()
+	return f
+}
+step := func(fn func(state any) any) ish.ToolHandler {
+	return ish.BlockingToolHandler(func(ctx context.Context, name string, state any) (any, error) {
+		return fn(state), nil
+	})
+}
+
+// Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+handlers := map[string]ish.ToolHandler{
+	"load":  step(func(any) any { return map[string]any{"items": []any{1, 2, 3}, "score": 0.5} }),
+	"left":  step(func(any) any { return map[string]any{"left": true} }),
+	"right": step(func(any) any { return map[string]any{"right": true} }),
+	"join":  step(func(any) any { return map[string]any{"joined": true} }),
+	"inspect": step(func(state any) any { return number(state.(map[string]any)["item"]) * 2 }),
+	"draft": step(func(state any) any {
+		return map[string]any{"score": number(state.(map[string]any)["score"]) + 0.2}
+	}),
+	"verify": step(func(any) any { return map[string]any{"verified": true} }),
+}
+
+graph := ish.WorkflowGraph{
+	Entry:    new("start"),
+	MaxSteps: new(int64(20)),
+	Nodes: []ish.GraphNode{
+		{Id: new("start"), Handler: new("load")},
+		{Id: new("left"), Handler: new("left")},
+		{Id: new("right"), Handler: new("right")},
+		{Id: new("join"), Handler: new("join"), Join: new(true)},
+		{
+			Id:             new("items"),
+			Kind:           new(ish.GraphNodeKindMapFanOut),
+			Handler:        new("inspect"),
+			ItemsPath:      new("items"),
+			OutputKey:      new("reports"),
+			MaxConcurrency: new(int64(4)),
+		},
+		{Id: new("draft"), Handler: new("draft"), MaxVisits: new(int64(5))},
+		{Id: new("verify"), Handler: new("verify")},
+	},
+	ParallelEdges: map[string][]string{"start": {"left", "right"}},
+	Edges: map[string][]string{
+		"left": {"join"}, "right": {"join"}, "join": {"items"}, "items": {"draft"}, "draft": {"verify"},
+	},
+	ConditionalEdges: map[string]ish.ConditionalEdges{
+		"verify": {
+			Branches: []ish.ConditionalBranch{{
+				When: ish.ConditionCompare{Op: new(ish.ConditionCompareOpLt), Path: new("score"), Value: 0.8},
+				To:   new("draft"),
+			}},
+			Default: new("END"),
+		},
+	},
+	Reducers: map[string]ish.StateReducer{"reports": ish.StateReducerAppend, "score": ish.StateReducerMax},
+}
+
+workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+	Path: new("./data/review.db"),
+}, ish.DurableWorkflowOptions{WorkflowId: new("review-42")})
 if err != nil {
 	panic(err)
 }
-defer wf.Close()
-wf.Entry("start").
-	AddStep("start", load, nil).AddStep("left", left, nil).AddStep("right", right, nil).
-	AddJoinStep("join", join, nil).
-	AddMapStep("items", inspectItem, "items", "reports", 4, nil).
-	AddStep("draft", draft, nil).AddStep("verify", verify, nil).
-	AddParallel("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join").
-	AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify").
-	AddConditional("verify", []ish.ConditionalBranch{{When: ish.ConditionLt("score", 0.8), To: "draft"}}, "END").
-	SetReducer("reports", ish.StateReducerAppend).SetReducer("score", ish.StateReducerMax).
-	MaxSteps(20)
-result, err := wf.Run(ctx, map[string]any{})
+defer workflow.Close()
+
+result, err := workflow.RunGraph(context.Background(), ish.WorkflowGraphRunRequest{
+	Graph:        &graph,
+	InitialState: map[string]any{},
+}, handlers, nil)
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Status, result.ExecutedSteps, result.State)
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text.Json;
+using Ish.Harness;
+
+ToolHandler Step(Func<JsonElement, object> fn) =>
+    ToolHandler.Blocking((name, state, cancel) => JsonSerializer.SerializeToElement(fn(state)));
+
+// Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+var handlers = new Dictionary<string, ToolHandler>
+{
+    ["load"] = Step(_ => new { items = new[] { 1, 2, 3 }, score = 0.5 }),
+    ["left"] = Step(_ => new { left = true }),
+    ["right"] = Step(_ => new { right = true }),
+    ["join"] = Step(_ => new { joined = true }),
+    ["inspect"] = Step(state => state.GetProperty("item").GetDouble() * 2),
+    ["draft"] = Step(state => new { score = state.GetProperty("score").GetDouble() + 0.2 }),
+    ["verify"] = Step(_ => new { verified = true }),
+};
+
+var graph = new WorkflowGraph
+{
+    Entry = "start",
+    MaxSteps = 20,
+    Nodes =
+    [
+        new GraphNode { Id = "start", Handler = "load" },
+        new GraphNode { Id = "left", Handler = "left" },
+        new GraphNode { Id = "right", Handler = "right" },
+        new GraphNode { Id = "join", Handler = "join", Join = true },
+        new GraphNode
+        {
+            Id = "items",
+            Kind = GraphNodeKind.MapFanOut,
+            Handler = "inspect",
+            ItemsPath = "items",
+            OutputKey = "reports",
+            MaxConcurrency = 4,
+        },
+        new GraphNode { Id = "draft", Handler = "draft", MaxVisits = 5 },
+        new GraphNode { Id = "verify", Handler = "verify" },
+    ],
+    ParallelEdges = new Dictionary<string, IReadOnlyList<string>> { ["start"] = ["left", "right"] },
+    Edges = new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["left"] = ["join"], ["right"] = ["join"], ["join"] = ["items"], ["items"] = ["draft"], ["draft"] = ["verify"],
+    },
+    ConditionalEdges = new Dictionary<string, ConditionalEdges>
+    {
+        ["verify"] = new ConditionalEdges
+        {
+            Branches =
+            [
+                new ConditionalBranch
+                {
+                    When = new ConditionCompare
+                    {
+                        Op = ConditionCompareOp.Lt,
+                        Path = "score",
+                        Value = JsonSerializer.SerializeToElement(0.8),
+                    },
+                    To = "draft",
+                },
+            ],
+            Default = "END",
+        },
+    },
+    Reducers = new Dictionary<string, StateReducer>
+    {
+        ["reports"] = StateReducer.Append,
+        ["score"] = StateReducer.Max,
+    },
+};
+
+using var workflow = DurableWorkflow.Create(
+    client,
+    new PersistenceCreateRequest { Path = "./data/review.db" },
+    new DurableWorkflowOptions { WorkflowId = "review-42" });
+var result = workflow.RunGraph(
+    new WorkflowGraphRunRequest { Graph = graph, InitialState = JsonSerializer.SerializeToElement(new { }) },
+    handlers);
+Console.WriteLine($"{result.Status} {result.ExecutedSteps} {result.State}");
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.*;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+var mapper = new ObjectMapper();
+Function<Function<JsonNode, Object>, ToolHandler> step = fn ->
+    ToolHandler.blocking((name, state, cancel) -> mapper.valueToTree(fn.apply(state)));
+
+// Each handler receives the workflow state (a map step also receives item and index) and returns state to merge.
+var handlers = Map.of(
+    "load", step.apply(state -> Map.of("items", List.of(1, 2, 3), "score", 0.5)),
+    "left", step.apply(state -> Map.of("left", true)),
+    "right", step.apply(state -> Map.of("right", true)),
+    "join", step.apply(state -> Map.of("joined", true)),
+    "inspect", step.apply(state -> state.get("item").asInt() * 2),
+    "draft", step.apply(state -> Map.of("score", state.get("score").asDouble() + 0.2)),
+    "verify", step.apply(state -> Map.of("verified", true)));
+
+var graph = new WorkflowGraph()
+    .withEntry("start")
+    .withMaxSteps(20L)
+    .withNodes(List.of(
+        new GraphNode().withId("start").withHandler("load"),
+        new GraphNode().withId("left").withHandler("left"),
+        new GraphNode().withId("right").withHandler("right"),
+        new GraphNode().withId("join").withHandler("join").withJoin(true),
+        new GraphNode()
+            .withId("items")
+            .withKind(GraphNodeKind.MAP_FAN_OUT)
+            .withHandler("inspect")
+            .withItemsPath("items")
+            .withOutputKey("reports")
+            .withMaxConcurrency(4L),
+        new GraphNode().withId("draft").withHandler("draft").withMaxVisits(5L),
+        new GraphNode().withId("verify").withHandler("verify")))
+    .withParallelEdges(Map.of("start", List.of("left", "right")))
+    .withEdges(Map.of(
+        "left", List.of("join"),
+        "right", List.of("join"),
+        "join", List.of("items"),
+        "items", List.of("draft"),
+        "draft", List.of("verify")))
+    .withConditionalEdges(Map.of("verify", new ConditionalEdges()
+        .withBranches(List.of(new ConditionalBranch()
+            .withWhen(new ConditionCompare()
+                .withOp(ConditionCompareOp.LT)
+                .withPath("score")
+                .withValue(mapper.valueToTree(0.8)))
+            .withTo("draft")))
+        .withDefault("END")))
+    .withReducers(Map.of("reports", StateReducer.APPEND, "score", StateReducer.MAX));
+
+try (var workflow = DurableWorkflow.create(
+    client,
+    new PersistenceCreateRequest().withPath("./data/review.db"),
+    new DurableWorkflowOptions().withWorkflowId("review-42"))) {
+  var result = workflow.runGraph(
+      new WorkflowGraphRunRequest().withGraph(graph).withInitialState(mapper.createObjectNode()),
+      handlers,
+      null);
+  System.out.println(result.status() + " " + result.executedSteps() + " " + result.state());
+}
+```
+
+  </TabItem>
+</Tabs>
+
+An agent run is a separate primitive for autonomous model/tool loops. It does not
+force agent behavior into a fixed graph. Choose a workflow when application
+code must define the control flow.
+
+## One workflow shape in every SDK
+
+The graph above is the same value in every SDK. The parallel branch outputs are
+merged in declaration order, map output preserves item order, and the condition
+loops through `draft` until the score reaches the threshold or `max_steps` stops
+execution. Every step needs an outgoing edge; route the last step to `END`.
+
+A handler receives the workflow state and returns a JSON value that Rust merges
+into the state (through the reducer you named for a key). A map step runs its
+handler once per item, with the state plus the `item` and its `index`. Each
+`ToolHandler` receives the handler name as its first argument, so one function
+can serve several names. Pass a `fallback` handler to `run_graph` to serve names
+that are not in the map.
+
+You can also build the same graph one operation at a time with the
+`WorkflowGraphBuilder` class (`create`, `add_node`, `add_edge`, `add_parallel`,
+`add_conditional`, `set_reducer`, `configure`, `build`), and check a graph before
+running it with `validate_graph`.
+
+## Conditions, joins, bounded execution
+
+Conditions are JSON predicates, not host callbacks. Supported operators are `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `starts_with`, `exists`, `is_empty`, `all`, `any`, and `not`. A conditional's branches are checked in order, then its default edge is followed. State reducers are `append`, `sum`, `max`, `min`, `replace`, and `merge_object`; Rust merges parallel results in declared edge order. Map steps read an array at `items_path`, limit active callbacks to `max_concurrency`, and store results at `output_key` in input order.
+
+Use `max_steps` and per-step `max_visits` to stop loops that run too long. A step can require approval (`requires_approval`) or name a cleanup handler (`compensate`). If the workflow fails, `compensate_on_failure` runs configured cleanup handlers in reverse completion order, including successful sibling branches. If cleanup also fails, the error reports both the original failure and cleanup failures. Cleanup is best effort; use request IDs or status checks to make retries of external actions safe.
+
+## Persistence, connectors, replay
+
+A workflow runs against a persistence store: a SQLite path, an in-memory
+store (`PersistenceCreateRequest` mode `Memory`), or an existing
+`PersistenceStore` (for example one from `open_persistence_connector`).
+`DurableWorkflow.create` makes the store from a `PersistenceCreateRequest`;
+`DurableWorkflow.borrow` runs a workflow on a store you already hold, given its
+handle ID. Closing a borrowed workflow does not close that caller-owned store.
+Reusing the same workflow ID and store reuses completed step results without
+calling their handlers again.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import DurableWorkflow, DurableWorkflowOptions, PersistenceCreateRequest, PersistenceStore
+
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/review.db"))
+workflow = DurableWorkflow.borrow(client, store.handle_id(), DurableWorkflowOptions(workflow_id="review-42"))
+# Closing the workflow leaves the store open for other workflows.
+workflow.close()
+store.close()
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { DurableWorkflow, PersistenceStore } from "ish-harness";
+
+const store = PersistenceStore.create(
+  client,
+  { path: "./data/review.db" },
+);
+const workflow = DurableWorkflow.borrow(
+  client,
+  store.handleId(),
+  { workflowId: "review-42" },
+);
+// Closing the workflow leaves the store open for other workflows.
+workflow.close();
+store.close();
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::{DurableWorkflow, DurableWorkflowOptions, PersistenceCreateRequest, PersistenceStore};
+
+let store = PersistenceStore::create(
+    &client,
+    PersistenceCreateRequest {
+        path: Some("./data/review.db".into()),
+        ..Default::default()
+    },
+)?;
+let workflow = DurableWorkflow::borrow(
+    &client,
+    store.handle_id()?,
+    DurableWorkflowOptions {
+        workflow_id: Some("review-42".into()),
+    },
+);
+// Closing the workflow leaves the store open for other workflows.
+workflow.close()?;
+store.close()?;
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/review.db")})
+if err != nil {
+	panic(err)
+}
+defer store.Close()
+handle, err := store.HandleID()
+if err != nil {
+	panic(err)
+}
+workflow := ish.BorrowDurableWorkflow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("review-42")})
+// Closing the workflow leaves the store open for other workflows.
+defer workflow.Close()
 ```
 
   </TabItem>
@@ -109,20 +623,9 @@ result, err := wf.Run(ctx, map[string]any{})
 ```csharp
 using Ish.Harness;
 
-// store is a PersistenceStore; initialState and runNamedStep (a StepHandler) are yours.
-using var wf = new DurableWorkflow(ish, "review-42", store)
-    .Entry("start")
-    .AddStep("start", s => runNamedStep("load", s))
-    .AddStep("left", s => runNamedStep("left", s)).AddStep("right", s => runNamedStep("right", s))
-    .AddJoinStep("join", s => runNamedStep("join", s))
-    .AddMapStep("items", s => runNamedStep("inspect", s), "items", "reports", 4)
-    .AddStep("draft", s => runNamedStep("draft", s)).AddStep("verify", s => runNamedStep("verify", s))
-    .AddParallel("start", "left", "right").AddEdge("left", "join").AddEdge("right", "join")
-    .AddEdge("join", "items").AddEdge("items", "draft").AddEdge("draft", "verify")
-    .AddConditional("verify", [new ConditionalBranch { When = Condition.Lt("score", 0.8), To = "draft" }], "END")
-    .SetReducer("reports", StateReducer.Append).SetReducer("score", StateReducer.Max)
-    .MaxSteps(20);
-var result = wf.Run(initialState);
+using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/review.db" });
+using var workflow = DurableWorkflow.Borrow(client, store.HandleId(), new DurableWorkflowOptions { WorkflowId = "review-42" });
+// Disposing the workflow leaves the store open for other workflows.
 ```
 
   </TabItem>
@@ -130,76 +633,19 @@ var result = wf.Run(initialState);
 
 ```java
 import io.github.ishharness.*;
-import java.util.List;
-import java.util.Map;
 
-// ish is an IshClient and store a PersistenceStore. load, left, right, join, inspect,
-// draft and verify are your step handlers (Callbacks.JsonHandler: input -> output).
-try (var wf = new DurableWorkflow(ish, "review-42", store)) {
-  wf.entry("start")
-      .addStep("start", load, null).addStep("left", left, null).addStep("right", right, null)
-      .addJoinStep("join", join, null)
-      .addMapStep("items", inspect, "items", "reports", 4L, null)
-      .addStep("draft", draft, null).addStep("verify", verify, null)
-      .addParallel("start", "left", "right").addEdge("left", "join").addEdge("right", "join")
-      .addEdge("join", "items").addEdge("items", "draft").addEdge("draft", "verify")
-      .addConditional("verify",
-          List.of(ConditionalBranch.builder().when(Condition.lt("score", 0.8)).to("draft").build()), "END")
-      .setReducer("reports", StateReducer.APPEND).setReducer("score", StateReducer.MAX)
-      .maxSteps(20);
-  var result = wf.run(Map.of());
+try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/review.db"));
+     var workflow = DurableWorkflow.borrow(client, store.handleId(), new DurableWorkflowOptions().withWorkflowId("review-42"))) {
+  // Closing the workflow leaves the store open for other workflows.
 }
 ```
 
   </TabItem>
 </Tabs>
 
-An `Agent` is a separate primitive for autonomous model/tool loops. It does not
-force agent behavior into a fixed graph. Choose a workflow when application
-code must define the control flow.
-
-## One workflow shape in every SDK
-
-The builders above create the same workflow. The parallel branch outputs are
-merged in declaration order, map output preserves item order, and the condition
-loops through `draft` until the score reaches the threshold or `max_steps` stops
-execution. Every step needs an outgoing edge; route the last step to `END`.
-
-The snippets show the builder shape. `initial_state` / `initialState` and
-`run_named_step` / `runNamedStep` are application values: the initial JSON
-state and a handler that receives the step's handler name and input. In Go, C#,
-and Java, `store` is a persistence store and `ish` / `client` is the SDK client.
-You can also register a callback per handler name instead of one shared
-handler.
-
-## Conditions, joins, bounded execution
-
-Conditions are JSON predicates, not host callbacks. Supported operators are `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `starts_with`, `exists`, `is_empty`, `all`, `any`, and `not`. A conditional's branches are checked in order, then its default edge is followed. State reducers are `append`, `sum`, `max`, `min`, `replace`, and `merge_object`; Rust merges parallel results in declared edge order. Map steps read an array at `items_path`, limit active callbacks to `max_concurrency`, and store results at `output_key` in input order.
-
-Use `max_steps` and per-step `max_visits` to stop loops that run too long. A step can require approval or name a cleanup handler. If the workflow fails, `compensate_on_failure` runs configured cleanup handlers in reverse completion order, including successful sibling branches. If cleanup also fails, the error reports both the original failure and cleanup failures. Cleanup is best effort; use request IDs or status checks to make retries of external actions safe.
-
-## Persistence, connectors, replay
-
-A workflow runs against a persistence store: a SQLite path, an in-memory
-store, or an existing `PersistenceStore` (for example from `open_storage_connector`). Every SDK
-builds the workflow with `DurableWorkflow` over a path, or borrows a store
-(`persistence=` in Python, the `persistence` option in TypeScript, the
-`persistence` argument of `ish.NewDurableWorkflow` in Go, and a `PersistenceStore`
-in place of the request in the C# and Java constructors). When a caller
-passes a store, closing the workflow does not close that caller-owned store.
-Reusing the same workflow ID and store reuses completed step results without
-calling their handlers again.
-
 A `StorageConnector` lets an application keep those records in PostgreSQL, SQL
 Server, Redis, or another database it operates. Its conditional update must be
 one atomic database operation so two workers cannot claim the same work. See
-[Custom Storage Connectors](../persistence/enterprise-sql). In Python:
-
-```python
-from ish import DurableWorkflow, IshClient
-
-store = IshClient().open_storage_connector(my_connector)
-workflow = DurableWorkflow("review-42", persistence=store).entry("load")
-```
+[Custom Storage Connectors](../persistence/enterprise-sql).
 
 Keep callbacks limited to a step's work. They do not choose branches, evaluate predicates, reduce state, or decide whether a completed step should replay.

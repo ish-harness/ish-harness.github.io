@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Model Providers
 
-An agent uses a model to decide what to say or which tool to call. ISH provides one model interface for supported providers and lets you configure an ordered fallback with `ModelCascade`.
+An agent uses a model to decide what to say or which tool to call. ISH provides one model interface for supported providers and lets you configure an ordered fallback with the `providers` list of a model configuration (`ModelConfig`).
 
 You can also supply a host callback for tests or custom providers. The language SDKs use the shared Rust model request and response handling.
 
@@ -17,92 +17,76 @@ You can also supply a host callback for tests or custom providers. The language 
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest, ModelCascade, ModelProviders
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, ModelConfigProvidersItem
 
-async def main() -> None:
-    providers = ModelProviders()
-    cascade = ModelCascade([
-        providers.openai_chat(model="gpt-4o-mini"),
-        providers.anthropic(model="claude-sonnet-4-6"),
-        providers.gemini(model="gemini-2.5-flash"),
-    ])
-
-    # Or connect directly to a custom OpenAI-compatible endpoint:
-    # model = providers.openai_compatible(
-    #     model="Qwen/Qwen2.5-72B-Instruct",
-    #     base_url="http://localhost:8000/v1",
-    #     api_key="local-token",
-    # )
-
-    agent = Agent(request=AgentRequest(agent_name="assistant", model=cascade, instructions="Be concise."))
-    result = await agent.run_async("Explain failover cascades in one sentence.")
-    print(result.content)
-
-asyncio.run(main())
+model = ModelConfig(providers=[
+    ModelConfigProvidersItem(provider="openai_chat", model="gpt-4o-mini"),
+    ModelConfigProvidersItem(provider="anthropic", model="claude-sonnet-4-6"),
+    ModelConfigProvidersItem(provider="gemini", model="gemini-2.5-flash"),
+])
+request = AgentRunRequest(
+    agent_name="assistant",
+    model=model,
+    system_prompt="Be concise.",
+    user_prompt="Explain failover cascades in one sentence.",
+)
+response = client.agent_run(request, AgentHandlers())
+print(response.content)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ModelCascade, IshClient } from "ish-harness";
-
-const ish = new IshClient();
-
-const cascade = new ModelCascade([
-  { provider: "openai_chat", name: "gpt-4o-mini" },
-  { provider: "anthropic", name: "claude-sonnet-4-6" },
-  { provider: "gemini", name: "gemini-2.5-flash" },
-]);
-
-const agent = new Agent(ish, {
+const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const response = client.agentRun({
   agent_name: "assistant",
-  model: cascade,
-  instructions: "Be concise.",
-});
-const result = await agent.runAsync("Explain failover cascades in one sentence.");
-console.log(result.content);
+  model: {
+    providers: [
+      { provider: "openai_chat", model: "gpt-4o-mini" },
+      { provider: "anthropic", model: "claude-sonnet-4-6" },
+      { provider: "gemini", model: "gemini-2.5-flash" },
+    ],
+  },
+  system_prompt: "Be concise.",
+  user_prompt: "Explain failover cascades in one sentence.",
+}, handlers);
+console.log(response.content);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::models::model_backend_from_config;
-use ish_harness::Agent;
-use serde_json::json;
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, ModelConfigProvidersItem};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cascade = model_backend_from_config(
-        &json!({
-            "providers": [
-                { "provider": "openai_chat", "name": "gpt-4o-mini" },
-                { "provider": "anthropic", "name": "claude-sonnet-4-6" },
-                { "provider": "gemini", "name": "gemini-2.5-flash" }
-            ]
-        }),
-        None,
-    )?;
-
-    let agent = Agent::builder(cascade)
-        .name("assistant")
-        .instructions("Be concise.")
-        .build()?;
-
-    let result = agent.run("Explain failover cascades in one sentence.").await?;
-    println!("{}", result.content);
-    Ok(())
-}
+let provider = |provider: &str, model: &str| ModelConfigProvidersItem {
+    provider: Some(provider.into()),
+    model: Some(model.into()),
+    ..Default::default()
+};
+let request = AgentRunRequest {
+    agent_name: Some("assistant".into()),
+    model: Some(ModelConfig {
+        providers: Some(vec![
+            provider("openai_chat", "gpt-4o-mini"),
+            provider("anthropic", "claude-sonnet-4-6"),
+            provider("gemini", "gemini-2.5-flash"),
+        ]),
+        ..Default::default()
+    }),
+    system_prompt: Some("Be concise.".into()),
+    user_prompt: Some("Explain failover cascades in one sentence.".into()),
+    ..Default::default()
+};
+let response = client.agent_run(request, AgentHandlers::default(), None)?;
+println!("{}", response.content);
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
 import (
 	"context"
 	"fmt"
@@ -110,28 +94,20 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil { panic(err) }
-	defer client.Close()
-
-	cascade, err := ish.NewModelCascade([]ish.ModelConfig{
-		{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		{Provider: new(ish.ModelConfigProviderAnthropic), Name: new("claude-sonnet-4-6")},
-		{Provider: new(ish.ModelConfigProviderGemini), Name: new("gemini-2.5-flash")},
-	})
-	if err != nil { panic(err) }
-	model, err := cascade.ToModelConfig()
-	if err != nil { panic(err) }
-
-	res, err := client.Run(context.Background(), ish.AgentRequest{
-		Model:        model,
-		SystemPrompt: new("Be concise."),
-		UserPrompt:   new("Explain failover cascades in one sentence."),
-	})
-	if err != nil { panic(err) }
-	fmt.Println(res.Content)
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName: new("assistant"),
+	Model: &ish.ModelConfig{Providers: []ish.ModelConfigProvidersItem{
+		{Provider: new(ish.ModelConfigProvidersItemProviderOpenaiChat), Model: new("gpt-4o-mini")},
+		{Provider: new(ish.ModelConfigProvidersItemProviderAnthropic), Model: new("claude-sonnet-4-6")},
+		{Provider: new(ish.ModelConfigProvidersItemProviderGemini), Model: new("gemini-2.5-flash")},
+	}},
+	SystemPrompt: new("Be concise."),
+	UserPrompt:   new("Explain failover cascades in one sentence."),
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
 }
+fmt.Println(response.Content)
 ```
 
 </TabItem>
@@ -140,60 +116,167 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-
-var providers = new ModelProviders(ish);
-var cascade = new ModelCascade(
-[
-    providers.OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    providers.Anthropic(new ModelConfigRequest { Model = "claude-sonnet-4-6" }),
-    providers.Gemini(new ModelConfigRequest { Model = "gemini-2.5-flash" }),
-]);
-
-var result = ish.Run(new AgentRequest
+var response = client.AgentRun(new AgentRunRequest
 {
-    Model = cascade.ToModelConfig(),
+    AgentName = "assistant",
+    Model = new ModelConfig
+    {
+        Providers =
+        [
+            new ModelConfigProvidersItem { Provider = "openai_chat", Model = "gpt-4o-mini" },
+            new ModelConfigProvidersItem { Provider = "anthropic", Model = "claude-sonnet-4-6" },
+            new ModelConfigProvidersItem { Provider = "gemini", Model = "gemini-2.5-flash" },
+        ],
+    },
     SystemPrompt = "Be concise.",
     UserPrompt = "Explain failover cascades in one sentence.",
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+}, new AgentHandlers());
+Console.WriteLine(response.Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.ModelConfigProvidersItem;
-import io.github.ishharness.ModelConfigProvidersItemProvider;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelCascade;
+import io.github.ishharness.*;
 import java.util.List;
 
-public class ModelProvidersExample {
-  public static void main(String[] args) {
-    try (var ish = new IshClient()) {
-      var cascade =
-          new ModelCascade(List.of(
-                  provider(ModelConfigProvidersItemProvider.OPENAI_CHAT, "gpt-4o-mini"),
-                  provider(ModelConfigProvidersItemProvider.ANTHROPIC, "claude-sonnet-4-6"),
-                  provider(ModelConfigProvidersItemProvider.GEMINI, "gemini-2.5-flash")));
+var model = new ModelConfig().withProviders(List.of(
+    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.OPENAI_CHAT).withModel("gpt-4o-mini"),
+    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.ANTHROPIC).withModel("claude-sonnet-4-6"),
+    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.GEMINI).withModel("gemini-2.5-flash")));
+var request = new AgentRunRequest()
+    .withAgentName("assistant")
+    .withModel(model)
+    .withSystemPrompt("Be concise.")
+    .withUserPrompt("Explain failover cascades in one sentence.");
+System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+```
 
-      {
-        var request = new IshClient.AgentRequest("Explain failover cascades in one sentence.") .systemPrompt("Be concise.") .model(cascade.toModelConfig());
-        JsonNode result = ish.run(request);
-        System.out.println(result.path("content").asText());
-      }
-    }
-  }
+</TabItem>
+</Tabs>
 
-  static JsonNode provider(
-      ModelConfigProvidersItemProvider provider, String model) {
-    return new ObjectMapper().valueToTree(
-        ModelConfigProvidersItem.builder().provider(provider).model(model).build());
-  }
+To connect directly to a custom OpenAI-compatible endpoint, set `base_url` and `api_key` on the model configuration:
+
+<Tabs groupId="language">
+<TabItem value="python" label="Python" default>
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```python
+from ish import AgentHandlers, AgentRunRequest, ModelConfig
+
+model = ModelConfig(
+    provider="openai_chat",
+    name="Qwen/Qwen2.5-72B-Instruct",
+    base_url="http://localhost:8000/v1",
+    api_key="local-token",
+)
+response = client.agent_run(AgentRunRequest(model=model, user_prompt="Say hello."), AgentHandlers())
+print(response.content)
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```typescript
+const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const response = client.agentRun({
+  model: {
+    provider: "openai_chat",
+    name: "Qwen/Qwen2.5-72B-Instruct",
+    base_url: "http://localhost:8000/v1",
+    api_key: "local-token",
+  },
+  user_prompt: "Say hello.",
+}, handlers);
+console.log(response.content);
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```rust
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig};
+
+let request = AgentRunRequest {
+    model: Some(ModelConfig {
+        provider: Some("openai_chat".into()),
+        name: Some("Qwen/Qwen2.5-72B-Instruct".into()),
+        base_url: Some("http://localhost:8000/v1".into()),
+        api_key: Some("local-token".into()),
+        ..Default::default()
+    }),
+    user_prompt: Some("Say hello.".into()),
+    ..Default::default()
+};
+let response = client.agent_run(request, AgentHandlers::default(), None)?;
+println!("{}", response.content);
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```go
+import (
+	"context"
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	Model: &ish.ModelConfig{
+		Provider: new(ish.ModelConfigProviderOpenaiChat),
+		Name:     new("Qwen/Qwen2.5-72B-Instruct"),
+		BaseUrl:  new("http://localhost:8000/v1"),
+		ApiKey:   new("local-token"),
+	},
+	UserPrompt: new("Say hello."),
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
 }
+fmt.Println(response.Content)
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```csharp
+using Ish.Harness;
+
+var response = client.AgentRun(new AgentRunRequest
+{
+    Model = new ModelConfig
+    {
+        Provider = "openai_chat",
+        Name = "Qwen/Qwen2.5-72B-Instruct",
+        BaseUrl = "http://localhost:8000/v1",
+        ApiKey = "local-token",
+    },
+    UserPrompt = "Say hello.",
+}, new AgentHandlers());
+Console.WriteLine(response.Content);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+{/* ish:no-run: needs an OpenAI-compatible model server listening on localhost:8000 */}
+```java
+import io.github.ishharness.*;
+
+var model = new ModelConfig()
+    .withProvider(ModelConfigProvider.OPENAI_CHAT)
+    .withName("Qwen/Qwen2.5-72B-Instruct")
+    .withBaseUrl("http://localhost:8000/v1")
+    .withApiKey("local-token");
+var request = new AgentRunRequest().withModel(model).withUserPrompt("Say hello.");
+System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
 ```
 
 </TabItem>
@@ -201,82 +284,117 @@ public class ModelProvidersExample {
 
 ```mermaid
 flowchart LR
-    Agent -->|"ModelRequest"| Cascade["ModelCascade / Backend"]
+    Agent -->|"ModelRequest"| Cascade["Provider cascade / Backend"]
     Cascade -->|"OpenAI Chat / Responses"| OpenAI["OpenAI / Local / Gateway"]
     Cascade -->|"Messages API"| Anthropic["Anthropic Claude"]
     Cascade -->|"GenerateContent"| Gemini["Google Gemini"]
-    Cascade -->|"Offline / Test"| Host["Host callback / MockModel"]
+    Cascade -->|"Offline / Test"| Host["Host ModelHandler"]
 ```
 
 ## Model by name
 
-Give `model` (and `speculative_draft_model`) a plain model name. Rust resolves the provider and settings from the name, the same as a full model config. `ModelConfig.fromName` builds the same value explicitly.
+Build `model` (and `speculative_draft_model`) from a plain model name with `ModelConfig.from_name` (`fromName`, `FromName`, `ModelConfigFromName`). Rust resolves the provider and settings from the name, the same as a full model config.
 
 <Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ModelConfig
 
-agent = Agent(request=AgentRequest(agent_name="assistant", model="gpt-4o-mini"))
-same_model = ModelConfig.from_name("gpt-4o-mini")
+request = AgentRunRequest(agent_name="assistant", model=ModelConfig.from_name("gpt-4o-mini"), user_prompt="Say hello.")
+print(client.agent_run(request, AgentHandlers()).content)
 ```
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, ModelConfig } from "ish-harness";
+import { ModelConfig } from "ish-harness";
 
-const ish = new IshClient();
-const agent = new Agent(ish, { agent_name: "assistant", model: "gpt-4o-mini" });
-const sameModel = ModelConfig.fromName("gpt-4o-mini");
+const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const response = client.agentRun({
+  agent_name: "assistant",
+  model: ModelConfig.fromName("gpt-4o-mini"),
+  user_prompt: "Say hello.",
+}, handlers);
+console.log(response.content);
 ```
 
-  </TabItem>
-  <TabItem value="rust" label="Rust">
+</TabItem>
+<TabItem value="rust" label="Rust">
 
-Rust builds its model object directly (`OpenAIModel::new(...)`); names are resolved by the SDKs through the shared runtime.
+```rust
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig};
 
-  </TabItem>
-  <TabItem value="go" label="Go">
+let request = AgentRunRequest {
+    agent_name: Some("assistant".into()),
+    model: Some(ModelConfig::from_name("gpt-4o-mini")),
+    user_prompt: Some("Say hello.".into()),
+    ..Default::default()
+};
+let response = client.agent_run(request, AgentHandlers::default(), None)?;
+println!("{}", response.content);
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
 
 ```go
-system := "Answer briefly."
-agent := ish.NewAgent(client, ish.AgentRequest{
-	Model:        ish.ModelConfigFromName("gpt-4o-mini"),
-	SystemPrompt: &system,
-})
+import (
+	"context"
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+model := ish.ModelConfigFromName("gpt-4o-mini")
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:  new("assistant"),
+	Model:      &model,
+	UserPrompt: new("Say hello."),
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(response.Content)
 ```
 
-  </TabItem>
-  <TabItem value="csharp" label="C#">
+</TabItem>
+<TabItem value="csharp" label="C#">
 
 ```csharp
-var agent = new Agent(ish, new AgentRequest
+using Ish.Harness;
+
+var response = client.AgentRun(new AgentRunRequest
 {
+    AgentName = "assistant",
     Model = ModelConfig.FromName("gpt-4o-mini"),
-    SystemPrompt = "Answer briefly.",
-});
+    UserPrompt = "Say hello.",
+}, new AgentHandlers());
+Console.WriteLine(response.Content);
 ```
 
-  </TabItem>
-  <TabItem value="java" label="Java">
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-var request = new IshClient.AgentRequest("Say hello.")
-    .model("gpt-4o-mini");
-var sameModel = ModelConfig.fromName("gpt-4o-mini");
+import io.github.ishharness.*;
+
+var request = new AgentRunRequest()
+    .withAgentName("assistant")
+    .withModel(ModelConfig.fromName("gpt-4o-mini"))
+    .withUserPrompt("Say hello.");
+System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
 ```
 
-  </TabItem>
+</TabItem>
 </Tabs>
 
 ## Provider Architecture
 
 1. **Unified message history**: User, assistant, system, and tool-call turns use one normalized payload contract across providers.
-2. **Failover cascades**: `ModelCascade` configures an ordered list of providers handled natively by Rust, with retry and fallback semantics on transient failures.
-3. **Host callbacks and deterministic tests**: Every SDK supports offline, deterministic model providers: a host model callback in Python (`HostModelProvider`), TypeScript, Go, C#, and Java, and `MockModel` in Rust.
+2. **Failover cascades**: `ModelConfig.providers` configures an ordered list of providers handled natively by Rust, with retry and fallback semantics on transient failures.
+3. **Host callbacks and deterministic tests**: Every SDK supports offline, deterministic model providers through the same host model callback, a `ModelHandler` in the `model` member of `AgentHandlers`.
 
 ## Provider identifiers
 
@@ -300,7 +418,7 @@ the same default. Without the variable, it uses the provider's own endpoint.
 | `anthropic` | `ANTHROPIC_BASE_URL` |
 | `gemini` | `GEMINI_BASE_URL` |
 
-`ModelCascade` accepts an ordered list of these providers. The runtime applies
+`ModelConfig.providers` accepts an ordered list of these providers. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
 provider remains available.
 
@@ -312,83 +430,69 @@ model provider.
 
 ## Offline testing with host callbacks
 
-Run deterministic unit tests without network calls using a host-language model callback, or `MockModel` in Rust. The callback receives Rust's model request and returns a response with at least `content`:
+Run deterministic unit tests without network calls using a host-language model callback. The callback receives Rust's model request and returns a response with at least `content`:
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest, HostModelProvider, HostModelRequest, ModelResponse
+from ish import AgentHandlers, AgentRunRequest, ModelHandler, ModelResponse
 
-def generate(request: HostModelRequest) -> ModelResponse:
+
+def generate(request, chunks, cancellation):
     return ModelResponse(content="Fixed test response")
 
-async def main() -> None:
-    agent = Agent(request=AgentRequest(agent_name="tester", model_provider=HostModelProvider(generate)))
-    result = await agent.run_async("Check pipeline")
-    assert result.content == "Fixed test response"
 
-asyncio.run(main())
+handlers = AgentHandlers(model=ModelHandler.blocking(generate))
+response = client.agent_run(AgentRunRequest(agent_name="tester", user_prompt="Check pipeline"), handlers)
+assert response.content == "Fixed test response"
+print(response.content)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, HostModelProvider, IshClient } from "ish-harness";
+import { ModelHandler } from "ish-harness";
 
-const ish = new IshClient();
-
-const agent = new Agent(ish, {
-  agent_name: "tester",
-  model_provider: new HostModelProvider(() => ({ content: "Fixed test response" })),
-  instructions: "Be concise.",
-});
-const result = await agent.runAsync("Check pipeline");
-console.log(result.content);
+const handlers = {
+  tools: [],
+  workflows: [],
+  hostSubagents: [],
+  hostPersistence: {},
+  model: ModelHandler.blocking(() => ({ content: "Fixed test response" })),
+};
+const response = client.agentRun({ agent_name: "tester", user_prompt: "Check pipeline" }, handlers);
+if (response.content !== "Fixed test response") throw new Error("unexpected response");
+console.log(response.content);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use ish_harness::data_plane::types::ModelResponse;
-use ish_harness::{Agent, MockModel};
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelHandler, ModelResponse};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let response = ModelResponse {
-        content: Some("Fixed test response".to_string()),
-        tool_calls: vec![],
-        prompt_tokens: 0,
-        cached_prompt_tokens: 0,
-        cache_write_tokens: 0,
-        completion_tokens: 0,
-        reasoning_tokens: 0,
-        total_tokens: 0,
-        latency_ms: 0.0,
-        provider: None,
-        model: None,
-        estimated_cost_usd: None,
-        cost_rate_provenance: None,
-    };
-    let model = Arc::new(MockModel::new(vec![response]));
-    let agent = Agent::builder(model).name("tester").build()?;
-
-    let result = agent.run("Check pipeline").await?;
-    assert_eq!(result.content, "Fixed test response");
-    Ok(())
-}
+let handlers = AgentHandlers {
+    model: Some(ModelHandler::blocking(|_request, _chunks, _cancel| {
+        Ok(ModelResponse { content: Some("Fixed test response".into()), ..Default::default() })
+    })),
+    ..Default::default()
+};
+let request = AgentRunRequest {
+    agent_name: Some("tester".into()),
+    user_prompt: Some("Check pipeline".into()),
+    ..Default::default()
+};
+let response = client.agent_run(request, handlers, None)?;
+assert_eq!(response.content, "Fixed test response");
+println!("{}", response.content);
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
 import (
 	"context"
 	"fmt"
@@ -396,21 +500,20 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil { panic(err) }
-	defer client.Close()
-
-	res, err := client.Run(context.Background(), ish.AgentRequest{
-		UserPrompt: new("Check pipeline"),
-		// The host model callback answers every model turn.
-		ModelProvider: ish.NewHostModelProvider(ish.HostModelFunc(func(ctx context.Context, req ish.HostModelRequest) (ish.ModelResponse, error) {
-			return ish.ModelResponse{Content: new("Fixed test response")}, nil
-		}), nil),
-	})
-	if err != nil { panic(err) }
-	fmt.Println(res.Content)
+model := ish.BlockingModelHandler(func(ctx context.Context, request ish.HostModelRequest, chunks *ish.ModelChunks) (ish.ModelResponse, error) {
+	return ish.ModelResponse{Content: new("Fixed test response")}, nil
+})
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:  new("tester"),
+	UserPrompt: new("Check pipeline"),
+}, ish.AgentHandlers{Model: &model})
+if err != nil {
+	panic(err)
 }
+if response.Content != "Fixed test response" {
+	panic("unexpected response")
+}
+fmt.Println(response.Content)
 ```
 
 </TabItem>
@@ -419,39 +522,27 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-
-var result = ish.Run(new AgentRequest
+var handlers = new AgentHandlers
 {
-    UserPrompt = "Check pipeline",
-    // The host model callback answers every model turn.
-    ModelProvider = new HostModelProvider((_, _) => new ModelResponse { Content = "Fixed test response" }),
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+    Model = ModelHandler.Blocking((request, chunks, cancellationToken) => new ModelResponse { Content = "Fixed test response" }),
+};
+var response = client.AgentRun(new AgentRunRequest { AgentName = "tester", UserPrompt = "Check pipeline" }, handlers);
+if (response.Content != "Fixed test response") throw new Exception("unexpected response");
+Console.WriteLine(response.Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.HostModelHandler;
-import io.github.ishharness.HostModelProvider;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelResponse;
+import io.github.ishharness.*;
 
-public class OfflineModelExample {
-  public static void main(String[] args) {
-    try (var ish = new IshClient()) {
-      var request = new IshClient.AgentRequest("Check pipeline")
-          // The host model callback answers every model turn.
-          .modelProvider(new HostModelProvider((HostModelHandler) (req, cancellation) ->
-              ModelResponse.builder().content("Fixed test response").build()));
-      JsonNode result = ish.run(request);
-      System.out.println(result.path("content").asText());
-    }
-  }
-}
+var handlers = new AgentHandlers()
+    .withModel(ModelHandler.blocking((request, chunks, cancel) -> new ModelResponse().withContent("Fixed test response")));
+var request = new AgentRunRequest().withAgentName("tester").withUserPrompt("Check pipeline");
+var response = client.agentRun(request, handlers, null);
+if (!"Fixed test response".equals(response.content())) throw new IllegalStateException("unexpected response");
+System.out.println(response.content());
 ```
 
 </TabItem>
@@ -476,157 +567,160 @@ The [control plane](./control-plane.md) exposes `model.decide` as the authentica
 
 ### Polyglot usage
 
-Each SDK exposes a `DecisionsClient` that submits a decision request to the shared Rust runtime. Rust applications can use that same client directly; the C ABI also makes the operation available to native callers.
+Every SDK submits a decision request to the shared Rust runtime with `client.model_decide(request)` (`modelDecide`, `ModelDecide`); the C ABI makes the same operation available to native callers. A `DecisionsClient` holds the provider, model, `base_url`, and `api_key` as defaults (`DecisionsClientOptions`) for the requests you send through it.
 
-Every SDK can set the provider and model as client defaults (Python `DecisionsClient(defaults=DecisionsClientDefaults(...))`, TypeScript `new DecisionsClient(client, defaults)`) or pass them in each request.
+The examples pass `provider` and `model` in each `ModelDecideRequest`.
 
 Questions use Rust's tagged schema: `predicate` has `name` and `instructions`; `choice` adds a `choices` string array; `score` adds a `levels` string array. Answers are keyed by `name`.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```python
-from ish import DecisionsClient, DecisionsClientDefaults
+from ish import ModelDecideRequest, ModelDecideRequestQuestionsItem
 
-client = DecisionsClient(defaults=DecisionsClientDefaults(provider="openai", model="gpt-4o-mini"))
-result = client.decide("Should we deploy?", [
-    {"type": "predicate", "name": "safe", "instructions": "Is the build safe?"},
-    {"type": "choice", "name": "environment", "instructions": "Choose a target.", "choices": ["staging", "production"]},
-    {"type": "score", "name": "confidence", "instructions": "Rate confidence.", "levels": ["low", "medium", "high"]},
-])
-print(result["answers"])
+result = client.model_decide(ModelDecideRequest(
+    provider="openai",
+    model="gpt-4o-mini",
+    input="Should we deploy?",
+    questions=[
+        ModelDecideRequestQuestionsItem(type="predicate", name="safe", instructions="Is the build safe?"),
+        ModelDecideRequestQuestionsItem(type="choice", name="environment", instructions="Choose a target.", choices=["staging", "production"]),
+        ModelDecideRequestQuestionsItem(type="score", name="confidence", instructions="Rate confidence.", levels=["low", "medium", "high"]),
+    ],
+))
+for answer in result.answers:
+    print(answer.name, answer.answer)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```typescript
-import { DecisionsClient, IshClient } from "ish-harness";
-
-const ish = new IshClient();
-const decisions = new DecisionsClient(ish);
-try {
-  const result = decisions.decide({
-    provider: "openai",
-    model: "gpt-4o-mini",
-    input: "Should we deploy?",
-    questions: [
-      { type: "predicate", name: "safe", instructions: "Is the build safe?" },
-      { type: "choice", name: "environment", instructions: "Choose a target.", choices: ["staging", "production"] },
-      { type: "score", name: "confidence", instructions: "Rate confidence.", levels: ["low", "medium", "high"] },
-    ],
-  });
-  console.log(result.answers);
-} finally {
-  ish.close();
-}
+const result = client.modelDecide({
+  provider: "openai",
+  model: "gpt-4o-mini",
+  input: "Should we deploy?",
+  questions: [
+    { type: "predicate", name: "safe", instructions: "Is the build safe?" },
+    { type: "choice", name: "environment", instructions: "Choose a target.", choices: ["staging", "production"] },
+    { type: "score", name: "confidence", instructions: "Rate confidence.", levels: ["low", "medium", "high"] },
+  ],
+});
+for (const answer of result.answers) console.log(answer.name, answer.answer);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```rust
-use ish_harness::models::{DecisionQuestion, DecisionsClient};
+use ish_harness::{ModelDecideRequest, ModelDecideRequestQuestionsItem};
 
-let client = DecisionsClient::new("openai".into(), "gpt-4o-mini".into(), None, std::env::var("OPENAI_API_KEY")?);
-let result = client.decide("Should we deploy?", &[
-    DecisionQuestion::Predicate { name: "safe".into(), instructions: "Is the build safe?".into() },
-    DecisionQuestion::Choice { name: "environment".into(), instructions: "Choose a target.".into(), choices: vec!["staging".into(), "production".into()] },
-    DecisionQuestion::Score { name: "confidence".into(), instructions: "Rate confidence.".into(), levels: vec!["low".into(), "medium".into(), "high".into()] },
-]).await?;
-println!("{:?}", result.answers);
+let question = |kind: &str, name: &str, instructions: &str| ModelDecideRequestQuestionsItem {
+    r#type: Some(kind.into()),
+    name: Some(name.into()),
+    instructions: Some(instructions.into()),
+    ..Default::default()
+};
+let result = client.model_decide(ModelDecideRequest {
+    provider: Some("openai".into()),
+    model: Some("gpt-4o-mini".into()),
+    input: Some("Should we deploy?".into()),
+    questions: Some(vec![
+        question("predicate", "safe", "Is the build safe?"),
+        ModelDecideRequestQuestionsItem {
+            choices: Some(vec!["staging".into(), "production".into()]),
+            ..question("choice", "environment", "Choose a target.")
+        },
+        ModelDecideRequestQuestionsItem {
+            levels: Some(vec!["low".into(), "medium".into(), "high".into()]),
+            ..question("score", "confidence", "Rate confidence.")
+        },
+    ]),
+    ..Default::default()
+})?;
+for answer in result.answers {
+    println!("{} {}", answer.name, answer.answer);
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```go
-client, err := ish.NewClient("")
-if err != nil { panic(err) }
-defer client.Close()
+import (
+	"fmt"
 
-decisions := ish.NewDecisionsClient(client)
-result, err := decisions.Decide(ish.ModelDecideRequest{
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+predicate, choice, score := ish.ModelDecideRequestQuestionsItemTypePredicate, ish.ModelDecideRequestQuestionsItemTypeChoice, ish.ModelDecideRequestQuestionsItemTypeScore
+result, err := client.ModelDecide(ish.ModelDecideRequest{
 	Provider: new("openai"),
 	Model:    new("gpt-4o-mini"),
-	Input:    "Should we deploy?",
+	Input:    new("Should we deploy?"),
 	Questions: []ish.ModelDecideRequestQuestionsItem{
-		{Type: ish.ModelDecideRequestQuestionsItemTypePredicate, Name: "safe", Instructions: "Is the build safe?"},
-		{Type: ish.ModelDecideRequestQuestionsItemTypeChoice, Name: "environment", Instructions: "Choose a target.", Choices: []string{"staging", "production"}},
-		{Type: ish.ModelDecideRequestQuestionsItemTypeScore, Name: "confidence", Instructions: "Rate confidence.", Levels: []string{"low", "medium", "high"}},
+		{Type: &predicate, Name: new("safe"), Instructions: new("Is the build safe?")},
+		{Type: &choice, Name: new("environment"), Instructions: new("Choose a target."), Choices: []string{"staging", "production"}},
+		{Type: &score, Name: new("confidence"), Instructions: new("Rate confidence."), Levels: []string{"low", "medium", "high"}},
 	},
 })
-if err != nil { panic(err) }
-fmt.Println(result.Answers)
+if err != nil {
+	panic(err)
+}
+for _, answer := range result.Answers {
+	fmt.Println(answer.Name, answer.Answer)
+}
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-var decisions = new DecisionsClient(ish, new DecisionsClientDefaults { Provider = "openai", Model = "gpt-4o-mini" });
-
-var result = decisions.Decide(new ModelDecideRequest
+var result = client.ModelDecide(new ModelDecideRequest
 {
+    Provider = "openai",
+    Model = "gpt-4o-mini",
     Input = "Should we deploy?",
     Questions =
     [
-        new ModelDecideRequestQuestionsItem { Type = ModelDecideRequestQuestionsItemType.Predicate, Name = "safe", Instructions = "Is the build safe?" },
-        new ModelDecideRequestQuestionsItem { Type = ModelDecideRequestQuestionsItemType.Choice, Name = "environment", Instructions = "Choose a target.", Choices = ["staging", "production"] },
-        new ModelDecideRequestQuestionsItem { Type = ModelDecideRequestQuestionsItemType.Score, Name = "confidence", Instructions = "Rate confidence.", Levels = ["low", "medium", "high"] },
+        new ModelDecideRequestQuestionsItem { Type = "predicate", Name = "safe", Instructions = "Is the build safe?" },
+        new ModelDecideRequestQuestionsItem { Type = "choice", Name = "environment", Instructions = "Choose a target.", Choices = ["staging", "production"] },
+        new ModelDecideRequestQuestionsItem { Type = "score", Name = "confidence", Instructions = "Rate confidence.", Levels = ["low", "medium", "high"] },
     ],
 });
-foreach (var answer in result.Answers) Console.WriteLine(answer);
+foreach (var answer in result.Answers) Console.WriteLine($"{answer.Name} {answer.Answer}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
+{/* ish:no-run: calls the real OpenAI decisions endpoint over the network */}
 ```java
-import io.github.ishharness.DecisionsClient;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelDecideRequest;
-import io.github.ishharness.ModelDecideRequestQuestionsItem;
-import io.github.ishharness.ModelDecideRequestQuestionsItemType;
+import io.github.ishharness.*;
 import java.util.List;
 
-public class DecisionsExample {
-  public static void main(String[] args) {
-    try (var ish = new IshClient()) {
-      var decisions = new DecisionsClient(ish);
-      var result =
-          decisions.decide(
-              ModelDecideRequest.builder()
-                  .provider("openai")
-                  .model("gpt-4o-mini")
-                  .input("Should we deploy?")
-                  .questions(
-                      List.of(
-                          ModelDecideRequestQuestionsItem.builder()
-                              .type(ModelDecideRequestQuestionsItemType.PREDICATE)
-                              .name("safe")
-                              .instructions("Is the build safe?")
-                              .build(),
-                          ModelDecideRequestQuestionsItem.builder()
-                              .type(ModelDecideRequestQuestionsItemType.CHOICE)
-                              .name("environment")
-                              .instructions("Choose a target.")
-                              .choices(List.of("staging", "production"))
-                              .build(),
-                          ModelDecideRequestQuestionsItem.builder()
-                              .type(ModelDecideRequestQuestionsItemType.SCORE)
-                              .name("confidence")
-                              .instructions("Rate confidence.")
-                              .levels(List.of("low", "medium", "high"))
-                              .build()))
-                  .build());
-      System.out.println(result.answers());
-    }
-  }
-}
+var result = client.modelDecide(new ModelDecideRequest()
+    .withProvider("openai")
+    .withModel("gpt-4o-mini")
+    .withInput("Should we deploy?")
+    .withQuestions(List.of(
+        new ModelDecideRequestQuestionsItem()
+            .withType(ModelDecideRequestQuestionsItemType.PREDICATE).withName("safe").withInstructions("Is the build safe?"),
+        new ModelDecideRequestQuestionsItem()
+            .withType(ModelDecideRequestQuestionsItemType.CHOICE).withName("environment").withInstructions("Choose a target.")
+            .withChoices(List.of("staging", "production")),
+        new ModelDecideRequestQuestionsItem()
+            .withType(ModelDecideRequestQuestionsItemType.SCORE).withName("confidence").withInstructions("Rate confidence.")
+            .withLevels(List.of("low", "medium", "high")))));
+for (var answer : result.answers()) System.out.println(answer.name() + " " + answer.answer());
 ```
 
 </TabItem>

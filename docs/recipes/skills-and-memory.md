@@ -27,24 +27,35 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import MemoryStore
+from ish import (
+    ClientOptions,
+    IshClient,
+    MemoryCreateRequest,
+    MemoryGetRequest,
+    MemorySearchRequest,
+    MemoryStore,
+    MemoryStoreRequest,
+)
 
 
 def main() -> None:
-    mem = MemoryStore()
+    client = IshClient.open(ClientOptions())
     try:
-        mem.store("deployment_policy", "Review migrations before rollout", scope="agent")
-        mem.store("primary_region", "eu-west-1", scope="project")
-        mem.store("rollback_check", "Keep the previous image available", scope="agent")
-        mem.store("service_owner", "platform-team", scope="project")
+        mem = MemoryStore.create(client, MemoryCreateRequest())
+        try:
+            mem.store(MemoryStoreRequest(key="deployment_policy", content="Review migrations before rollout", scope="agent"))
+            mem.store(MemoryStoreRequest(key="primary_region", content="eu-west-1", scope="project"))
+            mem.store(MemoryStoreRequest(key="rollback_check", content="Keep the previous image available", scope="agent"))
+            mem.store(MemoryStoreRequest(key="service_owner", content="platform-team", scope="project"))
 
-        policy = mem.get("deployment_policy", scope="agent")
-        print("Policy:", policy)
-
-        for entry in mem.search("rollout")["results"]:
-            print(f"[{entry['scope']}] {entry['key']} = {entry['content']}")
+            policy = mem.get(MemoryGetRequest(key="deployment_policy", scope="agent"))
+            print("Policy:", policy.value)
+            for entry in mem.search(MemorySearchRequest(query="rollout")).results:
+                print(f"[{entry.scope}] {entry.key} = {entry.content}")
+        finally:
+            mem.close()
     finally:
-        mem.close()
+        client.close()
 
 
 main()
@@ -56,19 +67,16 @@ main()
 ```typescript
 import { IshClient, MemoryStore } from "ish-harness";
 
-const client = new IshClient();
-const mem = new MemoryStore(client);
-
+const client = IshClient.open({});
+const mem = MemoryStore.create(client, {});
 try {
   mem.store({ key: "deployment_policy", content: "Review migrations before rollout", scope: "agent" });
   mem.store({ key: "primary_region", content: "eu-west-1", scope: "project" });
   mem.store({ key: "rollback_check", content: "Keep the previous image available", scope: "agent" });
   mem.store({ key: "service_owner", content: "platform-team", scope: "project" });
 
-  console.log("Policy:", mem.get({ key: "deployment_policy", scope: "agent" }));
-
-  const { results } = mem.search({ query: "rollout" }) as { results: { scope: string; key: string; content: string }[] };
-  for (const entry of results) {
+  console.log("Policy:", mem.get({ key: "deployment_policy", scope: "agent" }).value);
+  for (const entry of mem.search({ query: "rollout" }).results) {
     console.log(`[${entry.scope}] ${entry.key} = ${entry.content}`);
   }
 } finally {
@@ -81,21 +89,43 @@ try {
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::MemoryStore;
+use ish_harness::{ClientOptions, IshClient, MemoryCreateRequest, MemoryGetRequest};
+use ish_harness::{MemorySearchRequest, MemoryStore, MemoryStoreRequest};
 
-fn main() {
-    let mem = MemoryStore::new();
-    mem.store("agent", "deployment_policy", "Review migrations before rollout");
-    mem.store("project", "primary_region", "eu-west-1");
-    mem.store("agent", "rollback_check", "Keep the previous image available");
-    mem.store("project", "service_owner", "platform-team");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let mem = MemoryStore::create(&client, MemoryCreateRequest::default())?;
 
-    if let Some(policy) = mem.get("deployment_policy", Some("agent")) {
-        println!("Policy: {policy}");
-    }
-    for entry in mem.search("rollout", None) {
+    let store = |key: &str, content: &str, scope: &str| {
+        mem.store(MemoryStoreRequest {
+            key: Some(key.into()),
+            content: Some(content.into()),
+            scope: Some(scope.into()),
+            ..Default::default()
+        })
+    };
+    store("deployment_policy", "Review migrations before rollout", "agent")?;
+    store("primary_region", "eu-west-1", "project")?;
+    store("rollback_check", "Keep the previous image available", "agent")?;
+    store("service_owner", "platform-team", "project")?;
+
+    let policy = mem.get(MemoryGetRequest {
+        key: Some("deployment_policy".into()),
+        scope: Some("agent".into()),
+        ..Default::default()
+    })?;
+    println!("Policy: {:?}", policy.value);
+    let found = mem.search(MemorySearchRequest {
+        query: Some("rollout".into()),
+        ..Default::default()
+    })?;
+    for entry in found.results {
         println!("[{}] {} = {}", entry.scope, entry.key, entry.content);
     }
+
+    mem.close()?;
+    client.close()?;
+    Ok(())
 }
 ```
 
@@ -113,23 +143,23 @@ import (
 )
 
 func main() {
-	client, err := ish.NewClient("")
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	mem, err := ish.NewMemoryStore(client, ish.MemoryCreateRequest{}, nil)
+	mem, err := ish.CreateMemoryStore(client, ish.MemoryCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer mem.Close()
 
 	entries := []ish.MemoryStoreRequest{
-		{Key: "deployment_policy", Content: "Review migrations before rollout", Scope: new("agent")},
-		{Key: "primary_region", Content: "eu-west-1", Scope: new("project")},
-		{Key: "rollback_check", Content: "Keep the previous image available", Scope: new("agent")},
-		{Key: "service_owner", Content: "platform-team", Scope: new("project")},
+		{Key: new("deployment_policy"), Content: new("Review migrations before rollout"), Scope: new("agent")},
+		{Key: new("primary_region"), Content: new("eu-west-1"), Scope: new("project")},
+		{Key: new("rollback_check"), Content: new("Keep the previous image available"), Scope: new("agent")},
+		{Key: new("service_owner"), Content: new("platform-team"), Scope: new("project")},
 	}
 	for _, entry := range entries {
 		if err := mem.Store(entry); err != nil {
@@ -137,13 +167,18 @@ func main() {
 		}
 	}
 
-	if policy, err := mem.Get(ish.MemoryGetRequest{Key: "deployment_policy", Scope: new("agent")}); err == nil && policy != nil {
-		fmt.Println("Policy:", *policy)
+	policy, err := mem.Get(ish.MemoryGetRequest{Key: new("deployment_policy"), Scope: new("agent")})
+	if err != nil {
+		log.Fatal(err)
 	}
-	if res, err := mem.Search(ish.MemorySearchRequest{Query: "rollout"}); err == nil {
-		for _, entry := range res.Results {
-			fmt.Printf("[%s] %s = %s\n", entry.Scope, entry.Key, entry.Content)
-		}
+	fmt.Println("Policy:", *policy.Value)
+
+	found, err := mem.Search(ish.MemorySearchRequest{Query: new("rollout")})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, entry := range found.Results {
+		fmt.Printf("[%s] %s = %s\n", entry.Scope, entry.Key, entry.Content)
 	}
 }
 ```
@@ -152,11 +187,10 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var mem = new MemoryStore(client, new MemoryCreateRequest(), null);
+using var client = IshClient.Open(new ClientOptions());
+using var mem = MemoryStore.Create(client, new MemoryCreateRequest());
 
 mem.Store(new MemoryStoreRequest { Key = "deployment_policy", Content = "Review migrations before rollout", Scope = "agent" });
 mem.Store(new MemoryStoreRequest { Key = "primary_region", Content = "eu-west-1", Scope = "project" });
@@ -164,10 +198,8 @@ mem.Store(new MemoryStoreRequest { Key = "rollback_check", Content = "Keep the p
 mem.Store(new MemoryStoreRequest { Key = "service_owner", Content = "platform-team", Scope = "project" });
 
 var policy = mem.Get(new MemoryGetRequest { Key = "deployment_policy", Scope = "agent" });
-Console.WriteLine($"Policy: {policy}");
-
-var search = mem.Search(new MemorySearchRequest { Query = "rollout" });
-foreach (var entry in search.Results)
+Console.WriteLine($"Policy: {policy.Value}");
+foreach (var entry in mem.Search(new MemorySearchRequest { Query = "rollout" }).Results)
 {
     Console.WriteLine($"[{entry.Scope}] {entry.Key} = {entry.Content}");
 }
@@ -177,34 +209,25 @@ foreach (var entry in search.Results)
 <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.ClientOptions;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.MemoryCreateRequest;
 import io.github.ishharness.MemoryGetRequest;
 import io.github.ishharness.MemorySearchRequest;
 import io.github.ishharness.MemoryStore;
 import io.github.ishharness.MemoryStoreRequest;
 
-public class ScopedMemoryRecipe {
-  static MemoryStoreRequest entry(String key, String content, String scope) {
-    return MemoryStoreRequest.builder().key(key).content(content).scope(scope).build();
-  }
+try (var client = IshClient.open(new ClientOptions());
+     var mem = MemoryStore.create(client, new MemoryCreateRequest())) {
+  mem.store(new MemoryStoreRequest().withKey("deployment_policy").withContent("Review migrations before rollout").withScope("agent"));
+  mem.store(new MemoryStoreRequest().withKey("primary_region").withContent("eu-west-1").withScope("project"));
+  mem.store(new MemoryStoreRequest().withKey("rollback_check").withContent("Keep the previous image available").withScope("agent"));
+  mem.store(new MemoryStoreRequest().withKey("service_owner").withContent("platform-team").withScope("project"));
 
-  public static void main(String[] args) {
-    try (var client = new IshClient();
-         var mem = new MemoryStore(client)) {
-      mem.store(entry("deployment_policy", "Review migrations before rollout", "agent"));
-      mem.store(entry("primary_region", "eu-west-1", "project"));
-      mem.store(entry("rollback_check", "Keep the previous image available", "agent"));
-      mem.store(entry("service_owner", "platform-team", "project"));
-
-      String policy = mem.get(
-          MemoryGetRequest.builder().key("deployment_policy").scope("agent").build());
-      System.out.println("Policy: " + policy);
-
-      var search = mem.search(MemorySearchRequest.builder().query("rollout").build());
-      for (var item : search.results()) {
-        System.out.printf("[%s] %s = %s%n", item.scope(), item.key(), item.content());
-      }
-    }
+  var policy = mem.get(new MemoryGetRequest().withKey("deployment_policy").withScope("agent"));
+  System.out.println("Policy: " + policy.value().orElse(""));
+  for (var item : mem.search(new MemorySearchRequest().withQuery("rollout")).results()) {
+    System.out.printf("[%s] %s = %s%n", item.scope(), item.key(), item.content());
   }
 }
 ```

@@ -14,115 +14,112 @@ The default storage is SQLite, backed by one Rust engine and available through
 each language SDK. Use a `StorageConnector` when your application needs to
 store the same records in a database or service it already operates.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest, PersistenceStore
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceFlushRequest, PersistenceStore
 
-
-async def main() -> None:
-    persistence = PersistenceStore(path="./data/traces.db")
-
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="audited_assistant",
-            model="gpt-4o-mini",
-            persistence_handle=persistence,
-        ),
-    )
-    try:
-        result = await agent.run_async("Summarize today's deployment checklist.")
-        print(result.content)
-        persistence.flush()
-    finally:
-        persistence.close()
-
-
-asyncio.run(main())
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./traces.db", mode="DiskSync"))
+response = client.agent_run(
+    AgentRunRequest(
+        agent_name="audited_assistant",
+        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        persistence_handle=store.handle_id(),
+        user_prompt="Summarize today's deployment checklist.",
+    ),
+    AgentHandlers(),
+)
+store.flush(PersistenceFlushRequest())
+print(response.content)
+store.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, PersistenceStore } from "ish-harness";
+import { PersistenceStore } from "ish-harness";
 
-const client = new IshClient();
-const store = new PersistenceStore(client, {
-  path: "./data/traces.db",
-  mode: "DiskSync",
-});
-const agent = new Agent(client, {
-  agent_name: "audited_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  persistence_handle: store.handle,
-});
-
-try {
-  const result = await agent.runAsync("Summarize today's deployment checklist.");
-  console.log(result.content);
-  store.flush();
-} finally {
-  store.close();
-  client.close();
-}
+const store = PersistenceStore.create(
+  client,
+  { path: "./traces.db", mode: "DiskSync" },
+);
+const response = client.agentRun(
+  {
+    agent_name: "audited_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    persistence_handle: store.handleId(),
+    user_prompt: "Summarize today's deployment checklist.",
+  },
+  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+);
+store.flush({});
+console.log(response.content);
+store.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::persistence::SqliteWalLogger;
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceFlushRequest, PersistenceStore};
 
-let logger = SqliteWalLogger::new("./data/traces.db")?;
-logger.start_trace("tr-001", "audited_assistant", "Summarize deployment checklist.", 1_735_000_000.0)?;
-logger.finish_trace("tr-001", 1_735_000_001.0, "completed")?;
-logger.flush()?;
+let store = PersistenceStore::create(&client, PersistenceCreateRequest {
+    path: Some("./traces.db".into()),
+    mode: Some("DiskSync".into()),
+    ..Default::default()
+})?;
+let response = client.agent_run(
+    AgentRunRequest {
+        agent_name: Some("audited_assistant".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        persistence_handle: Some(store.handle_id()?.to_string()),
+        user_prompt: Some("Summarize today's deployment checklist.".into()),
+        ..Default::default()
+    },
+    AgentHandlers::default(),
+    None,
+)?;
+store.flush(PersistenceFlushRequest::default())?;
+println!("{}", response.content);
+store.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-package main
-
-import (
-	"context"
-	"fmt"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
-)
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	store, err := ish.NewPersistenceStore(client, ish.PersistenceCreateRequest{
-		Path: new("./data/traces.db"),
-		Mode: new(ish.PersistenceCreateRequestModeDiskSync),
-	})
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-
-	result, err := client.Run(context.Background(), ish.AgentRequest{
-		AgentName:         new("audited_assistant"),
-		Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		PersistenceHandle: &store.Handle,
-		UserPrompt:        new("Summarize today's deployment checklist."),
-	})
-	if err != nil {
-		panic(err)
-	}
-	_, _ = store.Flush()
-	fmt.Println(result.Content)
+store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{
+	Path: new("./traces.db"),
+	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+})
+if err != nil {
+	panic(err)
 }
+defer store.Close()
+
+handle, err := store.HandleID()
+if err != nil {
+	panic(err)
+}
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:         new("audited_assistant"),
+	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	PersistenceHandle: &handle,
+	UserPrompt:        new("Summarize today's deployment checklist."),
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
+}
+if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
+	panic(err)
+}
+fmt.Println(response.Content)
 ```
 
   </TabItem>
@@ -131,42 +128,45 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var store = new PersistenceStore(client, new PersistenceCreateRequest
+using var store = PersistenceStore.Create(client, new PersistenceCreateRequest
 {
-    Path = "./data/traces.db",
+    Path = "./traces.db",
     Mode = PersistenceCreateRequestMode.DiskSync,
 });
-
-var result = client.Run(new AgentRequest
+var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "audited_assistant",
-    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    PersistenceHandle = store.Handle,
+    Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "gpt-4o-mini" },
+    PersistenceHandle = store.HandleId(),
     UserPrompt = "Summarize today's deployment checklist.",
-});
-store.Flush();
-Console.WriteLine(result.GetProperty("content").GetString());
+}, new AgentHandlers());
+store.Flush(new PersistenceFlushRequest());
+Console.WriteLine(response.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceCreateRequestMode;
+import io.github.ishharness.PersistenceFlushRequest;
 import io.github.ishharness.PersistenceStore;
 
-try (var client = new IshClient();
-     var store = new PersistenceStore(client, PersistenceCreateRequest.builder()
-         .path("./data/traces.db")
-         .mode(PersistenceCreateRequestMode.DISKSYNC)
-         .build())) {
-  var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help review deployment checklists.", "Summarize today's deployment checklist.") .agentName("audited_assistant") .persistenceHandle(store.handle());
-  var result = client.run(request);
-  store.flush();
-  System.out.println(result.path("content").asText());
+try (var store = PersistenceStore.create(client, new PersistenceCreateRequest()
+    .withPath("./traces.db")
+    .withMode(PersistenceCreateRequestMode.DISK_SYNC))) {
+  var response = client.agentRun(new AgentRunRequest()
+      .withAgentName("audited_assistant")
+      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withPersistenceHandle(store.handleId())
+      .withUserPrompt("Summarize today's deployment checklist."), new AgentHandlers(), null);
+  store.flush(new PersistenceFlushRequest());
+  System.out.println(response.content());
 }
 ```
 
@@ -229,15 +229,14 @@ default. To keep either after the process exits, create it with the same
 persistence store and a stable namespace. Context stores working values and
 documents; memory stores searchable facts organized by scope and key. A
 namespace keeps one user's, project's, or tenant's data separate from another's.
-Python `ContextStore` can also hold regular Python objects, which stay in that
-process only. `AgentsMdMemory` continues to use repository files for
+`AgentsMdMemory` continues to use repository files for
 instructions and recorded pitfalls.
 
-| Data | Constructor settings | Storage boundary |
+| Data | Request settings | Storage boundary |
 | --- | --- | --- |
-| Dialogue history (short-term conversation) | Persistence handle plus `session_id` on each agent run | Keyed by session ID |
-| Working context (short-term task state) | Persistence store plus `namespace` on `ContextStore` | Keyed by namespace |
-| Long-term memory | Persistence store plus `namespace` on `MemoryStore` | Keyed by namespace and scope |
+| Dialogue history (short-term conversation) | `persistence_handle` plus `session_id` on each `AgentRunRequest` | Keyed by session ID |
+| Working context (short-term task state) | `persistence_handle` plus `namespace` on `ContextCreateRequest` | Keyed by namespace |
+| Long-term memory | `persistence_handle` plus `namespace` on `MemoryCreateRequest` | Keyed by namespace and scope |
 
 The same persistence handle can back all three; they use distinct record collections and keys. Use a stable, application-controlled namespace and avoid putting secrets into searchable memory.
 

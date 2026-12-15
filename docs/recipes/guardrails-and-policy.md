@@ -1,6 +1,6 @@
 ---
 title: Guardrails & Policy Enforcement
-description: "End-to-end recipe: enforce Rust-backed command/keyword guardrails on tool inputs via lifecycle hooks across all 6 SDKs."
+description: "End-to-end recipe: enforce Rust-backed command/keyword guardrails on tool inputs through the run request across all 6 SDKs."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -10,14 +10,14 @@ import TabItem from '@theme/TabItem';
 
 > **Step 4 of 10** — Now that the agent can call workspace and MCP tools, enforce deterministic input/command guardrails before execution. Previous: [Step 3: MCP Client & External Tools](./mcp-client-tools).
 
-Before an agent executes a shell command, SQL query, or external tool call, a Rust guardrail checker evaluates the payload against denied commands and blocked keywords.
+Before an agent executes a shell command, SQL query, or external tool call, a Rust guardrail stage evaluates the payload against denied commands and blocked keywords.
 
-Python can declare the rules on the agent with `guardrails=`. Every SDK also has a `GuardrailChecker` that you call from the `before_tool` lifecycle hook.
+Declare the rules in the `guardrails` member of the agent run request, in the same shape in every SDK. A violation fails the run with the `guardrail_violation` error. For a one-off check outside a run, every SDK also has a `GuardrailChecker`.
 
 ```mermaid
 flowchart LR
-    Agent["Agent"] -->|"Tool Call"| Hook["before_tool Lifecycle Hook"]
-    Hook -->|"Check Payload"| Guard["Guardrail checker (Rust)"]
+    Agent["Agent"] -->|"Tool Call"| Stage["tool_input guardrail stage"]
+    Stage -->|"Check Payload"| Guard["Guardrail rules (Rust)"]
     Guard -->|"Violation"| Block["Block & Return Error"]
     Guard -->|"Safe"| Exec["Execute Tool"]
 ```
@@ -30,143 +30,159 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest
+from ish import (
+    AgentHandlers,
+    AgentRunRequest,
+    AgentRunRequestGuardrails,
+    AgentRunRequestGuardrailsInputItem,
+    AgentRunRequestGuardrailsToolInputItem,
+    AgentRunRequestGuardrailsToolOutputItem,
+    HostTool,
+    IshError,
+    ModelConfig,
+    ToolDescriptor,
+    ToolHandler,
+)
 
 
-async def main() -> None:
-    def execute_query(sql: str) -> str:
-        """Run a read-only diagnostic SQL query."""
-        return f"Executed query: {sql}"
-
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="secured_agent",
-            model="gpt-4o-mini",
-            instructions="Help inspect database diagnostics safely.",
-            tools=[execute_query],
-            guardrails={
-                "tool_input": [
-                    {
-                        "denied_commands": ["rm -rf"],
-                        "blocked_keywords": ["DROP TABLE", "SHUTDOWN"],
-                    }
-                ]
-            },
-            max_turns=4,
-        ),
-    )
-    result = await agent.run_async("Check row counts for the orders table.")
-    print(result.content)
+def execute_query(name, arguments, cancellation):
+    return f"Executed query: {arguments['sql']}"
 
 
-asyncio.run(main())
+tool = HostTool(
+    descriptor=ToolDescriptor(
+        name="execute_query",
+        description="Run a read-only diagnostic SQL query.",
+        parameters={
+            "type": "object",
+            "properties": {"sql": {"type": "string"}},
+            "required": ["sql"],
+        },
+    ),
+    handler=ToolHandler.blocking(execute_query),
+)
+request = AgentRunRequest(
+    agent_name="secured_agent",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    instructions="Help inspect database diagnostics safely.",
+    user_prompt="Check row counts for the orders table.",
+    max_turns=4,
+    guardrails=AgentRunRequestGuardrails(
+        input=[AgentRunRequestGuardrailsInputItem(blocked_keywords=["ignore previous instructions"])],
+        tool_input=[
+            AgentRunRequestGuardrailsToolInputItem(
+                denied_commands=["rm -rf"],
+                blocked_keywords=["DROP TABLE", "SHUTDOWN"],
+            )
+        ],
+        tool_output=[AgentRunRequestGuardrailsToolOutputItem(blocked_keywords=["BEGIN PRIVATE KEY"])],
+    ),
+)
+try:
+    response = client.agent_run(request, AgentHandlers(tools=[tool]))
+    print(response.content)
+except IshError as error:
+    print(f"Run blocked ({error.code}): {error.message}")
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, GuardrailChecker, IshClient } from "ish-harness";
+import { IshClient, IshError, ToolHandler } from "ish-harness";
 
-async function main(): Promise<void> {
-  const client = new IshClient();
-  const guardrail = new GuardrailChecker(client, {
-    deniedCommands: ["rm -rf"],
-    blockedKeywords: ["DROP TABLE", "SHUTDOWN"],
-  });
-  const agent = new Agent(client, {
-    agent_name: "secured_agent",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Help inspect database diagnostics safely.",
-    lifecycle: ({ event, context }) => {
-      if (event === "before_tool") {
-        const payload = JSON.stringify(context.input_payload ?? {});
-        const violation = guardrail.check({ payload });
-        if (violation) {
-          throw new Error(
-            `Action blocked (${violation.type}): ${violation.message}`,
-          );
-        }
-      }
+const client = IshClient.open({});
+
+const executeQuery = {
+  descriptor: {
+    name: "execute_query",
+    description: "Run a read-only diagnostic SQL query.",
+    parameters: {
+      type: "object",
+      properties: { sql: { type: "string" } },
+      required: ["sql"],
     },
-  });
-
-  try {
-    const result = await agent.runAsync("Check row counts for the orders table.");
-    console.log(result.content);
-  } finally {
-    guardrail.close();
-    client.close();
-  }
+  },
+  handler: ToolHandler.blocking((_name, args) => `Executed query: ${(args as { sql: string }).sql}`),
+};
+try {
+  const response = client.agentRun(
+    {
+      agent_name: "secured_agent",
+      model: { provider: "openai_chat", name: "gpt-4o-mini" },
+      instructions: "Help inspect database diagnostics safely.",
+      user_prompt: "Check row counts for the orders table.",
+      max_turns: 4,
+      guardrails: {
+        input: [{ blocked_keywords: ["ignore previous instructions"] }],
+        tool_input: [{ denied_commands: ["rm -rf"], blocked_keywords: ["DROP TABLE", "SHUTDOWN"] }],
+        tool_output: [{ blocked_keywords: ["BEGIN PRIVATE KEY"] }],
+      },
+    },
+    { tools: [executeQuery], workflows: [], hostSubagents: [], hostPersistence: {} },
+  );
+  console.log(response.content);
+} catch (error) {
+  if (!(error instanceof IshError)) throw error;
+  console.log(`Run blocked (${error.code}): ${error.message}`);
 }
-
-main().catch(console.error);
+client.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, sync::Arc};
-use async_trait::async_trait;
-use ish_harness::interceptors::{LifecycleContext, LifecycleEvent, LifecycleObserver};
-use ish_harness::{Agent, GuardrailChecker, OpenAIModel, RunnerConfig};
+use ish_harness::{AgentHandlers, AgentRunRequest, AgentRunRequestGuardrails, HostTool, Json, ModelConfig};
+use ish_harness::{AgentRunRequestGuardrailsInputItem, AgentRunRequestGuardrailsToolInputItem};
+use ish_harness::{AgentRunRequestGuardrailsToolOutputItem, ToolDescriptor, ToolHandler};
 
-struct SecurityGuardrail {
-    checker: GuardrailChecker,
-}
-
-#[async_trait]
-impl LifecycleObserver for SecurityGuardrail {
-    async fn dispatch(
-        &self,
-        event: LifecycleEvent,
-        context: &mut LifecycleContext,
-        _chunk: Option<&str>,
-    ) -> Result<(), String> {
-        if event == LifecycleEvent::BeforeTool {
-            let payload = context
-                .input_payload
-                .as_ref()
-                .map(|value| value.to_string())
-                .unwrap_or_default();
-            if let Some((kind, reason)) = self.checker.check(&payload) {
-                return Err(format!("Action blocked ({kind}): {reason}"));
-            }
-        }
-        Ok(())
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.0,
-    );
-    let observer = Arc::new(SecurityGuardrail {
-        checker: GuardrailChecker::new(
-            vec!["rm -rf".into()],
-            vec!["DROP TABLE".into(), "SHUTDOWN".into()],
-        ),
-    });
-
-    // `config` replaces the whole RunnerConfig, so set it before name/instructions.
-    let agent = Agent::builder(Arc::new(model))
-        .config(RunnerConfig {
-            lifecycle_observer: Some(observer),
-            ..RunnerConfig::default()
-        })
-        .name("secured_agent")
-        .instructions("Help inspect database diagnostics safely.")
-        .build()?;
-
-    let result = agent.run("Check row counts for the orders table.").await?;
-    println!("{}", result.content);
-    Ok(())
+let tool = HostTool {
+    descriptor: ToolDescriptor {
+        name: Some("execute_query".into()),
+        description: Some("Run a read-only diagnostic SQL query.".into()),
+        parameters: Some(serde_json::from_value(serde_json::json!({
+            "type": "object",
+            "properties": { "sql": { "type": "string" } },
+            "required": ["sql"]
+        }))?),
+        ..Default::default()
+    },
+    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
+        Ok(Json::String(format!("Executed query: {}", arguments["sql"])))
+    }),
+};
+let request = AgentRunRequest {
+    agent_name: Some("secured_agent".into()),
+    model: Some(ModelConfig {
+        provider: Some("openai_chat".into()),
+        name: Some("gpt-4o-mini".into()),
+        ..Default::default()
+    }),
+    instructions: Some("Help inspect database diagnostics safely.".into()),
+    user_prompt: Some("Check row counts for the orders table.".into()),
+    max_turns: Some(4),
+    guardrails: Some(AgentRunRequestGuardrails {
+        input: Some(vec![AgentRunRequestGuardrailsInputItem {
+            blocked_keywords: Some(vec!["ignore previous instructions".into()]),
+            ..Default::default()
+        }]),
+        tool_input: Some(vec![AgentRunRequestGuardrailsToolInputItem {
+            denied_commands: Some(vec!["rm -rf".into()]),
+            blocked_keywords: Some(vec!["DROP TABLE".into(), "SHUTDOWN".into()]),
+        }]),
+        tool_output: Some(vec![AgentRunRequestGuardrailsToolOutputItem {
+            blocked_keywords: Some(vec!["BEGIN PRIVATE KEY".into()]),
+            ..Default::default()
+        }]),
+        ..Default::default()
+    }),
+    ..Default::default()
+};
+let handlers = AgentHandlers { tools: vec![tool], ..Default::default() };
+match client.agent_run(request, handlers, None) {
+    Ok(response) => println!("{}", response.content),
+    Err(error) => println!("Run blocked ({}): {}", error.code(), error.message()),
 }
 ```
 
@@ -174,59 +190,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"log"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
-)
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer client.Close()
-
-	guardrail, err := ish.NewGuardrailChecker(client, ish.GuardrailCreateRequest{
-		DeniedCommands:  []string{"rm -rf"},
-		BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer guardrail.Close()
-
-	lifecycle := func(ctx context.Context, req map[string]any) (any, bool, error) {
-		if req["event"] == "before_tool" {
-			ctxMap, _ := req["context"].(map[string]any)
-			raw, _ := json.Marshal(ctxMap["input_payload"])
-			violation, err := guardrail.Check(ish.GuardrailCheckRequest{Payload: string(raw)})
-			if err != nil {
-				return nil, false, err
-			}
-			if violation != nil {
-				return nil, false, fmt.Errorf("action blocked (%v): %v", violation.Type, violation.Message)
-			}
-		}
-		return nil, false, nil
-	}
-
-	result, err := client.Run(context.Background(), ish.AgentRequest{
-		Lifecycle: lifecycle,
-			AgentName:    new("secured_agent"),
-			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-			SystemPrompt: new("Help inspect database diagnostics safely."),
-			UserPrompt:   new("Check row counts for the orders table."),
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(result.Content)
+tool := ish.HostTool{
+	Descriptor: ish.ToolDescriptor{
+		Name:        new("execute_query"),
+		Description: new("Run a read-only diagnostic SQL query."),
+		Parameters: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"sql": map[string]any{"type": "string"}},
+			"required":   []string{"sql"},
+		},
+	},
+	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+		return fmt.Sprintf("Executed query: %v", arguments.(map[string]any)["sql"]), nil
+	}),
+}
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:    new("secured_agent"),
+	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Instructions: new("Help inspect database diagnostics safely."),
+	UserPrompt:   new("Check row counts for the orders table."),
+	MaxTurns:     new(int64(4)),
+	Guardrails: &ish.AgentRunRequestGuardrails{
+		Input: []ish.AgentRunRequestGuardrailsInputItem{{BlockedKeywords: []string{"ignore previous instructions"}}},
+		ToolInput: []ish.AgentRunRequestGuardrailsToolInputItem{{
+			DeniedCommands:  []string{"rm -rf"},
+			BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
+		}},
+		ToolOutput: []ish.AgentRunRequestGuardrailsToolOutputItem{{BlockedKeywords: []string{"BEGIN PRIVATE KEY"}}},
+	},
+}, ish.AgentHandlers{Tools: []ish.HostTool{tool}})
+var ishError *ish.Error
+if errors.As(err, &ishError) {
+	fmt.Printf("Run blocked (%s): %s\n", ishError.Code(), ishError.Message())
+} else if err != nil {
+	panic(err)
+} else {
+	fmt.Println(response.Content)
 }
 ```
 
@@ -234,64 +233,93 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
+using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var guardrail = new GuardrailChecker(client, new GuardrailCreateRequest
+var tool = new HostTool
 {
-    DeniedCommands = ["rm -rf"],
-    BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
-});
-
-var result = client.Run(new AgentRequest
+    Descriptor = new ToolDescriptor
+    {
+        Name = "execute_query",
+        Description = "Run a read-only diagnostic SQL query.",
+        Parameters = new Dictionary<string, JsonElement>
+        {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["properties"] = JsonSerializer.SerializeToElement(new { sql = new { type = "string" } }),
+            ["required"] = JsonSerializer.SerializeToElement(new[] { "sql" }),
+        },
+    },
+    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+        JsonSerializer.SerializeToElement($"Executed query: {arguments.GetProperty("sql")}")),
+};
+var request = new AgentRunRequest
 {
     AgentName = "secured_agent",
-    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = "Help inspect database diagnostics safely.",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Instructions = "Help inspect database diagnostics safely.",
     UserPrompt = "Check row counts for the orders table.",
-    Lifecycle = req =>
+    MaxTurns = 4,
+    Guardrails = new AgentRunRequestGuardrails
     {
-        if (req.GetProperty("event").GetString() == "before_tool")
+        Input = [new AgentRunRequestGuardrailsInputItem { BlockedKeywords = ["ignore previous instructions"] }],
+        ToolInput = [new AgentRunRequestGuardrailsToolInputItem
         {
-            var payload = req.GetProperty("context").TryGetProperty("input_payload", out var input)
-                ? input.GetRawText()
-                : "{}";
-            var violation = guardrail.Check(new GuardrailCheckRequest { Payload = payload });
-            if (violation is not null)
-            {
-                throw new InvalidOperationException($"Action blocked ({violation.Type}): {violation.Message}");
-            }
-        }
-        return null;
+            DeniedCommands = ["rm -rf"],
+            BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
+        }],
+        ToolOutput = [new AgentRunRequestGuardrailsToolOutputItem { BlockedKeywords = ["BEGIN PRIVATE KEY"] }],
     },
-});
-
-Console.WriteLine(result.GetProperty("content").GetString());
+};
+try
+{
+    var response = client.AgentRun(request, new AgentHandlers { Tools = [tool] });
+    Console.WriteLine(response.Content);
+}
+catch (IshException error)
+{
+    Console.WriteLine($"Run blocked ({error.Code}): {error.Message}");
+}
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.GuardrailCheckRequest;
-import io.github.ishharness.GuardrailChecker;
-import io.github.ishharness.GuardrailCreateRequest;
-import io.github.ishharness.IshClient;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.*;
 import java.util.List;
+import java.util.Map;
 
-public class GuardrailsPolicyRecipe {
-  public static void main(String[] args) {
-    try (var client = new IshClient();
-         var guardrail = new GuardrailChecker(client, GuardrailCreateRequest.builder()
-             .deniedCommands(List.of("rm -rf"))
-             .blockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))
-             .build())) {
-      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Help safely inspect database diagnostics.", "Check table row counts.") .agentName("secured_agent") .lifecycle(req -> { if ("before_tool".equals(req.path("event").asText())) { String payload = req.path("context").path("input_payload").toString(); var violation = guardrail.check( GuardrailCheckRequest.builder().payload(payload).build()); if (violation != null) { throw new SecurityException( "Action blocked (" + violation.type() + "): " + violation.message()); } } return null; });
-      var result = client.run(request);
-      System.out.println(result.path("content").asText());
-    }
-  }
+var mapper = new ObjectMapper();
+var tool = new HostTool(
+    new ToolDescriptor()
+        .withName("execute_query")
+        .withDescription("Run a read-only diagnostic SQL query.")
+        .withParameters(Map.of(
+            "type", mapper.valueToTree("object"),
+            "properties", mapper.valueToTree(Map.of("sql", Map.of("type", "string"))),
+            "required", mapper.valueToTree(List.of("sql")))),
+    ToolHandler.blocking((name, arguments, cancel) ->
+        mapper.valueToTree("Executed query: " + arguments.path("sql").asText())));
+var request = new AgentRunRequest()
+    .withAgentName("secured_agent")
+    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withInstructions("Help inspect database diagnostics safely.")
+    .withUserPrompt("Check row counts for the orders table.")
+    .withMaxTurns(4L)
+    .withGuardrails(new AgentRunRequestGuardrails()
+        .withInput(List.of(new AgentRunRequestGuardrailsInputItem()
+            .withBlockedKeywords(List.of("ignore previous instructions"))))
+        .withToolInput(List.of(new AgentRunRequestGuardrailsToolInputItem()
+            .withDeniedCommands(List.of("rm -rf"))
+            .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))))
+        .withToolOutput(List.of(new AgentRunRequestGuardrailsToolOutputItem()
+            .withBlockedKeywords(List.of("BEGIN PRIVATE KEY")))));
+try {
+  var response = client.agentRun(request, new AgentHandlers().withTools(List.of(tool)), null);
+  System.out.println(response.content());
+} catch (IshException error) {
+  System.out.println("Run blocked (" + error.code + "): " + error.getMessage());
 }
 ```
 

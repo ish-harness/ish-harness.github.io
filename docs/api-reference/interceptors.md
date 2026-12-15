@@ -13,156 +13,179 @@ import TabItem from '@theme/TabItem';
 Lifecycle callbacks observe or update agent runs around model and tool
 invocations. The Rust runner selects the lifecycle events and calls the host.
 
-These callbacks are host adapters, not a Python-only interceptor registry:
+These callbacks are host handlers, not a Python-only interceptor registry. Every
+language sets one `LifecycleHandler` as the `lifecycle` member of the
+`AgentHandlers` passed to `agent_run` or `agent_stream`:
 
 | Language | Where the callback goes |
 | --- | --- |
-| Python | `lifecycle=` on `AgentRequest` |
-| TypeScript | `lifecycle` in the `Partial<AgentRequest>` passed to `new Agent(client, request)` |
-| Rust | a `LifecycleObserver` in `RunnerConfig::lifecycle_observer` |
-| Go | `Lifecycle` on `ish.AgentRequest` |
-| C# | `Lifecycle` (or `LifecycleAsync`) on `AgentRequest` |
-| Java | `AgentRequest.lifecycle(...)` (or `lifecycleAsync`) |
+| Python | `AgentHandlers(lifecycle=LifecycleHandler.blocking(fn))` (or `.asynchronous(fn)`) |
+| TypeScript | `lifecycle: LifecycleHandler.blocking(fn)` in the handlers object (or `.asynchronous(fn)`) |
+| Rust | `AgentHandlers { lifecycle: Some(LifecycleHandler::blocking(fn)), .. }` (or `::asynchronous(fn)`) |
+| Go | `ish.AgentHandlers{Lifecycle: &handler}` with `ish.BlockingLifecycleHandler(fn)` (or `ish.AsynchronousLifecycleHandler(fn)`) |
+| C# | `new AgentHandlers { Lifecycle = LifecycleHandler.Blocking(fn) }` (or `.Asynchronous(fn)`) |
+| Java | `new AgentHandlers().withLifecycle(LifecycleHandler.blocking(fn))` (or `.asynchronous(fn)`) |
 
-Each callback receives the event request, which carries the `event` name and a
-`context` object.
+Each callback receives a `LifecycleRequest`, which carries the `event` name, a
+`context` (`LifecycleContext`), and the `chunk` text for `model_chunk` events.
+It returns nothing to leave the context unchanged, or an object naming the
+context members to replace.
 
-<Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+<Tabs groupId="language" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest
+from ish import AgentHandlers, AgentRunRequest, LifecycleHandler, ModelConfig
 
 
-def audit_tools(request: dict) -> None:
-    if request["event"] == "before_tool":
-        print("Calling", request["context"]["entity_name"])
+def audit_tools(request, cancellation):
+    if request.event == "before_tool":
+        print("Calling", request.context.entity_name)
+    return None
 
 
-agent = Agent(
-    request=AgentRequest(
-        agent_name="audited_agent",
-        model="gpt-4o-mini",
-        lifecycle=audit_tools,
-    ),
+request = AgentRunRequest(
+    agent_name="audited_agent",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    user_prompt="Run diagnostics.",
 )
+handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(audit_tools))
+print(client.agent_run(request, handlers).content)
 ```
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient } from "ish-harness";
+import { LifecycleHandler } from "ish-harness";
 
-const ish = new IshClient();
-const agent = new Agent(ish, {
-  agent_name: "audited_agent",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  lifecycle: ({ event, context }) => {
-    if (event === "before_tool") {
-      console.log(`Calling ${context.entity_name}`);
-    }
-  },
+const auditTools = LifecycleHandler.blocking((request) => {
+  if (request.event === "before_tool") {
+    console.log("Calling", request.context?.entity_name);
+  }
+  return null;
 });
+const response = client.agentRun(
+  {
+    agent_name: "audited_agent",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    user_prompt: "Run diagnostics.",
+  },
+  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {}, lifecycle: auditTools },
+);
+console.log(response.content);
 ```
 
-  </TabItem>
-  <TabItem value="rust" label="Rust">
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use async_trait::async_trait;
-use ish_harness::interceptors::{LifecycleContext, LifecycleEvent, LifecycleObserver};
-use ish_harness::{Agent, OpenAIModel, RunnerConfig};
+use ish_harness::{AgentHandlers, AgentRunRequest, Json, LifecycleHandler, ModelConfig};
 
-struct AuditTools;
-
-#[async_trait]
-impl LifecycleObserver for AuditTools {
-    async fn dispatch(
-        &self,
-        event: LifecycleEvent,
-        context: &mut LifecycleContext,
-        _chunk: Option<&str>,
-    ) -> Result<(), String> {
-        if event == LifecycleEvent::BeforeTool {
-            println!("Calling {}", context.entity_name);
+let audit_tools = LifecycleHandler::blocking(|request, _cancel| {
+    if request.event.as_ref().map(|e| e.as_str()) == Some("before_tool") {
+        if let Some(context) = &request.context {
+            println!("Calling {:?}", context.entity_name);
         }
-        Ok(())
     }
-}
-
-let config = RunnerConfig {
-    lifecycle_observer: Some(Arc::new(AuditTools)),
-    ..RunnerConfig::default()
+    Ok(Json::Null)
+});
+let request = AgentRunRequest {
+    agent_name: Some("audited_agent".into()),
+    model: Some(ModelConfig {
+        provider: Some("openai_chat".into()),
+        name: Some("gpt-4o-mini".into()),
+        ..Default::default()
+    }),
+    user_prompt: Some("Run diagnostics.".into()),
+    ..Default::default()
 };
+let handlers = AgentHandlers { lifecycle: Some(audit_tools), ..Default::default() };
+println!("{}", client.agent_run(request, handlers, None)?.content);
 ```
 
-  </TabItem>
-  <TabItem value="go" label="Go">
+</TabItem>
+<TabItem value="go" label="Go">
 
 ```go
-result, err := client.Run(ctx, ish.AgentRequest{
-		AgentName:  new("audited_agent"),
-		Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		UserPrompt: new("Run diagnostics."),
-	Lifecycle: func(ctx context.Context, request map[string]any) (any, bool, error) {
-		if request["event"] == "before_tool" {
-			ctxMap, _ := request["context"].(map[string]any)
-			fmt.Println("Calling", ctxMap["entity_name"])
-		}
-		return nil, false, nil
-	},
+auditTools := ish.BlockingLifecycleHandler(func(ctx context.Context, request ish.LifecycleRequest) (any, error) {
+	if request.Event != nil && *request.Event == "before_tool" && request.Context != nil {
+		fmt.Println("Calling", *request.Context.EntityName)
+	}
+	return nil, nil
 })
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:  new("audited_agent"),
+	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	UserPrompt: new("Run diagnostics."),
+}, ish.AgentHandlers{Lifecycle: &auditTools})
+if err != nil {
+	panic(err)
+}
+fmt.Println(response.Content)
 ```
 
-  </TabItem>
-  <TabItem value="csharp" label="C#">
+</TabItem>
+<TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-var request = new AgentRequest
+var auditTools = LifecycleHandler.Blocking((request, cancellationToken) =>
+{
+    if (request.Event == "before_tool")
+    {
+        Console.WriteLine($"Calling {request.Context?.EntityName}");
+    }
+    return default;
+});
+var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "audited_agent",
-    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
     UserPrompt = "Run diagnostics.",
-    Lifecycle = req =>
-    {
-        if (req.GetProperty("event").GetString() == "before_tool")
-        {
-            var tool = req.GetProperty("context").GetProperty("entity_name").GetString();
-            Console.WriteLine($"Calling {tool}");
-        }
-        return null;
-    },
-};
+}, new AgentHandlers { Lifecycle = auditTools });
+Console.WriteLine(response.Content);
 ```
 
-  </TabItem>
-  <TabItem value="java" label="Java">
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
+import io.github.ishharness.*;
 
-var request = new IshClient.AgentRequest("gpt-4o-mini", "Assist concisely.", "Run diagnostics.")
-    .agentName("audited_agent")
-    .lifecycle(req -> {
-      if ("before_tool".equals(req.path("event").asText())) {
-        System.out.println("Calling " + req.path("context").path("entity_name").asText());
-      }
-      return null;
-    });
+var auditTools = LifecycleHandler.blocking((request, cancel) -> {
+  if (LifecycleEvent.BEFORE_TOOL.equals(request.event().orElse(null))) {
+    System.out.println("Calling " + request.context().orElseThrow().entityName().orElse(""));
+  }
+  return null;
+});
+var request = new AgentRunRequest()
+    .withAgentName("audited_agent")
+    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withUserPrompt("Run diagnostics.");
+System.out.println(client.agentRun(request, new AgentHandlers().withLifecycle(auditTools), null).content());
 ```
 
-  </TabItem>
+</TabItem>
 </Tabs>
 
 ## Rust-backed helpers
 
 Metrics, guardrail checks, cycle detection, and OpenTelemetry exporter
-operations are exposed through Rust-backed SDK helpers.
+operations are exposed through Rust-backed SDK classes. Each is created with
+`create(client, request)` (or adopts an existing handle with `attach`) and
+released with `close()`.
+
+| Class | Methods |
+| --- | --- |
+| `MetricsInterceptor` | `observer`, `on_lifecycle`, `record_call`, `record_error`, `snapshot` |
+| `OTelInterceptor` | `observer`, `on_lifecycle`, `exported_spans`, `describe` |
+| `GuardrailChecker` | `check`, `check_all` |
+| `CycleDetector` | `record`, `record_event`, `before_tool`, `history` |
+
+Method names are snake_case in Python and Rust, camelCase in TypeScript and
+Java, and PascalCase in Go and C#. Every method also has an asynchronous form.
 
 - Metrics and OpenTelemetry handles attach to the Rust lifecycle chain through
   the agent request's `lifecycle_observers` field, including event and entity

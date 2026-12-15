@@ -13,14 +13,18 @@ ISH provides packages for Python, TypeScript, Rust, Go, C#, and Java. Each
 package lets you use the same agent and workflow features from your language.
 Functions that you register as tools run in your application.
 
-All five non-Rust SDKs are generated from the Rust core's published specs and
-call the same stable C ABI (`sdks/c/include/ish.h`). Python loads it with
-`ctypes`, TypeScript with a Node.js FFI, Go with cgo, C# with P/Invoke, and Java
-with the Foreign Function & Memory API.
+All six SDKs are generated from one description of the Rust core, so they have
+the same public surface and behavior: an explicit `IshClient` opened with a
+factory, one typed request in and one typed response out for every operation,
+a blocking form and an async form of every call, and Rust's own error code and
+message in every failure. The five non-Rust SDKs call the stable C ABI 4.0
+(`sdks/c/include/ish.h`): Python loads it with `ctypes`, TypeScript with a
+Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
+& Memory API. The Rust SDK links `ish-core` in process.
 
 ## Install a release
 
-The current SDK release is **0.1.5**. Registry versions can differ while a
+The current SDK release is **0.1.6**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -28,35 +32,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.1.5
+pip install ish-harness==0.1.6
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.1.5
+npm install ish-harness@0.1.6
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.1.5
+cargo add ish-harness@0.1.6
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.1.5
+go get github.com/ish-harness/ish-harness/sdks/go@v0.1.6
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.1.5
+dotnet add package Ish.Harness --version 0.1.6
 ```
 
   </TabItem>
@@ -66,7 +70,7 @@ dotnet add package Ish.Harness --version 0.1.5
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.5</version>
+  <version>0.1.6</version>
 </dependency>
 ```
 
@@ -74,7 +78,8 @@ dotnet add package Ish.Harness --version 0.1.5
 </Tabs>
 
 The [ish-code CLI](../ish-code) is a separate Rust application with its own
-source installer; it is not an SDK package.
+source installer, and the `ish` task runner is the separate `ish-cli` crate
+(`cargo install ish-cli`); neither is an SDK package.
 
 ## Package requirements
 
@@ -197,7 +202,7 @@ setup for that language:
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
 Every SDK changed its public API in 0.1.3 and 0.1.4. If you are upgrading, the
-[changelog](../changelog) lists the renamed and removed names. 0.1.5 mostly
+[changelog](../changelog) lists the renamed and removed names. 0.1.6 mostly
 changes behavior, not names: every SDK now raises Rust's own error for an invalid
 argument. It removes only the `BlockingCallInAsyncContext` error type and the
 `host.blocking_call_in_async_context` operation.
