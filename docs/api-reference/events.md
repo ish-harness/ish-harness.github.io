@@ -18,24 +18,28 @@ The event bus provides process-local publish/subscribe routing in every SDK:
 - targeted agent inboxes (`inbox.<recipient>`).
 
 Event payloads must be finite JSON values. Every SDK wraps the bus in a
-generated `EventBus` class (`ish.NewEventBus` in Go). It owns the Rust handle
-and releases it on `close()` / `Close()` / `Dispose()`.
+generated `EventBus` class, created with `EventBus.create(client, request)`
+(`ish.CreateEventBus(client, request)` in Go) from an open `IshClient`. It owns
+the Rust handle and releases it on `close()` / `Close()` / `Dispose()`.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import EventBus
+from ish import EventBus, EventsCreateRequest, EventsHistoryRequest, EventsPollRequest
+from ish import EventsPublishRequest, EventsSubscribeRequest
 
-bus = EventBus()
-subscription = bus.subscribe(pattern="infra.*")
-bus.publish(
-    "infra.database.failover",
+bus = EventBus.create(client, EventsCreateRequest())
+subscription = bus.subscribe(EventsSubscribeRequest(pattern="infra.*"))
+bus.publish(EventsPublishRequest(
+    topic="infra.database.failover",
     payload={"primary_node": "db-02", "status": "active"},
     source="monitor",
-)
-page = bus.poll(subscription)
-print(page["messages"])
+))
+page = bus.poll(EventsPollRequest(subscription=subscription.subscription))
+print(page.messages)
+for event in bus.history(EventsHistoryRequest()).events:
+    print(event.event_id, event.topic, event.source, event.timestamp)
 bus.close()
 ```
 
@@ -43,48 +47,61 @@ bus.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { EventBus, IshClient } from "ish-harness";
+import { EventBus } from "ish-harness";
 
-const client = new IshClient();
-const bus = new EventBus(client);
-
+const bus = EventBus.create(
+  client,
+  {},
+);
 const subscription = bus.subscribe({ pattern: "infra.*" });
 bus.publish({
   topic: "infra.database.failover",
   payload: { primary_node: "db-02", status: "active" },
   source: "monitor",
 });
-const page = bus.poll({ subscription });
+const page = bus.poll({ subscription: subscription.subscription });
 console.log(page.messages);
-
+for (const event of bus.history({}).events) {
+  console.log(event.event_id, event.topic, event.source, event.timestamp);
+}
 bus.close();
-client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventsCreateRequest, EventsHistoryRequest, EventsPollRequest};
+use ish_harness::{EventsPublishRequest, EventsSubscribeRequest};
+use serde_json::json;
 
-let bus = EventBus::new();
-let mut rx = bus.subscribe("infra.*");
-bus.publish_event(
-    "infra.database.failover",
-    "monitor",
-    r#"{"primary_node":"db-02","status":"active"}"#,
-);
-
-if let Ok(event_json) = rx.try_recv() {
-    println!("{event_json}");
+let bus = EventBus::create(&client, EventsCreateRequest::default())?;
+let subscription = bus.subscribe(EventsSubscribeRequest {
+    pattern: Some("infra.*".into()),
+    ..Default::default()
+})?;
+bus.publish(EventsPublishRequest {
+    topic: Some("infra.database.failover".into()),
+    payload: Some(json!({"primary_node": "db-02", "status": "active"})),
+    source: Some("monitor".into()),
+    ..Default::default()
+})?;
+let page = bus.poll(EventsPollRequest {
+    subscription: subscription.subscription.clone(),
+    ..Default::default()
+})?;
+println!("{:?}", page.messages);
+for event in bus.history(EventsHistoryRequest::default())?.events {
+    println!("{:?} {:?} {:?} {:?}", event.event_id, event.topic, event.source, event.timestamp);
 }
+bus.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.NewEventBus(client, ish.EventsCreateRequest{})
+bus, err := ish.CreateEventBus(client, ish.EventsCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -94,7 +111,6 @@ subscription, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("infr
 if err != nil {
 	panic(err)
 }
-
 _, err = bus.Publish(ish.EventsPublishRequest{
 	Topic:   new("infra.database.failover"),
 	Payload: map[string]any{"primary_node": "db-02", "status": "active"},
@@ -103,55 +119,66 @@ _, err = bus.Publish(ish.EventsPublishRequest{
 if err != nil {
 	panic(err)
 }
-page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription})
+page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription})
 if err != nil {
 	panic(err)
 }
 fmt.Println(page.Messages) // JSON-encoded payloads
+history, err := bus.History(ish.EventsHistoryRequest{})
+if err != nil {
+	panic(err)
+}
+for _, event := range history.Events {
+	fmt.Println(*event.EventId, *event.Topic, *event.Source, *event.Timestamp)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using System.Text.Json;
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var bus = new EventBus(ish, new EventsCreateRequest());
-
+using var bus = EventBus.Create(client, new EventsCreateRequest());
 var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "infra.*" });
 bus.Publish(new EventsPublishRequest
 {
     Topic = "infra.database.failover",
-    Payload = new { primary_node = "db-02", status = "active" },
+    Payload = JsonSerializer.SerializeToElement(new { primary_node = "db-02", status = "active" }),
     Source = "monitor",
 });
 
-var page = bus.Poll(new EventsPollRequest { Subscription = subscription });
+var page = bus.Poll(new EventsPollRequest { Subscription = subscription.Subscription });
 foreach (var message in page.Messages)
     Console.WriteLine(message);
+foreach (var item in bus.History(new EventsHistoryRequest()).Events)
+    Console.WriteLine($"{item.EventId} {item.Topic} {item.Source} {item.Timestamp}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.EventBus;
 import io.github.ishharness.EventsCreateRequest;
+import io.github.ishharness.EventsHistoryRequest;
 import io.github.ishharness.EventsPollRequest;
 import io.github.ishharness.EventsPublishRequest;
 import io.github.ishharness.EventsSubscribeRequest;
-import java.util.Map;
 
-try (var bus = new EventBus(client, EventsCreateRequest.builder().build())) {
-  var subscription = bus.subscribe(EventsSubscribeRequest.builder().pattern("infra.*").build());
-  bus.publish(EventsPublishRequest.builder()
-      .topic("infra.database.failover")
-      .payload(Map.of("primary_node", "db-02", "status", "active"))
-      .source("monitor")
-      .build());
-  var page = bus.poll(EventsPollRequest.builder().subscription(subscription).build());
+try (var bus = EventBus.create(client, new EventsCreateRequest())) {
+  var subscription = bus.subscribe(new EventsSubscribeRequest().withPattern("infra.*"));
+  bus.publish(new EventsPublishRequest()
+      .withTopic("infra.database.failover")
+      .withPayload(new ObjectMapper().createObjectNode().put("primary_node", "db-02").put("status", "active"))
+      .withSource("monitor"));
+  var page = bus.poll(new EventsPollRequest().withSubscription(subscription.subscription().orElseThrow()));
   System.out.println(page.messages());
+  for (var event : bus.history(new EventsHistoryRequest()).events()) {
+    System.out.println(event.eventId().orElse("") + " " + event.topic().orElse("") + " " + event.source().orElse(""));
+  }
 }
 ```
 
@@ -168,23 +195,26 @@ A mailbox is a queue for a target agent. The in-memory `BoundedMailbox` applies
 a size limit but does not survive process exit. `DurableMailbox` stores queued
 messages in SQLite so they can be recovered after a restart.
 
-| Operation | Python | TypeScript | Go / C# / Java | Rust (`ish_harness::EventBus`) |
-| --- | --- | --- | --- | --- |
-| Create bus | `EventBus()` | `new EventBus(client)` | `ish.NewEventBus(client, req)` / `new EventBus(ish, req)` / `new EventBus(ops, req)` | `EventBus::new()` |
-| Subscribe | `subscribe(pattern=...)` | `subscribe({ pattern })` | `Subscribe(EventsSubscribeRequest)` | `subscribe(pattern)` |
-| Publish | `publish(topic, payload=..., source=...)` | `publish({ topic, payload, source })` | `Publish(EventsPublishRequest)` | `publish_event(topic, source, payload)` |
-| Poll cursor | `poll(subscription, limit=..., wait_ms=...)`, `poll_async(...)` | `poll({ subscription, limit })`, `pollAsync(...)` | `Poll(EventsPollRequest)` (`PollAsync`) | receive with `rx.recv()` / `try_recv()` |
-| Targeted inbox | publish to `inbox.<agent>`, then `inbox(agent)` | publish to `inbox.<agent>`, then `inbox({ agent })` | publish to `inbox.<agent>`, then `Inbox(EventsInboxRequest)` | `publish_event("inbox.<agent>", ...)`, then `poll_inbox` |
+Every operation is one method on `EventBus` that takes one request and returns
+one response. The names follow each SDK's casing:
 
-Go, C#, and Java method names follow each language's casing (`Subscribe` in Go
-and C#, `subscribe` in Java). The bus history (`history()` in Python, TypeScript,
-and Rust, `History` / `history()` in Go, C#, and Java) holds the full delivered events with `event_id`, `topic`, `source`, `payload`, and
-`timestamp`. See [EventBus](../events/event-bus) for mailbox durability with
-`BoundedMailbox` / `DurableMailbox`.
+| Operation | Request | Python / Rust | TypeScript / Java | Go / C# |
+| --- | --- | --- | --- | --- |
+| Create bus | `EventsCreateRequest` | `EventBus.create(client, request)` (Rust: `EventBus::create(&client, request)`) | `EventBus.create(client, request)` | `ish.CreateEventBus(client, request)` (Go) / `EventBus.Create(client, request)` (C#) |
+| Subscribe | `EventsSubscribeRequest` | `subscribe` | `subscribe` | `Subscribe` |
+| Publish | `EventsPublishRequest` | `publish` | `publish` | `Publish` |
+| Poll cursor | `EventsPollRequest` (`limit`, `wait_ms`) | `poll`, `poll_async` | `poll`, `pollAsync` | `Poll`, `PollAsync` |
+| Targeted inbox | `EventsInboxRequest` | publish to `inbox.<agent>`, then `inbox` | publish to `inbox.<agent>`, then `inbox` | publish to `inbox.<agent>`, then `Inbox` |
+| Unsubscribe | `EventsUnsubscribeRequest` | `unsubscribe` | `unsubscribe` | `Unsubscribe` |
+| History | `EventsHistoryRequest` | `history` | `history` | `History` |
+
+The bus history holds the full delivered events with `event_id`, `topic`,
+`source`, `payload`, and `timestamp`. See [EventBus](../events/event-bus) for
+mailbox durability with `BoundedMailbox` / `DurableMailbox`.
 
 ## EventBus agent tools
 
-Use `events.agent_tools` to obtain the shared `publish_event`, `send_message`,
-and `check_inbox` schemas, then mount them in an agent request.
-`events.tool_action` handles the common actions and inbox response text in Rust
-across SDKs.
+Use `agent_tools` (`agentTools`, `AgentTools`) to obtain the shared
+`publish_event`, `send_message`, and `check_inbox` schemas, then mount them in an
+agent request. The `events.tool_action` operation (`run_tool`) handles the common
+actions and inbox response text in Rust across SDKs.

@@ -12,116 +12,127 @@ import TabItem from '@theme/TabItem';
 Engineering and codebase agents need durable project conventions that travel
 with the repository across developers, CI jobs, and separate agent runs.
 Rather than inventing a proprietary rule format, ISH implements the open
-[`https://agents.md`](https://agents.md) convention through `AgentsMdMemory` in
-`ish_context` across all six SDKs.
+[`https://agents.md`](https://agents.md) convention through `AgentsMdMemory`,
+a generated class that every SDK has. Create it with
+`AgentsMdMemory.create(client, AgentsMdCreateRequest(path="AGENTS.md"))`
+(`ish.CreateAgentsMdMemory` in Go) and close it when you are done.
 
-| SDK | Repository memory type |
-| --- | --- |
-| Python, TypeScript, Rust | `AgentsMdMemory` |
-| Go, C#, Java | An `AgentsMdMemory` built from an `AgentsMdCreateRequest` (`ish.NewAgentsMdMemory` in Go) |
-
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-
-from ish import Agent, AgentRequest, AgentsMdMemory
-
-repo_mem = AgentsMdMemory(path="AGENTS.md")
-
-agent = Agent(
-    request=AgentRequest(
-        agent_name="developer",
-        model="gpt-4o-mini",
-        instructions=repo_mem.load(),
-    ),
+from ish import (
+    AgentHandlers,
+    AgentRunRequest,
+    AgentsMdCreateRequest,
+    AgentsMdLoadRequest,
+    AgentsMdMemory,
+    ModelConfig,
 )
 
+repo_mem = AgentsMdMemory.create(client, AgentsMdCreateRequest(path="AGENTS.md"))
+rules = repo_mem.load(AgentsMdLoadRequest()).content
 
-async def main() -> None:
-    result = await agent.run_async("Review the diff for rule compliance.")
-    print(result.content)
-
-
-asyncio.run(main())
+result = client.agent_run(
+    AgentRunRequest(
+        agent_name="developer",
+        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        instructions=rules,
+        user_prompt="Review the diff for rule compliance.",
+    ),
+    AgentHandlers(),
+)
+print(result.content)
+repo_mem.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, AgentsMdMemory, IshClient } from "ish-harness";
+import { AgentsMdMemory, IshClient } from "ish-harness";
 
-const client = new IshClient();
-const repoMem = new AgentsMdMemory(client, { path: "AGENTS.md" });
+const client = IshClient.open({});
+const repoMem = AgentsMdMemory.create(client, { path: "AGENTS.md" });
+const rules = repoMem.load({}).content;
 
-const agent = new Agent(client, {
-  agent_name: "developer",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: repoMem.load(),
-});
-const result = await agent.runAsync("Review the diff for rule compliance.");
+const result = client.agentRun(
+  {
+    agent_name: "developer",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: rules,
+    user_prompt: "Review the diff for rule compliance.",
+  },
+  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+);
 console.log(result.content);
+repoMem.close();
+client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use ish_harness::{Agent, AgentsMdMemory, OpenAIModel};
+use ish_harness::{AgentHandlers, AgentRunRequest, AgentsMdCreateRequest, AgentsMdLoadRequest};
+use ish_harness::{AgentsMdMemory, ModelConfig};
 
-let repo_mem = AgentsMdMemory::new("AGENTS.md");
+let repo_mem = AgentsMdMemory::create(
+    &client,
+    AgentsMdCreateRequest {
+        path: Some("AGENTS.md".into()),
+        ..Default::default()
+    },
+)?;
+let rules = repo_mem.load(AgentsMdLoadRequest::default())?.content;
 
-let agent = Agent::builder(Arc::new(model))
-    .name("developer")
-    .instructions(repo_mem.load())
-    .build()?;
+let result = client.agent_run(
+    AgentRunRequest {
+        agent_name: Some("developer".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        instructions: Some(rules),
+        user_prompt: Some("Review the diff for rule compliance.".into()),
+        ..Default::default()
+    },
+    AgentHandlers::default(),
+    None,
+)?;
+println!("{}", result.content);
+repo_mem.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-package main
-
-import (
-	"context"
-	"fmt"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
-)
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	repoMem, err := ish.NewAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: new("AGENTS.md")})
-	if err != nil {
-		panic(err)
-	}
-	defer repoMem.Close()
-
-	rules, err := repoMem.Load()
-	if err != nil {
-		panic(err)
-	}
-
-	result, err := client.Run(context.Background(), ish.AgentRequest{
-		AgentName:    new("developer"),
-		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		SystemPrompt: new(rules),
-		UserPrompt:   new("Review the diff for rule compliance."),
-	})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(result.Content)
+path := "AGENTS.md"
+repoMem, err := ish.CreateAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: &path})
+if err != nil {
+	panic(err)
 }
+defer repoMem.Close()
+
+rules, err := repoMem.Load(ish.AgentsMdLoadRequest{})
+if err != nil {
+	panic(err)
+}
+
+name, prompt := "developer", "Review the diff for rule compliance."
+provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
+result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:    &name,
+	Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
+	Instructions: &rules.Content,
+	UserPrompt:   &prompt,
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Content)
 ```
 
   </TabItem>
@@ -130,33 +141,45 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var repoMem = new AgentsMdMemory(client, new AgentsMdCreateRequest { Path = "AGENTS.md" });
+using var repoMem = AgentsMdMemory.Create(client, new AgentsMdCreateRequest { Path = "AGENTS.md" });
+var rules = repoMem.Load(new AgentsMdLoadRequest()).Content;
 
-var result = client.Run(new AgentRequest
-{
-    AgentName = "developer",
-    Model = new ModelProviders(client).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = repoMem.Load(),
-    UserPrompt = "Review the diff for rule compliance.",
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+var result = client.AgentRun(
+    new AgentRunRequest
+    {
+        AgentName = "developer",
+        Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+        Instructions = rules,
+        UserPrompt = "Review the diff for rule compliance.",
+    },
+    new AgentHandlers());
+Console.WriteLine(result.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.AgentsMdCreateRequest;
+import io.github.ishharness.AgentsMdLoadRequest;
 import io.github.ishharness.AgentsMdMemory;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
 
-try (var client = new IshClient();
-     var repoMem = new AgentsMdMemory(client,
-         AgentsMdCreateRequest.builder().path("AGENTS.md").build())) {
-  var request = new IshClient.AgentRequest( "gpt-4o-mini", repoMem.load(), "Review the diff for rule compliance.") .agentName("developer");
-  var result = client.run(request);
-  System.out.println(result.path("content").asText());
+try (var repoMem = AgentsMdMemory.create(client, new AgentsMdCreateRequest().withPath("AGENTS.md"))) {
+  var rules = repoMem.load(new AgentsMdLoadRequest()).content();
+
+  var result = client.agentRun(
+      new AgentRunRequest()
+          .withAgentName("developer")
+          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withInstructions(rules)
+          .withUserPrompt("Review the diff for rule compliance."),
+      new AgentHandlers(),
+      null);
+  System.out.println(result.content());
 }
 ```
 
@@ -185,8 +208,8 @@ flowchart LR
 
 | Operation | Where It Writes | Deduplication & Structure | Survives Restart |
 | :--- | :--- | :--- | :--- |
-| **`append(text)`** | Internal `MemoryStore` (`scope="agents_md"`, `key="notes"`) | Newline-delimited append; surfaced under `## Notes` by `load()` | No (session only) |
-| **`append_pitfall(pitfall, context)`** | In-memory `pitfalls` list + `AGENTS.md` on disk | Exact duplicate check against in-memory tuples and file lines; splices `- <pitfall> (<context>)` inside `## Pitfalls & Lessons Learned` | Yes (Markdown on disk) |
+| **`append`** (`content`) | Internal `MemoryStore` (`scope="agents_md"`, `key="notes"`) | Newline-delimited append; surfaced under `## Notes` by `load()` | No (session only) |
+| **`append_pitfall`** (`pitfall`, `context`) | In-memory `pitfalls` list + `AGENTS.md` on disk | Exact duplicate check against in-memory tuples and file lines; splices `- <pitfall> (<context>)` inside `## Pitfalls & Lessons Learned` | Yes (Markdown on disk) |
 
 When updating the file on disk, `insert_markdown_section_item` scans for an
 existing `## Pitfalls & Lessons Learned` heading and inserts the new bullet at
@@ -204,8 +227,8 @@ sections and downstream document order.
   review checklists in a single file read by human contributors and agent SDKs
   alike.
 - **Continuous Pitfall Capture**: Record post-mortem fixes and operational
-  gotchas programmatically via `append_pitfall` / `appendPitfall` /
-  `AppendPitfall` so future runs avoid repeating the same mistake.
+  gotchas programmatically via `append_pitfall` (`appendPitfall`,
+  `AppendPitfall`) so future runs avoid repeating the same mistake.
 
 `AgentsMdMemory` reads the configured file path (defaulting to `"AGENTS.md"` in
 the current working directory). Pass an explicit path when loading from another
@@ -216,89 +239,150 @@ versioned Markdown.
 
 ## Loading `AGENTS.md` into an Agent
 
-Pass the loaded text into the agent's instructions or system prompt:
-
-- Python, TypeScript, and Rust: `load()` returns the text.
-- Go, C#, and Java: `Load(...)` / `load()` returns a response; read its
-  `Content` (`content()` in Java).
+`load` takes an `AgentsMdLoadRequest` and answers an `AgentsMdLoadResponse`; its
+`content` (`Content` in Go and C#, `content()` in Java) is the text to pass as
+the agent's `instructions` or `system_prompt`. When the file does not exist yet,
+the content is empty.
 
 ---
 
 ## Record notes, pitfalls
 
-`append` records session-only text under `## Notes`, while `append_pitfall` /
-`appendPitfall` / `AppendPitfall` writes deduplicated `- <pitfall> (<context>)`
-entries under `## Pitfalls & Lessons Learned` in the target `AGENTS.md` file
-on disk. These snippets continue the example above (`repo_mem` / `repoMem`).
+`append` (an `AgentsMdAppendRequest` with `content`) records session-only text
+under `## Notes`, while `append_pitfall` (an `AgentsMdAppendPitfallRequest` with
+`pitfall` and `context`) writes deduplicated `- <pitfall> (<context>)` entries
+under `## Pitfalls & Lessons Learned` in the target `AGENTS.md` file on disk
+(creating the file when it does not exist). This example is self-contained: it
+creates the memory, records one note and one pitfall, and prints the result.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-repo_mem.append(content="Keep validation rules in the shared runtime.")
-repo_mem.append_pitfall(
-    pitfall="Do not use bare except blocks in API endpoint handlers.",
-    context="api",
+from ish import (
+    AgentsMdAppendPitfallRequest,
+    AgentsMdAppendRequest,
+    AgentsMdCreateRequest,
+    AgentsMdLoadRequest,
+    AgentsMdMemory,
 )
-print(repo_mem.load())
+
+repo_mem = AgentsMdMemory.create(client, AgentsMdCreateRequest(path="AGENTS.md"))
+repo_mem.append(AgentsMdAppendRequest(content="Keep validation rules in the shared runtime."))
+repo_mem.append_pitfall(
+    AgentsMdAppendPitfallRequest(
+        pitfall="Do not use bare except blocks in API endpoint handlers.",
+        context="api",
+    )
+)
+print(repo_mem.load(AgentsMdLoadRequest()).content)
+repo_mem.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-repoMem.append("Keep validation rules in the shared runtime.");
-repoMem.appendPitfall(
-  "Do not use bare catch blocks in API endpoint handlers.",
-  "api",
-);
-console.log(repoMem.load());
+import { AgentsMdMemory, IshClient } from "ish-harness";
+
+const client = IshClient.open({});
+const repoMem = AgentsMdMemory.create(client, { path: "AGENTS.md" });
+repoMem.append({ content: "Keep validation rules in the shared runtime." });
+repoMem.appendPitfall({
+  pitfall: "Do not use bare catch blocks in API endpoint handlers.",
+  context: "api",
+});
+console.log(repoMem.load({}).content);
+repoMem.close();
+client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-repo_mem.append("Keep validation rules in the shared runtime.");
-repo_mem.append_pitfall("Do not block the async executor.", "runtime");
-println!("{}", repo_mem.load());
+use ish_harness::{AgentsMdAppendPitfallRequest, AgentsMdAppendRequest, AgentsMdCreateRequest};
+use ish_harness::{AgentsMdLoadRequest, AgentsMdMemory};
+
+let repo_mem = AgentsMdMemory::create(
+    &client,
+    AgentsMdCreateRequest {
+        path: Some("AGENTS.md".into()),
+        ..Default::default()
+    },
+)?;
+repo_mem.append(AgentsMdAppendRequest {
+    content: Some("Keep validation rules in the shared runtime.".into()),
+    ..Default::default()
+})?;
+repo_mem.append_pitfall(AgentsMdAppendPitfallRequest {
+    pitfall: Some("Do not block the async executor.".into()),
+    context: Some("runtime".into()),
+    ..Default::default()
+})?;
+println!("{}", repo_mem.load(AgentsMdLoadRequest::default())?.content);
+repo_mem.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-_ = repoMem.Append(ish.AgentsMdAppendRequest{Content: new("Keep validation rules in the shared runtime.")})
-_ = repoMem.AppendPitfall(ish.AgentsMdAppendPitfallRequest{
-	Pitfall: new("Always check returned errors before using values."),
-	Context: new("runtime"),
-})
-loaded, _ := repoMem.Load()
-fmt.Println(loaded)
+path := "AGENTS.md"
+repoMem, err := ish.CreateAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: &path})
+if err != nil {
+	panic(err)
+}
+defer repoMem.Close()
+
+note := "Keep validation rules in the shared runtime."
+pitfall, pitfallContext := "Always check returned errors before using values.", "runtime"
+if err := repoMem.Append(ish.AgentsMdAppendRequest{Content: &note}); err != nil {
+	panic(err)
+}
+if err := repoMem.AppendPitfall(ish.AgentsMdAppendPitfallRequest{Pitfall: &pitfall, Context: &pitfallContext}); err != nil {
+	panic(err)
+}
+loaded, err := repoMem.Load(ish.AgentsMdLoadRequest{})
+if err != nil {
+	panic(err)
+}
+fmt.Println(loaded.Content)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using Ish.Harness;
+
+using var repoMem = AgentsMdMemory.Create(client, new AgentsMdCreateRequest { Path = "AGENTS.md" });
 repoMem.Append(new AgentsMdAppendRequest { Content = "Keep validation rules in the shared runtime." });
 repoMem.AppendPitfall(new AgentsMdAppendPitfallRequest
 {
     Pitfall = "Do not block async continuations synchronously.",
     Context = "runtime",
 });
-Console.WriteLine(repoMem.Load());
+Console.WriteLine(repoMem.Load(new AgentsMdLoadRequest()).Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-repoMem.append(AgentsMdAppendRequest.builder()
-    .content("Keep validation rules in the shared runtime.").build());
-repoMem.appendPitfall(AgentsMdAppendPitfallRequest.builder()
-    .pitfall("Close native handles in try-with-resources.").context("runtime").build());
-System.out.println(repoMem.load());
+import io.github.ishharness.AgentsMdAppendPitfallRequest;
+import io.github.ishharness.AgentsMdAppendRequest;
+import io.github.ishharness.AgentsMdCreateRequest;
+import io.github.ishharness.AgentsMdLoadRequest;
+import io.github.ishharness.AgentsMdMemory;
+
+try (var repoMem = AgentsMdMemory.create(client, new AgentsMdCreateRequest().withPath("AGENTS.md"))) {
+  repoMem.append(new AgentsMdAppendRequest().withContent("Keep validation rules in the shared runtime."));
+  repoMem.appendPitfall(new AgentsMdAppendPitfallRequest()
+      .withPitfall("Close native handles in try-with-resources.")
+      .withContext("runtime"));
+  System.out.println(repoMem.load(new AgentsMdLoadRequest()).content());
+}
 ```
 
   </TabItem>

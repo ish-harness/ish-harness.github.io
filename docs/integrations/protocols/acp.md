@@ -13,172 +13,203 @@ ACP lets editors and IDE extensions start and control agent sessions with newlin
 
 ## Handle ACP messages
 
-`ACPServer` keeps Rust's shared ACP session state (`AcpSessionManager`) and calls your prompt runner for each `session/prompt` request. Rust parses the JSON-RPC message, tracks session status, and builds the response.
+`ACPServer` keeps Rust's ACP session state. Create one with `ACPServer.create(client, request)` and feed it one JSON-RPC message at a time. Rust parses the message, tracks the session status, and builds the response. For each `session/prompt` request it calls the host handler registered under the name `agent_prompt` with the arguments `{"prompt", "session_id"}`; the handler runs the prompt (here, an agent) and returns the answer text.
 
-The prompt runner differs by language:
+There are two ways to drive the server:
 
-| SDK | Runner |
+| Operation | Use it when |
 | --- | --- |
-| Python | `(prompt, session_id) -> str`, sync or async. |
-| TypeScript | `(prompt, sessionId) => string \| Promise<string>`. |
-| Go | `func(ctx, prompt, sessionID string) (string, error)`. |
-| C# | `(prompt, sessionId, cancellationToken) => string`; use `ACPServer.Async` for an async runner. |
-| Java | `(prompt, sessionId) -> String`; use `ACPServer.Runner.async(...)` for an async runner. |
+| `serve_rpc(request, handlers)` | Rust runs the whole turn: it calls your `agent_prompt` handler and returns the finished response. |
+| `handle_rpc(request)` and `complete_turn(request)` | You run the prompt yourself: `handle_rpc` answers `needs_agent_prompt` with the prompt, and `complete_turn` turns your answer into the JSON-RPC response. |
 
-In Rust, `AcpSessionManager` handles initialization, session status, and prompt dispatch directly, and returns the prompt for your code to run.
+`session_status` reports the state of a session (`ready` while it can take a prompt).
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
 import json
-from ish import ACPServer, Agent, AgentRequest
+from ish import (
+    ACPServer,
+    AcpCreateRequest,
+    AcpServeRpcRequest,
+    AcpSessionStatusRequest,
+    AgentHandlers,
+    AgentRunRequest,
+    ModelConfig,
+    ToolHandler,
+)
 
-agent = Agent(request=AgentRequest(agent_name="ide_assistant", model="gpt-4o-mini"))
-
-async def run_prompt(prompt: str, session_id: str) -> str:
-    result = await agent.run_async(prompt)
-    return result.content
-
-async def main() -> None:
-    server = ACPServer()
-    server.set_runner(run_prompt)
-
-    await server.handle_rpc_async(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
-    created = await server.handle_rpc_async(
-        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session/create"})
+def run_prompt(name, arguments, cancellation):
+    request = AgentRunRequest(
+        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        user_prompt=arguments["prompt"],
     )
-    session_id = created["result"]["sessionId"]
+    return client.agent_run(request, AgentHandlers()).content
 
-    prompted = await server.handle_rpc_async(
-        json.dumps({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "session/prompt",
-            "params": {"sessionId": session_id, "prompt": "Check build status"},
-        })
-    )
-    print(prompted["result"]["response"])
-    print("Status:", server.session_status(session_id))
-    server.close()
+server = ACPServer.create(client, AcpCreateRequest())
+handlers = {"agent_prompt": ToolHandler.blocking(run_prompt)}
 
-asyncio.run(main())
+def rpc(message):
+    return server.serve_rpc(AcpServeRpcRequest(request=json.dumps(message)), handlers).response
+
+rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+created = rpc({"jsonrpc": "2.0", "id": 2, "method": "session/create"})
+session_id = created["result"]["sessionId"]
+
+prompted = rpc({
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "session/prompt",
+    "params": {"sessionId": session_id, "prompt": "Check build status"},
+})
+print(prompted["result"]["response"])
+print("Status:", server.session_status(AcpSessionStatusRequest(session_id=session_id)).status)
+server.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ACPServer, Agent, IshClient } from "ish-harness";
+import { ACPServer, ToolHandler } from "ish-harness";
 
-const client = new IshClient();
-const agent = new Agent(client, {
-  agent_name: "ide_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-});
-const server = new ACPServer(client);
-server.setRunner(async (prompt) => {
-  const result = await agent.runAsync(prompt);
-  return result.content;
-});
+const server = ACPServer.create(
+  client,
+  {},
+);
+const agentHandlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const runPrompt = ToolHandler.blocking((_name, args) =>
+  client.agentRun(
+    { model: { provider: "openai_chat", name: "gpt-4o-mini" }, user_prompt: (args as { prompt: string }).prompt },
+    agentHandlers,
+  ).content,
+);
+const handlers = { agent_prompt: runPrompt };
 
-try {
-  await server.handleRpcAsync(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
-  const created = await server.handleRpcAsync(
-    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/create" }),
-  );
-  const sessionId = (created as { result: { sessionId: string } }).result.sessionId;
-
-  const prompted = await server.handleRpcAsync(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "session/prompt",
-      params: { sessionId, prompt: "Check build status" },
-    }),
-  );
-  console.log(prompted, "Status:", server.sessionStatus(sessionId));
-} finally {
-  server.close();
-  client.close();
+function rpc(message: object): any {
+  return server.serveRpc({ request: JSON.stringify(message) }, handlers).response;
 }
+
+rpc({ jsonrpc: "2.0", id: 1, method: "initialize" });
+const created = rpc({ jsonrpc: "2.0", id: 2, method: "session/create" });
+const sessionId: string = created.result.sessionId;
+
+const prompted = rpc({
+  jsonrpc: "2.0",
+  id: 3,
+  method: "session/prompt",
+  params: { sessionId, prompt: "Check build status" },
+});
+console.log(prompted.result.response);
+console.log("Status:", server.sessionStatus({ session_id: sessionId }).status);
+server.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::data_plane::protocols::AcpSessionManager;
+use std::collections::BTreeMap;
 
-fn main() {
-    let manager = AcpSessionManager::new();
+use ish_harness::{ACPServer, AcpCreateRequest, AcpServeRpcRequest, AcpSessionStatusRequest, AgentHandlers, AgentRunRequest, Json, ModelConfig, ModelConfigProvider, ToolHandler};
+use serde_json::json;
 
-    let (_needs_prompt, init_resp, _sid, _prompt) =
-        manager.handle_rpc(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
-    println!("Init: {init_resp}");
+let server = ACPServer::create(&client, AcpCreateRequest::default())?;
+let agent_client = client.clone();
+let run_prompt = ToolHandler::blocking(move |_name, arguments, _cancel| {
+    let request = AgentRunRequest {
+        model: Some(ModelConfig {
+            provider: Some(ModelConfigProvider::OPENAI_CHAT),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        user_prompt: arguments["prompt"].as_str().map(String::from),
+        ..Default::default()
+    };
+    let response = agent_client.agent_run(request, AgentHandlers::default(), None)?;
+    Ok(Json::String(response.content))
+});
 
-    let (_needs_prompt, create_resp, session_id, _prompt) =
-        manager.handle_rpc(r#"{"jsonrpc":"2.0","id":2,"method":"session/create"}"#);
-    println!("Created: {create_resp}");
+let rpc = |message: Json| -> Result<Json, Box<dyn std::error::Error>> {
+    let handlers = BTreeMap::from([("agent_prompt".to_string(), run_prompt.clone())]);
+    let request = AcpServeRpcRequest { request: Some(message.to_string()), ..Default::default() };
+    Ok(server.serve_rpc(request, handlers, None)?.response)
+};
 
-    if let Some(sid) = session_id {
-        let prompt_req = format!(
-            r#"{{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{{"sessionId":"{sid}","prompt":"Check build status"}}}}"#
-        );
-        let (needs_prompt, req_id, _sid, prompt_text) = manager.handle_rpc(&prompt_req);
-        println!("Needs agent prompt={needs_prompt}, id={req_id}, prompt={prompt_text}");
-        println!("Status: {:?}", manager.get_session_status(&sid));
-    }
-}
+rpc(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))?;
+let created = rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "session/create" }))?;
+let session_id = created["result"]["sessionId"].as_str().ok_or("no session id")?.to_string();
+
+let prompted = rpc(json!({
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "session/prompt",
+    "params": { "sessionId": session_id, "prompt": "Check build status" },
+}))?;
+println!("{}", prompted["result"]["response"]);
+
+let status = server.session_status(AcpSessionStatusRequest {
+    session_id: Some(session_id),
+    ..Default::default()
+})?;
+println!("Status: {:?}", status.status);
+server.close()?;
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-
-	"github.com/ish-harness/ish-harness/sdks/go/ish"
-)
-
-func main() {
-	client, err := ish.NewClient("")
-	if err != nil { panic(err) }
-	defer client.Close()
-
-	server, err := ish.NewACPServer(client)
-	if err != nil { panic(err) }
-	defer server.Close()
-	server.SetRunner(func(ctx context.Context, prompt, sessionID string) (string, error) {
-		return "handled: " + prompt, nil
-	})
-
-	ctx := context.Background()
-	if _, err := server.HandleRPC(ctx, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`); err != nil { panic(err) }
-	created, err := server.HandleRPC(ctx, `{"jsonrpc":"2.0","id":2,"method":"session/create"}`)
-	if err != nil { panic(err) }
-	sessionID := created["result"].(map[string]any)["sessionId"].(string)
-
-	promptReq, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      3,
-		"method":  "session/prompt",
-		"params":  map[string]any{"sessionId": sessionID, "prompt": "Check build status"},
-	})
-	prompted, err := server.HandleRPC(ctx, string(promptReq))
-	if err != nil { panic(err) }
-	fmt.Println(prompted["result"].(map[string]any)["response"])
-
-	status, err := server.SessionStatus(sessionID)
-	if err != nil { panic(err) }
-	fmt.Println("Status:", *status)
+server, err := ish.CreateACPServer(client, ish.AcpCreateRequest{})
+if err != nil {
+	panic(err)
 }
+defer server.Close()
+
+handlers := map[string]ish.ToolHandler{
+	"agent_prompt": ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+		prompt := arguments.(map[string]any)["prompt"].(string)
+		response, err := client.AgentRun(ctx, ish.AgentRunRequest{
+			Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			UserPrompt: &prompt,
+		}, ish.AgentHandlers{})
+		if err != nil {
+			return nil, err
+		}
+		return response.Content, nil
+	}),
+}
+
+rpc := func(message map[string]any) map[string]any {
+	encoded, err := json.Marshal(message)
+	if err != nil {
+		panic(err)
+	}
+	served, err := server.ServeRpc(context.Background(), ish.AcpServeRpcRequest{Request: new(string(encoded))}, handlers)
+	if err != nil {
+		panic(err)
+	}
+	return served.Response.(map[string]any)
+}
+
+rpc(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+created := rpc(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/create"})
+sessionID := created["result"].(map[string]any)["sessionId"].(string)
+
+prompted := rpc(map[string]any{
+	"jsonrpc": "2.0",
+	"id":      3,
+	"method":  "session/prompt",
+	"params":  map[string]any{"sessionId": sessionID, "prompt": "Check build status"},
+})
+fmt.Println(prompted["result"].(map[string]any)["response"])
+
+status, err := server.SessionStatus(ish.AcpSessionStatusRequest{SessionId: &sessionID})
+if err != nil {
+	panic(err)
+}
+fmt.Println("Status:", *status.Status)
 ```
 
 </TabItem>
@@ -186,55 +217,82 @@ func main() {
 
 ```csharp
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var server = new ACPServer(client);
-server.SetRunner((prompt, sessionId, _) => $"handled: {prompt}");
+using var server = ACPServer.Create(client, new AcpCreateRequest());
+var handlers = new Dictionary<string, ToolHandler>
+{
+    ["agent_prompt"] = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+    {
+        var response = client.AgentRun(new AgentRunRequest
+        {
+            Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+            UserPrompt = arguments.GetProperty("prompt").GetString(),
+        }, new AgentHandlers());
+        return JsonSerializer.SerializeToElement(response.Content);
+    }),
+};
 
-server.HandleRPC("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""");
-var created = server.HandleRPC("""{"jsonrpc":"2.0","id":2,"method":"session/create"}""");
-var sessionId = created!.Value.GetProperty("result").GetProperty("sessionId").GetString()!;
+JsonElement Rpc(object message) =>
+    JsonSerializer.SerializeToElement(
+        server.ServeRpc(new AcpServeRpcRequest { Request = JsonSerializer.Serialize(message) }, handlers).Response);
 
-var promptReq = JsonSerializer.Serialize(new
+Rpc(new { jsonrpc = "2.0", id = 1, method = "initialize" });
+var created = Rpc(new { jsonrpc = "2.0", id = 2, method = "session/create" });
+var sessionId = created.GetProperty("result").GetProperty("sessionId").GetString()!;
+
+var prompted = Rpc(new
 {
     jsonrpc = "2.0",
     id = 3,
     method = "session/prompt",
     @params = new { sessionId, prompt = "Check build status" },
 });
-var prompted = server.HandleRPC(promptReq);
-Console.WriteLine(prompted!.Value.GetProperty("result").GetProperty("response").GetString());
-Console.WriteLine($"Status: {server.SessionStatus(sessionId)}");
+Console.WriteLine(prompted.GetProperty("result").GetProperty("response").GetString());
+Console.WriteLine($"Status: {server.SessionStatus(new AcpSessionStatusRequest { SessionId = sessionId }).Status}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.ACPServer;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.AcpCreateRequest;
+import io.github.ishharness.AcpServeRpcRequest;
+import io.github.ishharness.AcpSessionStatusRequest;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ToolHandler;
 import java.util.Map;
 
-public class AcpExample {
-  public static void main(String[] args) {
-    try (var ish = new IshClient();
-        var server = new ACPServer(ish)) {
-      server.setRunner((prompt, sessionId) -> "handled: " + prompt);
-      server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
-      var created = server.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}");
-      var sessionId = (String) ((Map<?, ?>) created.get("result")).get("sessionId");
+var mapper = new ObjectMapper();
+try (var server = ACPServer.create(client, new AcpCreateRequest())) {
+  var runPrompt = ToolHandler.blocking((name, arguments, cancel) -> {
+    var request = new AgentRunRequest()
+        .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+        .withUserPrompt(arguments.path("prompt").asText());
+    return mapper.valueToTree(client.agentRun(request, new AgentHandlers(), null).content());
+  });
+  var handlers = Map.of("agent_prompt", runPrompt);
 
-      var prompted =
-          server.handleRPC(
-              "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\""
-                  + sessionId
-                  + "\",\"prompt\":\"Check build status\"}}");
-      System.out.println(((Map<?, ?>) prompted.get("result")).get("response"));
-      System.out.println("Status: " + server.sessionStatus(sessionId));
-    }
-  }
+  server.serveRpc(new AcpServeRpcRequest().withRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"), handlers, null);
+  JsonNode created = mapper.valueToTree(
+      server.serveRpc(new AcpServeRpcRequest().withRequest("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}"), handlers, null).response());
+  var sessionId = created.path("result").path("sessionId").asText();
+
+  var prompt = mapper.createObjectNode()
+      .put("jsonrpc", "2.0").put("id", 3).put("method", "session/prompt");
+  prompt.putObject("params").put("sessionId", sessionId).put("prompt", "Check build status");
+  JsonNode prompted = mapper.valueToTree(
+      server.serveRpc(new AcpServeRpcRequest().withRequest(prompt.toString()), handlers, null).response());
+  System.out.println(prompted.path("result").path("response").asText());
+  System.out.println("Status: " + server.sessionStatus(new AcpSessionStatusRequest().withSessionId(sessionId)).status());
 }
 ```
 
@@ -242,5 +300,3 @@ public class AcpExample {
 </Tabs>
 
 For more protocol integrations, see the [protocol overview](./).
-
-

@@ -27,97 +27,104 @@ export OPENAI_API_KEY="your-api-key"
 
 | Language | Requirement |
 | --- | --- |
-| Python | Python 3.11+ and `ish-harness` 0.1.5. From a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
-| TypeScript | Node.js 22+ and `ish-harness` 0.1.5. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
-| Rust | Rust 1.97+ and the `ish-harness` crate. |
+| Python | Python 3.11+ and `ish-harness` 0.1.6. The wheel bundles the native library; from a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.1.6. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
+| Rust | Rust 1.97+ and the `ish-harness` 0.1.6 crate. It links the Rust core directly; no shared library is needed. |
 | Go | Go 1.26+ with cgo, and `ISH_NATIVE_LIBRARY` pointing at a built `libish_core`. |
-| C# | .NET 10+. The NuGet package bundles the native library for common platforms. |
-| Java | JDK 25+. The jar bundles the native library for common platforms. |
+| C# | .NET 10+ and the `Ish.Harness` 0.1.6 NuGet package, which bundles the native library for common platforms. |
+| Java | JDK 25+ and `io.github.ish-harness:ish-harness` 0.1.6, which bundles the native library for common platforms. |
+
+## The explicit client
+
+Every SDK has the same shape. You open an `IshClient` with a factory, call
+operations on it, and close it. Each operation takes **one typed request** and
+returns **one typed response**, and each has a blocking form and an async form
+(`agent_run` / `agent_run_async`, `agentRun` / `agentRunAsync`, `AgentRun` /
+`AgentRunAsync`).
+
+| Language | Open the client |
+| --- | --- |
+| Python | `IshClient.open(ClientOptions())`, or `await IshClient.open_async(ClientOptions())` |
+| TypeScript | `IshClient.open({})` |
+| Rust | `IshClient::open(ClientOptions::default())?` |
+| Go | `ish.OpenIshClient(ish.ClientOptions{})` |
+| C# | `IshClient.Open(new ClientOptions())` |
+| Java | `IshClient.open(new ClientOptions())` |
+
+Java records have no builders: build one with the constructor of its required
+members and add optional members with `withX(...)`, for example
+`new AgentRunRequest().withUserPrompt("...")`. Snippets on the other pages of
+this site are fragments that assume `client` is an open `IshClient`, as in the
+programs below.
 
 ## Run an agent
 
-Each example configures an agent with `gpt-4o-mini`, passes a short system
-instruction, runs one prompt, and prints the final text response.
+Each example opens a client, configures an agent with `gpt-4o-mini`, passes a
+short system instruction, runs one prompt, and prints the final text response.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
 
-
-async def main() -> None:
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="assistant",
-            model="gpt-4o-mini",
-            instructions="Answer clearly and briefly.",
-            max_turns=8,
-        ),
-    )
-    result = await agent.run_async(
-        "What is the difference between a list and a tuple in Python?"
-    )
-    print(result.content)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+client = IshClient.open(ClientOptions())
+request = AgentRunRequest(
+    agent_name="assistant",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    instructions="Answer clearly and briefly.",
+    max_turns=8,
+    user_prompt="What is the difference between a list and a tuple in Python?",
+)
+response = client.agent_run(request, AgentHandlers())
+print(response.content)
+client.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const ish = new IshClient();
-
-async function main(): Promise<void> {
-  const agent = new Agent(ish, {
+const client = IshClient.open({});
+const response = await client.agentRunAsync(
+  {
     agent_name: "assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Answer clearly and briefly.",
     max_turns: 8,
-  });
-  const result = await agent.runAsync(
-    "What is the difference between a list and a tuple in Python?",
-  );
-  console.log(result.content);
-}
-
-main().catch(console.error);
+    user_prompt: "What is the difference between a list and a tuple in Python?",
+  },
+  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+);
+console.log(response.content);
+client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use ish_harness::{Agent, OpenAIModel};
+use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
-        .name("assistant")
-        .instructions("Answer clearly and briefly.")
-        .max_turns(8)
-        .build()
-        .map_err(io::Error::other)?;
-
-    let result = agent
-        .run("What is the difference between a list and a tuple in Python?")
-        .await
-        .map_err(io::Error::other)?;
-    println!("{}", result.content);
-    Ok(())
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let request = AgentRunRequest {
+        agent_name: Some("assistant".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        instructions: Some("Answer clearly and briefly.".into()),
+        max_turns: Some(8),
+        user_prompt: Some("What is the difference between a list and a tuple in Python?".into()),
+        ..Default::default()
+    };
+    let response = client.agent_run(request, AgentHandlers::default(), None)?;
+    println!("{}", response.content);
+    client.close()
 }
 ```
 
@@ -135,26 +142,26 @@ import (
 )
 
 func main() {
-	client, err := ish.NewClient("")
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	result, err := client.Run(context.Background(), ish.AgentRequest{
-			AgentName: new("assistant"),
-			Model: &ish.ModelConfig{
-				Provider: new(ish.ModelConfigProviderOpenaiChat),
-				Name:     new("gpt-4o-mini"),
-			},
-			SystemPrompt: new("Answer clearly and briefly."),
-			UserPrompt:   new("What is the difference between a list and a tuple in Python?"),
-			MaxTurns:     new(int64(8)),
-	})
+	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+		AgentName: new("assistant"),
+		Model: &ish.ModelConfig{
+			Provider: new(ish.ModelConfigProviderOpenaiChat),
+			Name:     new("gpt-4o-mini"),
+		},
+		Instructions: new("Answer clearly and briefly."),
+		MaxTurns:     new(int64(8)),
+		UserPrompt:   new("What is the difference between a list and a tuple in Python?"),
+	}, ish.AgentHandlers{})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result.Content)
+	fmt.Println(response.Content)
 }
 ```
 
@@ -164,38 +171,41 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-var result = ish.Run(new AgentRequest
+using var client = IshClient.Open(new ClientOptions());
+var request = new AgentRunRequest
 {
     AgentName = "assistant",
-    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = "Answer clearly and briefly.",
-    UserPrompt = "What is the difference between a list and a tuple in Python?",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Instructions = "Answer clearly and briefly.",
     MaxTurns = 8,
-});
-
-Console.WriteLine(result.GetProperty("content").GetString());
+    UserPrompt = "What is the difference between a list and a tuple in Python?",
+};
+var response = client.AgentRun(request, new AgentHandlers());
+Console.WriteLine(response.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ClientOptions;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
 
 public final class Quickstart {
-  public static void main(String[] args) {
-    try (IshClient ish = new IshClient()) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer clearly and briefly.",
-              "What is the difference between a list and a tuple in Python?")
-          .agentName("assistant")
-          .maxTurns(8);
-
-      JsonNode result = ish.run(request);
-      System.out.println(result.path("content").asText());
+  public static void main(String[] args) throws Exception {
+    try (IshClient client = IshClient.open(new ClientOptions())) {
+      AgentRunRequest request = new AgentRunRequest()
+          .withAgentName("assistant")
+          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withInstructions("Answer clearly and briefly.")
+          .withMaxTurns(8L)
+          .withUserPrompt("What is the difference between a list and a tuple in Python?");
+      var response = client.agentRun(request, new AgentHandlers(), null);
+      System.out.println(response.content());
     }
   }
 }
@@ -204,145 +214,131 @@ public final class Quickstart {
   </TabItem>
 </Tabs>
 
-The Rust runtime executes the model loop and returns a result whose `content`
-field contains the final assistant response. Go returns a typed
-`*ish.AgentRunResponse`; C# and Java return the result as JSON. Provider names,
-model options, and credentials are described in
+The Rust runtime executes the model loop and returns a typed response whose
+`content` member holds the final assistant response. Provider names, model
+options, and credentials are described in
 [Model integrations](../integrations/models).
 
 ## Add a tool
 
-Tools expose application operations to the model. How you describe a tool's
-parameters depends on the language:
-
-- **Python:** pass a plain function, or decorate it with `@tool` to set
-  options. The Rust core infers the tool name, description, and JSON Schema
-  from the signature and docstring through the `tool.schema_from_signature`
-  operation.
-- **TypeScript, Go, C#, and Java:** register an explicit JSON Schema next to
-  the host callback.
-- **Rust:** implement the `ToolBackend` trait.
+Tools expose application operations to the model. A host tool is a
+`ToolDescriptor` (name, description, JSON Schema) paired with a `ToolHandler`
+that runs it. Pass the tools in the `AgentHandlers` you give to `agent_run`.
+Every SDK builds handlers the same way: `ToolHandler.blocking(...)` for a
+function that returns directly, `ToolHandler.asynchronous(...)` for an async
+function (with the async form of the call).
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest, tool
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ModelConfig, ToolDescriptor, ToolHandler
 
 
-@tool
-async def lookup_order(order_id: str) -> str:
-    """Look up the current status of an order."""
-    return f"Order {order_id} is being prepared."
+def lookup_order(name, arguments, cancellation):
+    return f"Order {arguments['order_id']} is being prepared."
 
 
-async def main() -> None:
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="order_assistant",
-            model="gpt-4o-mini",
-            instructions="Use the order lookup tool when relevant.",
-            tools=[lookup_order],
-        ),
-    )
-    result = await agent.run_async("Where is order A-104?")
-    print(result.content)
-
-
-asyncio.run(main())
+lookup_tool = HostTool(
+    descriptor=ToolDescriptor(
+        name="lookup_order",
+        description="Look up the current status of an order.",
+        parameters={
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
+        },
+    ),
+    handler=ToolHandler.blocking(lookup_order),
+)
+client = IshClient.open(ClientOptions())
+request = AgentRunRequest(
+    agent_name="order_assistant",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    instructions="Use the order lookup tool when relevant.",
+    user_prompt="Where is order A-104?",
+)
+response = client.agent_run(request, AgentHandlers(tools=[lookup_tool]))
+print(response.content)
+client.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, Tool } from "ish-harness";
+import { IshClient, ToolHandler } from "ish-harness";
 
-const ish = new IshClient();
-
-const agent = new Agent(ish, {
-  agent_name: "order_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: "Use the order lookup tool when relevant.",
-  tools: [
-    new Tool({
-      name: "lookup_order",
-      description: "Look up the current status of an order.",
-      parameters: {
-        type: "object",
-        properties: { order_id: { type: "string" } },
-        required: ["order_id"],
-      },
-      execute: async (args) => {
-        const { order_id } = args as { order_id: string };
-        return `Order ${order_id} is being prepared.`;
-      },
-    }),
-  ],
-});
-const result = await agent.runAsync("Where is order A-104?");
-console.log(result.content);
+const client = IshClient.open({});
+const lookupTool = {
+  descriptor: {
+    name: "lookup_order",
+    description: "Look up the current status of an order.",
+    parameters: {
+      type: "object",
+      properties: { order_id: { type: "string" } },
+      required: ["order_id"],
+    },
+  },
+  handler: ToolHandler.blocking((_name, args) => `Order ${(args as { order_id: string }).order_id} is being prepared.`),
+};
+const response = await client.agentRunAsync(
+  {
+    agent_name: "order_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    instructions: "Use the order lookup tool when relevant.",
+    user_prompt: "Where is order A-104?",
+  },
+  { tools: [lookupTool], workflows: [], hostSubagents: [], hostPersistence: {} },
+);
+console.log(response.content);
+client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use async_trait::async_trait;
-use ish_harness::{data_plane::tool_backend::ToolBackend, Agent, OpenAIModel};
-use serde_json::{json, Value};
+use ish_harness::{
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelConfig,
+    ToolDescriptor, ToolHandler,
+};
+use serde_json::json;
 
-struct LookupOrder;
-
-#[async_trait]
-impl ToolBackend for LookupOrder {
-    fn name(&self) -> &str {
-        "lookup_order"
-    }
-
-    fn description(&self) -> &str {
-        "Look up the current status of an order."
-    }
-
-    fn schema_json(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": { "order_id": { "type": "string" } },
-            "required": ["order_id"]
-        }))
-    }
-
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        let order_id = arguments["order_id"]
-            .as_str()
-            .ok_or_else(|| "order_id must be a string".to_string())?;
-        Ok(format!("Order {order_id} is being prepared."))
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
-        .name("order_assistant")
-        .instructions("Use the order lookup tool when relevant.")
-        .tool(Arc::new(LookupOrder))
-        .build()
-        .map_err(io::Error::other)?;
-
-    let result = agent
-        .run("Where is order A-104?")
-        .await
-        .map_err(io::Error::other)?;
-    println!("{}", result.content);
-    Ok(())
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let lookup_tool = HostTool {
+        descriptor: ToolDescriptor {
+            name: Some("lookup_order".into()),
+            description: Some("Look up the current status of an order.".into()),
+            parameters: serde_json::from_value(json!({
+                "type": "object",
+                "properties": { "order_id": { "type": "string" } },
+                "required": ["order_id"]
+            }))
+            .ok(),
+            ..Default::default()
+        },
+        handler: ToolHandler::blocking(|_name, arguments, _cancel| {
+            let order_id = arguments["order_id"].as_str().unwrap_or_default();
+            Ok(Json::String(format!("Order {order_id} is being prepared.")))
+        }),
+    };
+    let request = AgentRunRequest {
+        agent_name: Some("order_assistant".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        instructions: Some("Use the order lookup tool when relevant.".into()),
+        user_prompt: Some("Where is order A-104?".into()),
+        ..Default::default()
+    };
+    let handlers = AgentHandlers { tools: vec![lookup_tool], ..Default::default() };
+    let response = client.agent_run(request, handlers, None)?;
+    println!("{}", response.content);
+    client.close()
 }
 ```
 
@@ -360,41 +356,40 @@ import (
 )
 
 func main() {
-	client, err := ish.NewClient("")
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	lookupOrder := ish.Tool{
-		Name:        "lookup_order",
-		Description: new("Look up the current status of an order."),
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"order_id": map[string]any{"type": "string"},
+	lookupTool := ish.HostTool{
+		Descriptor: ish.ToolDescriptor{
+			Name:        new("lookup_order"),
+			Description: new("Look up the current status of an order."),
+			Parameters: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"order_id": map[string]any{"type": "string"}},
+				"required":   []string{"order_id"},
 			},
-			"required": []string{"order_id"},
 		},
-		Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
+		Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+			args, _ := arguments.(map[string]any)
 			return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
 		}),
 	}
-
-	result, err := client.Run(context.Background(), ish.AgentRequest{
-			AgentName: new("order_assistant"),
-			Model: &ish.ModelConfig{
-				Provider: new(ish.ModelConfigProviderOpenaiChat),
-				Name:     new("gpt-4o-mini"),
-			},
-			SystemPrompt: new("Use the order lookup tool when relevant."),
-			UserPrompt:   new("Where is order A-104?"),
-		Tools: []ish.Tool{lookupOrder},
-	})
+	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+		AgentName: new("order_assistant"),
+		Model: &ish.ModelConfig{
+			Provider: new(ish.ModelConfigProviderOpenaiChat),
+			Name:     new("gpt-4o-mini"),
+		},
+		Instructions: new("Use the order lookup tool when relevant."),
+		UserPrompt:   new("Where is order A-104?"),
+	}, ish.AgentHandlers{Tools: []ish.HostTool{lookupTool}})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result.Content)
+	fmt.Println(response.Content)
 }
 ```
 
@@ -405,33 +400,29 @@ func main() {
 using System.Text.Json;
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var schemaDoc = JsonDocument.Parse(
+using var client = IshClient.Open(new ClientOptions());
+var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
     """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
-
-var result = ish.Run(new AgentRequest
+var lookupTool = new HostTool
+{
+    Descriptor = new ToolDescriptor
+    {
+        Name = "lookup_order",
+        Description = "Look up the current status of an order.",
+        Parameters = schema,
+    },
+    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+        JsonSerializer.SerializeToElement($"Order {arguments.GetProperty("order_id").GetString()} is being prepared.")),
+};
+var request = new AgentRunRequest
 {
     AgentName = "order_assistant",
-    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = "Use the order lookup tool when relevant.",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Instructions = "Use the order lookup tool when relevant.",
     UserPrompt = "Where is order A-104?",
-    Tools =
-    [
-        new Tool
-        {
-            Name = "lookup_order",
-            Description = "Look up the current status of an order.",
-            Parameters = schemaDoc.RootElement.Clone(),
-            Execute = (args, _) =>
-            {
-                var orderId = args.GetProperty("order_id").GetString();
-                return ValueTask.FromResult<object?>($"Order {orderId} is being prepared.");
-            },
-        },
-    ],
-});
-
-Console.WriteLine(result.GetProperty("content").GetString());
+};
+var response = client.AgentRun(request, new AgentHandlers { Tools = [lookupTool] });
+Console.WriteLine(response.Content);
 ```
 
   </TabItem>
@@ -440,26 +431,40 @@ Console.WriteLine(result.GetProperty("content").GetString());
 ```java
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ClientOptions;
+import io.github.ishharness.HostTool;
 import io.github.ishharness.IshClient;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ToolDescriptor;
+import io.github.ishharness.ToolHandler;
+import java.util.List;
+import java.util.Map;
 
 public final class OrderAssistant {
   public static void main(String[] args) throws Exception {
-    var schema = new ObjectMapper().readTree(
-        "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
+    ObjectMapper mapper = new ObjectMapper();
+    ToolDescriptor descriptor = new ToolDescriptor()
+        .withName("lookup_order")
+        .withDescription("Look up the current status of an order.")
+        .withParameters(Map.<String, JsonNode>of(
+            "type", mapper.valueToTree("object"),
+            "properties", mapper.readTree("{\"order_id\":{\"type\":\"string\"}}"),
+            "required", mapper.valueToTree(List.of("order_id"))));
+    HostTool lookupTool = new HostTool(descriptor, ToolHandler.blocking(
+        (name, arguments, cancel) -> mapper.valueToTree(
+            "Order " + arguments.path("order_id").asText() + " is being prepared.")));
 
-    try (IshClient ish = new IshClient()) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Use the order lookup tool when relevant.",
-              "Where is order A-104?")
-          .agentName("order_assistant")
-          .addTool(new IshClient.Tool("lookup_order")
-              .description("Look up the current status of an order.")
-              .parameters(schema)
-              .execute(toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared."));
-
-      JsonNode result = ish.run(request);
-      System.out.println(result.path("content").asText());
+    try (IshClient client = IshClient.open(new ClientOptions())) {
+      AgentRunRequest request = new AgentRunRequest()
+          .withAgentName("order_assistant")
+          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withInstructions("Use the order lookup tool when relevant.")
+          .withUserPrompt("Where is order A-104?");
+      var response = client.agentRun(request, new AgentHandlers().withTools(List.of(lookupTool)), null);
+      System.out.println(response.content());
     }
   }
 }
@@ -468,32 +473,10 @@ public final class OrderAssistant {
   </TabItem>
 </Tabs>
 
-TypeScript can apply the same inference rules as Python. Describe the function
-and call `client.toolSchemaFromSignature`; explicit values you pass win:
-
-```typescript
-import { IshClient } from "ish-harness";
-
-const client = new IshClient();
-try {
-  const schema = client.toolSchemaFromSignature({
-    function: {
-      name: "lookup_order",
-      doc: "Look up the current status of an order.",
-      parameters: [{ name: "order_id", annotation: { type: "str" } }],
-    },
-  });
-  console.log(JSON.stringify(schema));
-} finally {
-  client.close();
-}
-```
-
-This prints the name, the description, and a `parameters_schema` that marks
-`order_id` as a required string.
-
-See [Tools](../primitives/tools) for schemas, return values, and execution
-controls.
+Every SDK can also build a tool schema from a function description with the
+`tool.schema_from_signature` operation, so the name, description, and required
+parameters come from Rust. See [Tools](../primitives/tools) for schemas, return
+values, and execution controls.
 
 ## Continue learning
 

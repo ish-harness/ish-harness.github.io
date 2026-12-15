@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.5."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.6."
 ---
 
 # Release Changelog
@@ -9,7 +9,39 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.5` (Current)
+## `0.1.6` (Current)
+
+Six generated SDKs, everything from the Rust core. This release comes from PR #24 and replaces the per-language facades with one public API that is the same in Python, TypeScript, Rust, Go, C#, and Java.
+
+### One client, one request, one response
+
+- The client is an explicit `IshClient`, made with a factory: Python `IshClient.open(ClientOptions())` (or `await IshClient.open_async(...)`), TypeScript `IshClient.open({})`, Rust `IshClient::open(ClientOptions::default())?`, Go `ish.OpenIshClient(ish.ClientOptions{})`, C# `IshClient.Open(new ClientOptions())`, and Java `IshClient.open(new ClientOptions())`. `close()` is idempotent, and every later call fails with Rust's `client_closed` error.
+- Every operation is one method that takes **one typed request object** and returns **one typed response**. Every operation has a blocking form and an async form in every SDK: `name` and `name_async` (Python, Rust), `name` and `nameAsync` (TypeScript, Java), `Name` and `NameAsync` (Go, C#). Go's async forms return `*ish.Future[T]`.
+- The old facades are gone: `Agent` and `AgentRequest`, `Agent::builder` and `OpenAIModel`, `new IshClient()`, `ish.NewClient`, `ModelProviders`, and the per-language `Tool` classes. Run an agent with `client.agent_run(AgentRunRequest(...), AgentHandlers(...))`, and a streamed run with `agent_stream`. Host tools, models, lifecycle hooks, policies, and storage are handlers (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StorageHandler`), each built with `blocking(...)` or `asynchronous(...)`.
+- Stateful objects (`ContextStore`, `MemoryStore`, `PersistenceStore`, `Sandbox`, `DurableWorkflow`, servers, and the rest) are generated classes made with `X.create(client, request)`, attached to a handle you hold with `X.attach(...)`, or borrowed from another class with `X.borrow(...)`. `close()` releases the handle.
+- **Java has no builders.** A record is built with the constructor of its required members and `withX(...)` methods for the optional ones: `new AgentRunRequest().withUserPrompt("...")`.
+- **Rust:** `ish-harness` is now a generated SDK crate with the same API as the other five and links `ish-core` in process. The `ish` command-line tool moved to the separate crate `ish-cli` (`cargo install ish-cli`).
+- Errors come from Rust: the same code and message in every SDK, as one hierarchy generated from Rust's error catalogue.
+
+### C ABI 4.0
+
+- The shared C ABI is now **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.6.
+- Removed: `agent.request.plan`, `events.durable_mailbox.close`, `permissions.remove`, and `mcp.transport.close`. Every handle is closed with `handle.close` (`{"handle": ...}`).
+- Added: `agent.request.layer`, `agent.stream.demand`, `host.state.require`, `mcp.server.configure`, `mcp.server.create`, `runner.registers.*` (`clone`, `create`, `defer`, `finish`, `get`, `publish`, `set`), `storage.callback.plan`, `workflow.condition.build`, and `workflow.graph.*` (`create`, `configure`, `add_node`, `add_edge`, `add_parallel`, `add_conditional`, `set_reducer`, `build`).
+
+### Install
+
+- 0.1.6 is published on PyPI (`ish-harness`), npm (`ish-harness`), crates.io (`ish-harness`, `ish-cli`), NuGet (`Ish.Harness`), Maven Central (`io.github.ish-harness:ish-harness`), and as the Go tag `sdks/go/v0.1.6`.
+
+### Documentation
+
+- This site now has **versioned docs**. Use the version menu in the navigation bar to read the docs of 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, or the current 0.1.6. Older versions are archived exactly as they were published and show a banner that they are no longer maintained.
+- Every page and every code snippet of the current docs was rewritten to the 0.1.6 API in all six languages. Each snippet was compiled against the 0.1.6 SDKs, and the snippets that need no external service were run against a scripted OpenAI-compatible endpoint.
+- **`ish-code` `0.1.6`:** version aligned with `ish-harness` `0.1.6`.
+
+---
+
+## `0.1.5`
 
 Every SDK is a thin generated wrapper over the Rust core, and Rust decides every rule. This release comes from PRs #20, #21, #22, and #23.
 

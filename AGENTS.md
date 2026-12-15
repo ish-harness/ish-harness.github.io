@@ -31,3 +31,8 @@ This document is the operational manual and specification for AI coding agents o
    - Use `ContextStore` for the context storage primitive across all languages.
 5. **Docusaurus Admonition Syntax**:
    - Use bracketed titles: `:::note[Title]`, `:::tip[Title]`, `:::warning[Title]`. Unbracketed directives will not parse as custom-titled admonition boxes in Docusaurus v3.
+6. **Versioned Docs**:
+   - `docs/` is the current release (labelled in `docusaurus.config.ts`). Older releases are archives in `versioned_docs/version-<X>/` and `versioned_sidebars/`, listed newest first in `versions.json`. Never edit an archive except to keep the versioned build passing.
+   - To cut a release, run `npx docusaurus docs:version <X>` before updating `docs/`, then add the version to the `versions` map in `docusaurus.config.ts`.
+7. **Snippets**:
+   - Every Python, TypeScript, Rust, Go, C#, and Java block must compile against the released SDK. A block is a whole program or a fragment that uses an already-open `IshClient` named `client`.

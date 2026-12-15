@@ -18,133 +18,150 @@ permissions; after it runs, ISH checks the result and returns it to the model.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest, tool
+from ish import AgentHandlers, AgentRunRequest, HostTool, ModelConfig, ToolDescriptor, ToolHandler
 
 
-@tool
-def double(value: int) -> int:
-    """Double an integer."""
-    return value * 2
+def double(name, arguments, cancellation):
+    return arguments["value"] * 2
 
 
-agent = Agent(
-    request=AgentRequest(
-        agent_name="math_agent",
-        model="gpt-4o-mini",
-        instructions="Use the supplied tool when it helps answer.",
-        tools=[double],
+double_tool = HostTool(
+    descriptor=ToolDescriptor(
+        name="double",
+        description="Double an integer.",
+        parameters={
+            "type": "object",
+            "properties": {"value": {"type": "integer"}},
+            "required": ["value"],
+        },
+        read_only=True,
+        parallel_safe=True,
     ),
+    handler=ToolHandler.blocking(double),
 )
+request = AgentRunRequest(
+    agent_name="math_agent",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    instructions="Use the supplied tool when it helps answer.",
+    user_prompt="Double 21.",
+)
+response = client.agent_run(request, AgentHandlers(tools=[double_tool]))
+print(response.content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentRequest, IshClient, Tool } from "ish-harness";
+import { ToolHandler } from "ish-harness";
 
-const ish = new IshClient();
-
-const options: Partial<AgentRequest> = {
+const doubleTool = {
+  descriptor: {
+    name: "double",
+    description: "Double an integer.",
+    parameters: {
+      type: "object",
+      properties: { value: { type: "integer" } },
+      required: ["value"],
+    },
+    read_only: true,
+    parallel_safe: true,
+  },
+  handler: ToolHandler.blocking((_name, args) => (args as { value: number }).value * 2),
+};
+const handlers = { tools: [doubleTool], workflows: [], hostSubagents: [], hostPersistence: {} };
+const request = {
   agent_name: "math_agent",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when it helps answer.",
-  tools: [
-    new Tool({
-      name: "double",
-      description: "Double an integer.",
-      parameters: {
-        type: "object",
-        properties: { value: { type: "integer" } },
-        required: ["value"],
-      },
-      read_only: true,
-      execute: async (args) => (args as { value: number }).value * 2,
-    }),
-  ],
+  user_prompt: "Double 21.",
 };
-const agent = new Agent(ish, options);
-// Pass the options on each call: agent.run("Double 21.")
+
+const response = await client.agentRunAsync(request, handlers);
+console.log(response.content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use async_trait::async_trait;
-use ish_harness::{data_plane::tool_backend::ToolBackend, Agent, OpenAIModel};
-use serde_json::{json, Value};
+use ish_harness::{AgentHandlers, AgentRunRequest, HostTool, Json, ModelConfig, ToolDescriptor, ToolHandler};
+use serde_json::json;
 
-struct DoubleTool;
-
-#[async_trait]
-impl ToolBackend for DoubleTool {
-    fn name(&self) -> &str {
-        "double"
-    }
-
-    fn description(&self) -> &str {
-        "Double an integer."
-    }
-
-    fn schema_json(&self) -> Option<Value> {
-        Some(json!({
+let double_tool = HostTool {
+    descriptor: ToolDescriptor {
+        name: Some("double".into()),
+        description: Some("Double an integer.".into()),
+        parameters: serde_json::from_value(json!({
             "type": "object",
             "properties": { "value": { "type": "integer" } },
             "required": ["value"]
         }))
-    }
-
-    fn read_only(&self) -> bool {
-        true
-    }
-
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        let value = arguments["value"]
-            .as_i64()
-            .ok_or_else(|| "value must be an integer".to_string())?;
-        Ok((value * 2).to_string())
-    }
-}
-
-fn build_agent(model: Arc<OpenAIModel>) -> Result<Agent, String> {
-    Agent::builder(model)
-        .name("math_agent")
-        .instructions("Use the supplied tool when it helps answer.")
-        .tool(Arc::new(DoubleTool))
-        .build()
-}
+        .ok(),
+        read_only: Some(true),
+        parallel_safe: Some(true),
+        ..Default::default()
+    },
+    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
+        let value = arguments["value"].as_i64().unwrap_or(0);
+        Ok(Json::from(value * 2))
+    }),
+};
+let request = AgentRunRequest {
+    agent_name: Some("math_agent".into()),
+    model: Some(ModelConfig {
+        provider: Some("openai_chat".into()),
+        name: Some("gpt-4o-mini".into()),
+        ..Default::default()
+    }),
+    instructions: Some("Use the supplied tool when it helps answer.".into()),
+    user_prompt: Some("Double 21.".into()),
+    ..Default::default()
+};
+let handlers = AgentHandlers { tools: vec![double_tool], ..Default::default() };
+let response = client.agent_run(request, handlers, None)?;
+println!("{}", response.content);
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-res, err := client.Run(ctx, ish.AgentRequest{
-		AgentName:    new("math_agent"),
-		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-		SystemPrompt: new("Use the supplied tool when it helps answer."),
-		UserPrompt:   new("Double 21."),
-	Tools: []ish.Tool{{
-		Name:        "double",
-		Description: new("Double an integer."),
-		ReadOnly:    new(true),
+name, description, readOnly, parallelSafe := "double", "Double an integer.", true, true
+doubleTool := ish.HostTool{
+	Descriptor: ish.ToolDescriptor{
+		Name:         &name,
+		Description:  &description,
+		ReadOnly:     &readOnly,
+		ParallelSafe: &parallelSafe,
 		Parameters: map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"value": map[string]any{"type": "integer"}},
 			"required":   []string{"value"},
 		},
-		// Numbers arrive as json.Number, not float64.
-		Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
-			v, err := args["value"].(json.Number).Int64()
-			if err != nil {
-				return nil, err
-			}
-			return v * 2, nil
-		}),
-	}},
-})
+	},
+	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+		args, _ := arguments.(map[string]any)
+		number, _ := args["value"].(json.Number) // JSON numbers arrive as json.Number
+		value, err := number.Int64()
+		if err != nil {
+			return nil, err
+		}
+		return value * 2, nil
+	}),
+}
+agentName, instructions, prompt := "math_agent", "Use the supplied tool when it helps answer.", "Double 21."
+provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:    &agentName,
+	Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
+	Instructions: &instructions,
+	UserPrompt:   &prompt,
+}, ish.AgentHandlers{Tools: []ish.HostTool{doubleTool}})
+if err != nil {
+	panic(err)
+}
+fmt.Println(response.Content)
 ```
 
   </TabItem>
@@ -154,60 +171,83 @@ res, err := client.Run(ctx, ish.AgentRequest{
 using System.Text.Json;
 using Ish.Harness;
 
-using var schema = JsonDocument.Parse(
+var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
     """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
-
-var request = new AgentRequest
+var doubleTool = new HostTool
+{
+    Descriptor = new ToolDescriptor
+    {
+        Name = "double",
+        Description = "Double an integer.",
+        Parameters = schema,
+        ReadOnly = true,
+        ParallelSafe = true,
+    },
+    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+        JsonSerializer.SerializeToElement(arguments.GetProperty("value").GetInt64() * 2)),
+};
+var request = new AgentRunRequest
 {
     AgentName = "math_agent",
-    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = "Use the supplied tool when it helps answer.",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Instructions = "Use the supplied tool when it helps answer.",
     UserPrompt = "Double 21.",
-    Tools =
-    [
-        new Tool
-        {
-            Name = "double",
-            Description = "Double an integer.",
-            Parameters = schema.RootElement.Clone(),
-            ReadOnly = true,
-            Execute = (args, _) => ValueTask.FromResult<object?>(args.GetProperty("value").GetInt64() * 2),
-        },
-    ],
 };
+var response = client.AgentRun(request, new AgentHandlers { Tools = [doubleTool] });
+Console.WriteLine(response.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.HostTool;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ToolDescriptor;
+import io.github.ishharness.ToolHandler;
+import java.util.List;
+import java.util.Map;
 
-var schema = new ObjectMapper().readTree(
-    "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}");
-
-var request = new IshClient.AgentRequest(
-        "gpt-4o-mini",
-        "Use the supplied tool when it helps answer.",
-        "Double 21.")
-    .agentName("math_agent")
-    .addTool(new IshClient.Tool("double")
-        .description("Double an integer.")
-        .parameters(schema)
-        .execute(args -> args.path("value").asLong() * 2)
-        .readOnly(true));
+ObjectMapper mapper = new ObjectMapper();
+ToolDescriptor descriptor = new ToolDescriptor()
+    .withName("double")
+    .withDescription("Double an integer.")
+    .withReadOnly(true)
+    .withParallelSafe(true)
+    .withParameters(Map.<String, JsonNode>of(
+        "type", mapper.valueToTree("object"),
+        "properties", mapper.readTree("{\"value\":{\"type\":\"integer\"}}"),
+        "required", mapper.valueToTree(List.of("value"))));
+HostTool doubleTool = new HostTool(descriptor, ToolHandler.blocking(
+    (name, arguments, cancel) -> mapper.valueToTree(arguments.path("value").asLong() * 2)));
+AgentRunRequest request = new AgentRunRequest()
+    .withAgentName("math_agent")
+    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withInstructions("Use the supplied tool when it helps answer.")
+    .withUserPrompt("Double 21.");
+var response = client.agentRun(request, new AgentHandlers().withTools(List.of(doubleTool)), null);
+System.out.println(response.content());
 ```
 
   </TabItem>
 </Tabs>
 
-## Infer a tool from a function
+## Build a schema from a function
 
-In Python, a plain function or an `@tool` function becomes a tool. The SDK
-reads the function's name, docstring, and signature; Rust's
-`tool.schema_from_signature` operation turns them into the tool's name,
-description, and JSON Schema:
+Every SDK declares a tool's JSON Schema explicitly, as in the example above.
+When you would rather derive it from a function's facts, every SDK exposes the
+same Rust operation, `tool_schema_from_signature`
+(`client.tool_schema_from_signature(request)` in Python and Rust,
+`client.toolSchemaFromSignature(request)` in TypeScript and Java, and
+`client.ToolSchemaFromSignature(request)` in Go and C#). The request carries the
+function's name, docstring, and parameters (each with a type descriptor and an
+optional default); the response returns the tool's `name`, `description`, and
+`parameters_schema`:
 
 - **Name**: the function name.
 - **Description**: the docstring, or `tool: <name>` when there is none.
@@ -216,41 +256,41 @@ description, and JSON Schema:
 - **Secrets**: a parameter whose name contains `token`, `secret`, `key`,
   `password`, `auth`, or `credential` is marked `x-ish-secret-input`.
 
-Explicit `name=`, `description=`, and `parameters=` always win.
-
-TypeScript types are not available at run time, so TypeScript exposes the same
-operation as `client.toolSchemaFromSignature(request)` (and the exported
-`toolSchemaFromSignature(request)`). It takes the function facts (name, doc, and
-parameters with type descriptors and defaults) in `request.function` and returns
-`name`, `description`, and `parameters_schema`. Go, C#, and Java
-declare the JSON Schema explicitly, as in the example above. Every SDK uses the
+Explicit `name`, `description`, and `parameters_schema` members of the request
+always win. Pass the response members to a `ToolDescriptor`. Every SDK uses the
 same Rust execution and policy rules.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import tool
+from ish import (
+    ToolSchemaFromSignatureRequest,
+    ToolSchemaFromSignatureRequestFunction,
+    ToolSchemaFromSignatureRequestFunctionParametersItem as Parameter,
+)
 
-
-def get_weather(city: str, days: int = 3) -> str:
-    """Get weather for a city."""
-    return f"{city}: sunny for {days} days"
-
-
-weather = tool(get_weather)  # or decorate the function with @tool
-print(weather.name)               # get_weather
-print(weather.description)        # Get weather for a city.
-print(weather.parameters)         # city is required; days defaults to 3
+schema = client.tool_schema_from_signature(
+    ToolSchemaFromSignatureRequest(
+        function=ToolSchemaFromSignatureRequestFunction(
+            name="get_weather",
+            doc="Get weather for a city.",
+            parameters=[
+                Parameter(name="city", annotation={"type": "str"}),
+                Parameter(name="days", annotation={"type": "int"}, has_default=True, default=3),
+            ],
+        )
+    )
+)
+print(schema.name)  # get_weather
+print(schema.description)  # Get weather for a city.
+print(schema.parameters_schema)  # city is required; days defaults to 3
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient } from "ish-harness";
-
-const client = new IshClient();
 const schema = client.toolSchemaFromSignature({
   function: {
     name: "get_weather",
@@ -261,8 +301,133 @@ const schema = client.toolSchemaFromSignature({
     ],
   },
 });
-console.log(schema.name, schema.description, JSON.stringify(schema.parameters_schema));
-client.close();
+console.log(schema.name); // get_weather
+console.log(schema.description); // Get weather for a city.
+console.log(JSON.stringify(schema.parameters_schema)); // city is required; days defaults to 3
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::ToolSchemaFromSignatureRequestFunctionParametersItem as Parameter;
+use ish_harness::{ToolSchemaFromSignatureRequest, ToolSchemaFromSignatureRequestFunction};
+use serde_json::json;
+
+let schema = client.tool_schema_from_signature(ToolSchemaFromSignatureRequest {
+    function: Some(ToolSchemaFromSignatureRequestFunction {
+        name: Some("get_weather".into()),
+        doc: Some("Get weather for a city.".into()),
+        parameters: Some(vec![
+            Parameter {
+                name: Some("city".into()),
+                annotation: Some(json!({ "type": "str" })),
+                ..Default::default()
+            },
+            Parameter {
+                name: Some("days".into()),
+                annotation: Some(json!({ "type": "int" })),
+                has_default: Some(true),
+                default: Some(json!(3)),
+                ..Default::default()
+            },
+        ]),
+        ..Default::default()
+    }),
+    ..Default::default()
+})?;
+println!("{:?}", schema.name); // Some("get_weather")
+println!("{:?}", schema.description); // Some("Get weather for a city.")
+println!("{:?}", schema.parameters_schema); // city is required; days defaults to 3
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+name, doc, city, days := "get_weather", "Get weather for a city.", "city", "days"
+hasDefault := true
+schema, err := client.ToolSchemaFromSignature(ish.ToolSchemaFromSignatureRequest{
+	Function: &ish.ToolSchemaFromSignatureRequestFunction{
+		Name: &name,
+		Doc:  &doc,
+		Parameters: []ish.ToolSchemaFromSignatureRequestFunctionParametersItem{
+			{Name: &city, Annotation: map[string]any{"type": "str"}},
+			{Name: &days, Annotation: map[string]any{"type": "int"}, HasDefault: &hasDefault, Default: 3},
+		},
+	},
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(*schema.Name)        // get_weather
+fmt.Println(*schema.Description) // Get weather for a city.
+fmt.Println(schema.ParametersSchema)  // city is required; days defaults to 3
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text.Json;
+using Ish.Harness;
+
+var schema = client.ToolSchemaFromSignature(new ToolSchemaFromSignatureRequest
+{
+    Function = new ToolSchemaFromSignatureRequestFunction
+    {
+        Name = "get_weather",
+        Doc = "Get weather for a city.",
+        Parameters =
+        [
+            new ToolSchemaFromSignatureRequestFunctionParametersItem
+            {
+                Name = "city",
+                Annotation = JsonSerializer.SerializeToElement(new { type = "str" }),
+            },
+            new ToolSchemaFromSignatureRequestFunctionParametersItem
+            {
+                Name = "days",
+                Annotation = JsonSerializer.SerializeToElement(new { type = "int" }),
+                HasDefault = true,
+                Default = JsonSerializer.SerializeToElement(3),
+            },
+        ],
+    },
+});
+Console.WriteLine(schema.Name); // get_weather
+Console.WriteLine(schema.Description); // Get weather for a city.
+Console.WriteLine(JsonSerializer.Serialize(schema.ParametersSchema)); // city is required; days defaults to 3
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.ToolSchemaFromSignatureRequest;
+import io.github.ishharness.ToolSchemaFromSignatureRequestFunction;
+import io.github.ishharness.ToolSchemaFromSignatureRequestFunctionParametersItem;
+import java.util.List;
+import java.util.Map;
+
+ObjectMapper mapper = new ObjectMapper();
+var schema = client.toolSchemaFromSignature(new ToolSchemaFromSignatureRequest()
+    .withFunction(new ToolSchemaFromSignatureRequestFunction()
+        .withName("get_weather")
+        .withDoc("Get weather for a city.")
+        .withParameters(List.of(
+            new ToolSchemaFromSignatureRequestFunctionParametersItem()
+                .withName("city")
+                .withAnnotation(mapper.valueToTree(Map.of("type", "str"))),
+            new ToolSchemaFromSignatureRequestFunctionParametersItem()
+                .withName("days")
+                .withAnnotation(mapper.valueToTree(Map.of("type", "int")))
+                .withHasDefault(true)
+                .withDefault(mapper.valueToTree(3))))));
+System.out.println(schema.name()); // Optional[get_weather]
+System.out.println(schema.description()); // Optional[Get weather for a city.]
+System.out.println(schema.parametersSchema()); // city is required; days defaults to 3
 ```
 
   </TabItem>

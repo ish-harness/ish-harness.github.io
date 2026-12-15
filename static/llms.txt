@@ -15,7 +15,7 @@
 - [SDK Installation & Bindings](https://ish-harness.github.io/docs/getting-started/sdks)
 - [ish-code CLI](https://ish-harness.github.io/docs/ish-code)
 - [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)
-- [Model Providers & ModelCascade](https://ish-harness.github.io/docs/integrations/models)
+- [Model Providers & Provider Cascades](https://ish-harness.github.io/docs/integrations/models)
 - [Context Store & Progressive Retrieval](https://ish-harness.github.io/docs/api-reference/context)
 - [Persistence, SQLite WAL & State Snapshots](https://ish-harness.github.io/docs/persistence)
 - [MCP, A2A, ACP & AG-UI Protocols](https://ish-harness.github.io/docs/integrations/protocols)

@@ -11,10 +11,10 @@ import TabItem from '@theme/TabItem';
 
 Start with the choice that shapes the rest of your application:
 
-- Use an **`Agent`** when the model should decide which tool to call next.
+- Use an **agent run** (`client.agent_run`, or `agentRun`, `AgentRun` in the
+  other SDKs) when the model should decide which tool to call next.
 - Use a **durable workflow** when your code should decide which step runs next.
-  Python and TypeScript expose it as `DurableWorkflow` and Rust as `Workflow`;
-  Go, C#, and Java use the workflow graph builder and workflow step operations.
+  Every SDK exposes it as the generated `DurableWorkflow` class.
 
 The example below runs an agent with one tool. It needs a configured model
 provider.
@@ -23,118 +23,129 @@ provider.
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, AgentRequest, tool
+from ish import (
+    AgentHandlers,
+    AgentRunRequest,
+    ClientOptions,
+    HostTool,
+    IshClient,
+    ModelConfig,
+    ToolDescriptor,
+    ToolHandler,
+)
 
 
-@tool
-async def double(value: int) -> int:
-    """Double an integer."""
-    return value * 2
+def double(name, arguments, cancellation):
+    return arguments["value"] * 2
 
 
-async def main() -> None:
-    agent = Agent(
-        request=AgentRequest(
-            agent_name="math_assistant",
-            model="gpt-4o-mini",
-            instructions="Use the supplied tool when computing values.",
-            tools=[double],
-        ),
-    )
-    result = await agent.run_async("Double 21.")
-    print(result.content)
-
-
-asyncio.run(main())
+client = IshClient.open(ClientOptions())
+handlers = AgentHandlers(
+    tools=[
+        HostTool(
+            descriptor=ToolDescriptor(
+                name="double",
+                description="Double an integer.",
+                parameters={
+                    "type": "object",
+                    "properties": {"value": {"type": "integer"}},
+                    "required": ["value"],
+                },
+            ),
+            handler=ToolHandler.blocking(double),
+        )
+    ]
+)
+request = AgentRunRequest(
+    agent_name="math_assistant",
+    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    instructions="Use the supplied tool when computing values.",
+    user_prompt="Double 21.",
+)
+response = client.agent_run(request, handlers)
+print(response.content)
+client.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, type AgentRequest, IshClient, Tool } from "ish-harness";
+import { IshClient, ToolHandler } from "ish-harness";
 
-const ish = new IshClient();
-
-const options: Partial<AgentRequest> = {
+const client = IshClient.open({});
+const double = {
+  descriptor: {
+    name: "double",
+    description: "Double an integer.",
+    parameters: {
+      type: "object",
+      properties: { value: { type: "integer" } },
+      required: ["value"],
+    },
+  },
+  handler: ToolHandler.blocking((_name, args) => (args as { value: number }).value * 2),
+};
+const handlers = { tools: [double], workflows: [], hostSubagents: [], hostPersistence: {} };
+const request = {
   agent_name: "math_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Use the supplied tool when computing values.",
-  tools: [
-    new Tool({
-      name: "double",
-      description: "Double an integer.",
-      parameters: {
-        type: "object",
-        properties: { value: { type: "integer" } },
-        required: ["value"],
-      },
-      execute: async (args) => (args as { value: number }).value * 2,
-    }),
-  ],
+  user_prompt: "Double 21.",
 };
-const agent = new Agent(ish, options);
 
-const result = await agent.runAsync("Double 21.");
-console.log(result.content);
+const response = await client.agentRunAsync(request, handlers);
+console.log(response.content);
+client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use async_trait::async_trait;
-use ish_harness::{data_plane::tool_backend::ToolBackend, Agent, OpenAIModel};
-use serde_json::{json, Value};
+use ish_harness::{
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelConfig,
+    ToolDescriptor, ToolHandler,
+};
 
-struct DoubleTool;
-
-#[async_trait]
-impl ToolBackend for DoubleTool {
-    fn name(&self) -> &str {
-        "double"
-    }
-
-    fn description(&self) -> &str {
-        "Double an integer."
-    }
-
-    fn schema_json(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": { "value": { "type": "integer" } },
-            "required": ["value"]
-        }))
-    }
-
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        let value = arguments["value"]
-            .as_i64()
-            .ok_or_else(|| "value must be an integer".to_string())?;
-        Ok((value * 2).to_string())
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
-        .name("math_assistant")
-        .instructions("Use the supplied tool when computing values.")
-        .tool(Arc::new(DoubleTool))
-        .build()
-        .map_err(io::Error::other)?;
-
-    let result = agent.run("Double 21.").await.map_err(io::Error::other)?;
-    println!("{}", result.content);
-    Ok(())
+fn main() -> Result<(), Error> {
+    let client = IshClient::open(ClientOptions::default())?;
+    let handlers = AgentHandlers {
+        tools: vec![HostTool {
+            descriptor: ToolDescriptor {
+                name: Some("double".into()),
+                description: Some("Double an integer.".into()),
+                parameters: Some(
+                    serde_json::from_value(serde_json::json!({
+                        "type": "object",
+                        "properties": { "value": { "type": "integer" } },
+                        "required": ["value"]
+                    }))
+                    .unwrap(),
+                ),
+                ..Default::default()
+            },
+            handler: ToolHandler::blocking(|_name, arguments, _cancel| {
+                let value = arguments["value"].as_i64().unwrap_or(0);
+                Ok(Json::from(value * 2))
+            }),
+        }],
+        ..Default::default()
+    };
+    let request = AgentRunRequest {
+        agent_name: Some("math_assistant".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        instructions: Some("Use the supplied tool when computing values.".into()),
+        user_prompt: Some("Double 21.".into()),
+        ..Default::default()
+    };
+    let response = client.agent_run(request, handlers, None)?;
+    println!("{}", response.content);
+    client.close()
 }
 ```
 
@@ -153,39 +164,47 @@ import (
 )
 
 func main() {
-	client, err := ish.NewClient("")
+	client, err := ish.OpenIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	res, err := client.Run(context.Background(), ish.AgentRequest{
-			AgentName:    new("math_assistant"),
-			Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
-			SystemPrompt: new("Use the supplied tool when computing values."),
-			UserPrompt:   new("Double 21."),
-		Tools: []ish.Tool{{
-			Name:        "double",
-			Description: new("Double an integer."),
-			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"value": map[string]any{"type": "integer"}},
-				"required":   []string{"value"},
+	name, description := "double", "Double an integer."
+	handlers := ish.AgentHandlers{
+		Tools: []ish.HostTool{{
+			Descriptor: ish.ToolDescriptor{
+				Name:        &name,
+				Description: &description,
+				Parameters: map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"value": map[string]any{"type": "integer"}},
+					"required":   []string{"value"},
+				},
 			},
-			// Tool arguments decode numbers as json.Number.
-			Execute: ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {
-				v, err := args["value"].(json.Number).Int64()
+			Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+				args, _ := arguments.(map[string]any)
+				number, _ := args["value"].(json.Number) // JSON numbers arrive as json.Number
+				value, err := number.Int64()
 				if err != nil {
 					return nil, err
 				}
-				return v * 2, nil
+				return value * 2, nil
 			}),
 		}},
-	})
+	}
+	agentName, instructions, prompt := "math_assistant", "Use the supplied tool when computing values.", "Double 21."
+	provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
+	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+		AgentName:    &agentName,
+		Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
+		Instructions: &instructions,
+		UserPrompt:   &prompt,
+	}, handlers)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(res.Content)
+	fmt.Println(response.Content)
 }
 ```
 
@@ -196,48 +215,72 @@ func main() {
 using System.Text.Json;
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var schema = JsonDocument.Parse(
-    """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
+using var client = IshClient.Open(new ClientOptions());
 
-var result = ish.Run(new AgentRequest
+var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+    """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
+var handlers = new AgentHandlers
 {
-    AgentName = "math_assistant",
-    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
-    SystemPrompt = "Use the supplied tool when computing values.",
-    UserPrompt = "Double 21.",
     Tools =
     [
-        new Tool
+        new HostTool
         {
-            Name = "double",
-            Description = "Double an integer.",
-            Parameters = schema.RootElement.Clone(),
-            Execute = (args, _) => ValueTask.FromResult<object?>(args.GetProperty("value").GetInt64() * 2),
+            Descriptor = new ToolDescriptor
+            {
+                Name = "double",
+                Description = "Double an integer.",
+                Parameters = schema,
+            },
+            Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+                JsonSerializer.SerializeToElement(arguments.GetProperty("value").GetInt64() * 2)),
         },
     ],
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+};
+var request = new AgentRunRequest
+{
+    AgentName = "math_assistant",
+    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Instructions = "Use the supplied tool when computing values.",
+    UserPrompt = "Double 21.",
+};
+var response = client.AgentRun(request, handlers);
+Console.WriteLine(response.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.HostTool;
+import io.github.ishharness.ToolDescriptor;
+import io.github.ishharness.ToolHandler;
+import java.util.List;
+import java.util.Map;
 
-public class Main {
-  public static void main(String[] args) throws Exception {
-    var schema = new ObjectMapper().readTree(
-        "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}");
-
-    try (var ish = new IshClient()) {
-      var request = new IshClient.AgentRequest( "gpt-4o-mini", "Use the supplied tool when computing values.", "Double 21.") .agentName("math_assistant") .addTool(new IshClient.Tool("double") .description("Double an integer.") .parameters(schema) .execute(toolArgs -> toolArgs.path("value").asLong() * 2));
-      System.out.println(ish.run(request).path("content").asText());
-    }
-  }
-}
+ObjectMapper mapper = new ObjectMapper();
+ToolHandler doubler = ToolHandler.blocking(
+    (name, arguments, cancel) -> mapper.valueToTree(arguments.path("value").asLong() * 2));
+ToolDescriptor descriptor = new ToolDescriptor()
+    .withName("double")
+    .withDescription("Double an integer.")
+    .withParameters(Map.<String, JsonNode>of(
+        "type", mapper.valueToTree("object"),
+        "properties", mapper.readTree("{\"value\":{\"type\":\"integer\"}}"),
+        "required", mapper.valueToTree(List.of("value"))));
+AgentHandlers handlers = new AgentHandlers().withTools(List.of(new HostTool(descriptor, doubler)));
+AgentRunRequest request = new AgentRunRequest()
+    .withAgentName("math_assistant")
+    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withInstructions("Use the supplied tool when computing values.")
+    .withUserPrompt("Double 21.");
+var response = client.agentRun(request, handlers, null);
+System.out.println(response.content());
 ```
 
   </TabItem>
@@ -277,7 +320,7 @@ work. Persistence is needed when you want state to survive process restarts.
 
 | Need | Start with | Why |
 | --- | --- | --- |
-| Let a model choose tools based on results | [`Agent`](./agents) | The next action can change as the model learns |
+| Let a model choose tools based on results | [Agent run](./agents) | The next action can change as the model learns |
 | Run known steps and branches with replay | [Durable workflow](../workflows) | Application-defined control flow is checkpointed |
 | Share facts or documents with tools and subagents | [`ContextStore`](../context/blackboard) | State is stored separately from the conversation |
 | Limit or approve sensitive tool calls | [Permissions and guardrails](../interceptors/guardrails) | Policy is applied around tool execution |
@@ -292,7 +335,7 @@ retrying after an interruption.
 
 | Building block | Owns | Add it when you need |
 | --- | --- | --- |
-| `Agent` | Model and tool loop | The next action depends on model output |
+| Agent run | Model and tool loop | The next action depends on model output |
 | Durable workflow | Named steps and replay | The sequence is known and must survive restarts |
 | `ContextStore` | Shared values and documents | Tools or subagents need common task data |
 | Skills and memory | Reusable instructions and durable facts | Agents need repository or domain knowledge |

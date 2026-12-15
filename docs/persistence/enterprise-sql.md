@@ -9,108 +9,387 @@ import TabItem from '@theme/TabItem';
 
 # Custom Storage Connectors (`StorageConnector`)
 
-`StorageConnector` lets an application keep ISH records in a database or service
-it already operates. You provide five functions for reading, writing, searching,
-conditionally updating, and deleting records. ISH applies the same persistence
-rules regardless of which database stores those records. ISH does not bundle a
-driver for PostgreSQL, SQL Server, Redis, or another external database.
+A storage connector lets an application keep ISH records in a database or service
+it already operates. You provide one `StorageHandler` that answers a request for
+each storage operation: reading, writing, searching, conditionally updating, and
+deleting records. ISH applies the same persistence rules regardless of which
+database stores those records. ISH does not bundle a driver for PostgreSQL, SQL
+Server, Redis, or another external database.
 
-<Tabs groupId="language">
+The example below keeps the records in memory. A real connector answers the same
+requests from its database. Rust sends each request with an `op` member
+(`get`, `put`, `put_if`, `scan` or `query`, `delete`); dispatch on `op`.
+
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AgentRequest, IshClient
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest, PersistenceOpenConnectorRequest, StorageHandler
+
+records = {}
 
 
-class Store:
-    def get(self, collection, key): ...
-    def put(self, collection, key, record): ...
-    def put_if(self, collection, key, record, expected_revision): ...
-    def scan(self, collection): ...
-    def query(self, collection, filters, order_by, descending, limit): ...  # optional
-    def delete(self, collection, key): ...
+def handle(request, cancellation):
+    key = (request.collection, getattr(request, "key", None))
+    if request.op == "get":
+        return records.get(key)
+    if request.op == "put":
+        records[key] = request.record
+        return None
+    if request.op == "put_if":
+        current = records.get(key)
+        if request.expected_revision is None and current is not None:
+            return False
+        if request.expected_revision is not None and (current is None or current.get("revision") != request.expected_revision):
+            return False
+        records[key] = request.record
+        return True
+    if request.op == "scan":
+        return [record for (collection, _), record in sorted(records.items()) if collection == request.collection]
+    return records.pop(key, None) is not None  # delete
 
 
-store = IshClient().open_storage_connector(Store())
-agent = Agent(request=AgentRequest(model="gpt-4o-mini", persistence_handle=store))
+store = client.open_persistence_connector(
+    PersistenceOpenConnectorRequest(mode="DiskSync", scan_mode=True),
+    StorageHandler.blocking(handle),
+)
+response = client.agent_run(
+    AgentRunRequest(
+        agent_name="audited_assistant",
+        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        persistence_handle=store.handle_id(),
+        user_prompt="Summarize today's deployment checklist.",
+    ),
+    AgentHandlers(),
+)
+store.flush(PersistenceFlushRequest())
+print(response.content, len(records))
+store.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, type AsyncStorageConnector } from "ish-harness";
+import { StorageHandler } from "ish-harness";
 
-declare const connector: AsyncStorageConnector; // for example, PostgresConnector below
+type Record_ = { op: string; collection: string; key: string; record: { revision?: number }; expected_revision?: number | null };
+const records = new Map<string, { revision?: number }>();
 
-const client = new IshClient();
-const store = client.openStorageConnector(connector, {
-  mode: "DiskSync", capacity: 1024, overflowPolicy: "Reject",
+const handler = StorageHandler.blocking((request) => {
+  const r = request as unknown as Record_;
+  const key = `${r.collection}/${r.key}`;
+  switch (r.op) {
+    case "get":
+      return records.get(key) ?? null;
+    case "put":
+      records.set(key, r.record);
+      return null;
+    case "put_if": {
+      const current = records.get(key);
+      if (r.expected_revision == null ? current !== undefined : current?.revision !== r.expected_revision) return false;
+      records.set(key, r.record);
+      return true;
+    }
+    case "scan":
+      return [...records].filter(([k]) => k.startsWith(`${r.collection}/`)).map(([, record]) => record);
+    default:
+      return records.delete(key);
+  }
 });
-const agent = new Agent(client, {
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  persistence_handle: store.handle,
-});
-const result = await agent.runAsync("Summarize today's deployment checklist.");
-console.log(result.content);
+
+const store = client.openPersistenceConnector({ mode: "DiskSync", scan_mode: true }, handler);
+const response = client.agentRun(
+  {
+    agent_name: "audited_assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    persistence_handle: store.handleId(),
+    user_prompt: "Summarize today's deployment checklist.",
+  },
+  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+);
+store.flush({});
+console.log(response.content, records.size);
+store.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use ish_harness::persistence::{InMemoryStorageConnector, OverflowPolicy, SqliteWalLogger, WalMode};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use ish_harness::{AgentHandlers, AgentRunRequest, Json, ModelConfig, PersistenceFlushRequest};
+use ish_harness::{PersistenceOpenConnectorRequest, StorageHandler, StorageRequest};
+use serde_json::json;
 
-// Replace InMemoryStorageConnector with your own StorageConnector implementation.
-let connector = InMemoryStorageConnector::new();
-let wal = SqliteWalLogger::from_connector(
-    Arc::new(connector), WalMode::DiskSync, 1024, OverflowPolicy::Reject,
-);
+let records: Arc<Mutex<BTreeMap<(String, String), Json>>> = Arc::default();
+let shared = records.clone();
+let handler = StorageHandler::blocking(move |request, _cancel| {
+    let mut records = shared.lock().unwrap();
+    Ok(match request {
+        StorageRequest::StorageGet(r) => records
+            .get(&(r.collection.unwrap_or_default(), r.key.unwrap_or_default()))
+            .cloned()
+            .unwrap_or(Json::Null),
+        StorageRequest::StoragePut(r) => {
+            records.insert((r.collection.unwrap_or_default(), r.key.unwrap_or_default()), json!(r.record));
+            Json::Null
+        }
+        StorageRequest::StoragePutIf(r) => {
+            let slot = (r.collection.unwrap_or_default(), r.key.unwrap_or_default());
+            let current = records.get(&slot).and_then(|record| record["revision"].as_i64());
+            if records.contains_key(&slot) != r.expected_revision.is_some() || current != r.expected_revision {
+                Json::Bool(false)
+            } else {
+                records.insert(slot, json!(r.record));
+                Json::Bool(true)
+            }
+        }
+        StorageRequest::StorageScan(r) => Json::Array(
+            records
+                .iter()
+                .filter(|((collection, _), _)| Some(collection) == r.collection.as_ref())
+                .map(|(_, record)| record.clone())
+                .collect(),
+        ),
+        StorageRequest::StorageDelete(r) => {
+            Json::Bool(records.remove(&(r.collection.unwrap_or_default(), r.key.unwrap_or_default())).is_some())
+        }
+        _ => Json::Null,
+    })
+});
+
+let store = client.open_persistence_connector(
+    PersistenceOpenConnectorRequest {
+        mode: Some("DiskSync".into()),
+        scan_mode: Some(true),
+        ..Default::default()
+    },
+    handler,
+    None,
+)?;
+let response = client.agent_run(
+    AgentRunRequest {
+        agent_name: Some("audited_assistant".into()),
+        model: Some(ModelConfig {
+            provider: Some("openai_chat".into()),
+            name: Some("gpt-4o-mini".into()),
+            ..Default::default()
+        }),
+        persistence_handle: Some(store.handle_id()?.to_string()),
+        user_prompt: Some("Summarize today's deployment checklist.".into()),
+        ..Default::default()
+    },
+    AgentHandlers::default(),
+    None,
+)?;
+store.flush(PersistenceFlushRequest::default())?;
+println!("{} {}", response.content, records.lock().unwrap().len());
+store.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-// connector implements ish.StorageConnector: Get, Put, PutIf, Scan, and Delete.
-store, err := client.OpenStorageConnector(ctx, ish.PersistenceOpenConnectorRequest{
-	Mode:           new(ish.PersistenceOpenConnectorRequestModeDiskSync),
-	Capacity:       new(int64(1024)),
-	OverflowPolicy: new(ish.PersistenceOpenConnectorRequestOverflowPolicyReject),
-}, connector)
+var mu sync.Mutex
+records := map[string]map[string]any{}
+slot := func(collection, key *string) string { return *collection + "/" + *key }
+
+handler := ish.BlockingStorageHandler(func(ctx context.Context, request ish.StorageRequest) (any, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	switch r := request.(type) {
+	case ish.StorageGet:
+		if record, ok := records[slot(r.Collection, r.Key)]; ok {
+			return record, nil
+		}
+		return nil, nil
+	case ish.StoragePut:
+		records[slot(r.Collection, r.Key)] = r.Record
+		return nil, nil
+	case ish.StoragePutIf:
+		current, exists := records[slot(r.Collection, r.Key)]
+		if r.ExpectedRevision == nil && exists {
+			return false, nil
+		}
+		if r.ExpectedRevision != nil && (!exists || current["revision"] != float64(*r.ExpectedRevision)) {
+			return false, nil
+		}
+		records[slot(r.Collection, r.Key)] = r.Record
+		return true, nil
+	case ish.StorageScan:
+		matches := []any{}
+		for key, record := range records {
+			if strings.HasPrefix(key, *r.Collection+"/") {
+				matches = append(matches, record)
+			}
+		}
+		return matches, nil
+	case ish.StorageDelete:
+		_, exists := records[slot(r.Collection, r.Key)]
+		delete(records, slot(r.Collection, r.Key))
+		return exists, nil
+	}
+	return nil, nil
+})
+
+store, err := client.OpenPersistenceConnector(ish.PersistenceOpenConnectorRequest{
+	Mode:     new(ish.PersistenceOpenConnectorRequestModeDiskSync),
+	ScanMode: new(true),
+}, handler, nil)
 if err != nil {
-	return err
+	panic(err)
 }
 defer store.Close()
-// Pass &store.Handle as AgentRequest.PersistenceHandle.
+handle, err := store.HandleID()
+if err != nil {
+	panic(err)
+}
+response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	AgentName:         new("audited_assistant"),
+	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	PersistenceHandle: &handle,
+	UserPrompt:        new("Summarize today's deployment checklist."),
+}, ish.AgentHandlers{})
+if err != nil {
+	panic(err)
+}
+if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
+	panic(err)
+}
+fmt.Println(response.Content, len(records))
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-// connector implements IStorageConnector: Get, Put, PutIf, Scan, and Delete.
-using var store = client.OpenStorageConnector(new PersistenceOpenConnectorRequest
+using System.Text.Json;
+using Ish.Harness;
+
+var records = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>();
+var gate = new object();
+
+var handler = StorageHandler.Blocking((request, cancellationToken) =>
 {
-    Mode = PersistenceOpenConnectorRequestMode.DiskSync,
-    Capacity = 1024,
-    OverflowPolicy = PersistenceOpenConnectorRequestOverflowPolicy.Reject,
-}, connector);
-// Pass store.Handle as AgentRequest.PersistenceHandle.
+    lock (gate)
+    {
+        switch (request)
+        {
+            case StorageGet get:
+                return JsonSerializer.SerializeToElement(records.GetValueOrDefault($"{get.Collection}/{get.Key}"));
+            case StoragePut put:
+                records[$"{put.Collection}/{put.Key}"] = put.Record!;
+                return JsonSerializer.SerializeToElement<object?>(null);
+            case StoragePutIf putIf:
+            {
+                var slot = $"{putIf.Collection}/{putIf.Key}";
+                var exists = records.TryGetValue(slot, out var current);
+                var stale = putIf.ExpectedRevision is null
+                    ? exists
+                    : !exists || current!["revision"].GetInt64() != putIf.ExpectedRevision;
+                if (!stale) records[slot] = putIf.Record!;
+                return JsonSerializer.SerializeToElement(!stale);
+            }
+            case StorageScan scan:
+                return JsonSerializer.SerializeToElement(records
+                    .Where(entry => entry.Key.StartsWith($"{scan.Collection}/"))
+                    .Select(entry => entry.Value));
+            case StorageDelete delete:
+                return JsonSerializer.SerializeToElement(records.Remove($"{delete.Collection}/{delete.Key}"));
+            default:
+                return JsonSerializer.SerializeToElement<object?>(null);
+        }
+    }
+});
+
+using var store = client.OpenPersistenceConnector(
+    new PersistenceOpenConnectorRequest { Mode = PersistenceOpenConnectorRequestMode.DiskSync, ScanMode = true },
+    handler);
+var response = client.AgentRun(new AgentRunRequest
+{
+    AgentName = "audited_assistant",
+    Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "gpt-4o-mini" },
+    PersistenceHandle = store.HandleId(),
+    UserPrompt = "Summarize today's deployment checklist.",
+}, new AgentHandlers());
+store.Flush(new PersistenceFlushRequest());
+Console.WriteLine($"{response.Content} {records.Count}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-// connector implements IStorageConnector: get, put, putIf, scan, and delete.
-try (var store = client.openStorageConnector(PersistenceOpenConnectorRequest.builder()
-        .mode(PersistenceOpenConnectorRequestMode.DISKSYNC)
-        .capacity(1024L)
-        .overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy.REJECT)
-        .build(), connector)) {
-    // Pass store.handle() to agents or durable workflows.
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.AgentHandlers;
+import io.github.ishharness.AgentRunRequest;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.PersistenceFlushRequest;
+import io.github.ishharness.PersistenceOpenConnectorRequest;
+import io.github.ishharness.PersistenceOpenConnectorRequestMode;
+import io.github.ishharness.StorageDelete;
+import io.github.ishharness.StorageGet;
+import io.github.ishharness.StorageHandler;
+import io.github.ishharness.StoragePut;
+import io.github.ishharness.StoragePutIf;
+import io.github.ishharness.StorageScan;
+import java.util.Map;
+import java.util.TreeMap;
+
+var mapper = new ObjectMapper();
+Map<String, Map<String, JsonNode>> records = new TreeMap<>();
+
+var handler = StorageHandler.blocking((request, cancel) -> {
+  synchronized (records) {
+    if (request instanceof StorageGet get) {
+      return mapper.valueToTree(records.get(get.collection().get() + "/" + get.key().get()));
+    }
+    if (request instanceof StoragePut put) {
+      records.put(put.collection().get() + "/" + put.key().get(), put.record().get());
+      return mapper.nullNode();
+    }
+    if (request instanceof StoragePutIf putIf) {
+      var slot = putIf.collection().get() + "/" + putIf.key().get();
+      var current = records.get(slot);
+      boolean stale = putIf.expectedRevision().isEmpty()
+          ? current != null
+          : current == null || current.get("revision").asLong() != putIf.expectedRevision().get();
+      if (!stale) {
+        records.put(slot, putIf.record().get());
+      }
+      return mapper.getNodeFactory().booleanNode(!stale);
+    }
+    if (request instanceof StorageScan scan) {
+      var matches = mapper.createArrayNode();
+      records.forEach((slot, record) -> {
+        if (slot.startsWith(scan.collection().get() + "/")) {
+          matches.add(mapper.valueToTree(record));
+        }
+      });
+      return matches;
+    }
+    if (request instanceof StorageDelete delete) {
+      return mapper.getNodeFactory().booleanNode(records.remove(delete.collection().get() + "/" + delete.key().get()) != null);
+    }
+    return mapper.nullNode();
+  }
+});
+
+try (var store = client.openPersistenceConnector(
+    new PersistenceOpenConnectorRequest().withMode(PersistenceOpenConnectorRequestMode.DISK_SYNC).withScanMode(true),
+    handler)) {
+  var response = client.agentRun(new AgentRunRequest()
+      .withAgentName("audited_assistant")
+      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withPersistenceHandle(store.handleId())
+      .withUserPrompt("Summarize today's deployment checklist."), new AgentHandlers(), null);
+  store.flush(new PersistenceFlushRequest());
+  System.out.println(response.content() + " " + records.size());
 }
 ```
 
@@ -119,37 +398,53 @@ try (var store = client.openStorageConnector(PersistenceOpenConnectorRequest.bui
 
 ## Connector contract
 
-Implement five operations for the logical collections used by the runtime.
-Records are JSON objects and keys are opaque strings.
+Answer the storage operations for the logical collections used by the runtime.
+Records are JSON objects and keys are opaque strings. Rust sends one request per
+operation, and your handler returns the response as plain JSON:
 
-| SDK | Operations |
-| --- | --- |
-| Python | `get`, `put`, `put_if`, `scan`, `delete` (`StorageConnector`); async connectors use `get_async`, `put_async`, `put_if_async`, `scan_async`, `delete_async` (`AsyncStorageConnector`) |
-| TypeScript | `get`, `put`, `putIf`, `scan`, `delete` (`StorageConnector`); async connectors use `getAsync`, `putAsync`, `putIfAsync`, `scanAsync`, `deleteAsync` (`AsyncStorageConnector`) |
-| Rust | `get`, `put`, `put_if`, `query`, `delete` |
-| Go, C#, Java | `Get`, `Put`, `PutIf`, `Scan`, `Delete` (Java: lower-case names). Rust applies query filters, ordering, and limits to what `Scan` returns. |
+| `op` | Request members | Return |
+| --- | --- | --- |
+| `get` | `collection`, `key` | The record, or null when absent |
+| `put` | `collection`, `key`, `record` | Any JSON value (ignored) |
+| `put_if` | `collection`, `key`, `record`, `expected_revision` | `true` when written, `false` on a conflict |
+| `scan` | `collection` | Every record of the collection, as an array |
+| `query` | `collection`, `filters`, `order_by`, `descending`, `limit` | The matching records, as an array |
+| `delete` | `collection`, `key` | `true` when a record was removed |
+
+Open the connector with `scan_mode` set (as above) when it only implements `scan`:
+Rust then never sends `query` and applies the filters, ordering, and limit to the
+records your `scan` returns. Without `scan_mode`, implement `query` as well.
+`connector_methods` lets the host declare which operations it implements
+(`get`, `put`, `put_if`, `delete`, and `query` or `scan`); Rust then chooses scan
+mode itself and refuses a connector that lacks a required operation with the
+same error in every SDK.
 
 `put_if` must be atomic:
 
-- With no expected version, insert only if the key is absent. Return `false` if another record already uses the key.
-- With an expected version, replace the record only if its current version matches. Advance the version as part of the same update and return `false` if another writer changed it first.
+- With no expected revision, insert only if the key is absent. Return `false` if another record already uses the key.
+- With an expected revision, replace the record only if its current revision matches. Return `false` if another writer changed it first.
 - `query` applies exact field filters, optional field ordering, direction, and
   limit. Preserve deterministic ordering when values compare equally by using
-  the key as a tie-breaker. (`Scan` returns every record in the collection.)
+  the key as a tie-breaker. (`scan` returns every record in the collection.)
 
 Use a transaction or the database's compare-and-set primitive. Do not implement `put_if` as a separate read followed by a write.
 
 ## Register a connector
 
-The SDK constructors create a persistence handle. Agents, durable workflows,
-approval snapshots, and saved run progress then use the connector through the
+`open_persistence_connector(request, storage_handler, close_handler)`
+(`openPersistenceConnector`, `OpenPersistenceConnector`) takes a
+`PersistenceOpenConnectorRequest` (`mode`, `capacity`, `overflow_policy`,
+`scan_mode`, `connector_methods`), your storage handler, and an optional
+`StorageCloseHandler`. It returns a `PersistenceStore`, whose handle agents,
+durable workflows, approval snapshots, and saved run progress use through the
 same persistence rules as SQLite.
 
-The connector must be safe for concurrent calls. TypeScript connectors that return promises implement `AsyncStorageConnector`
-(the `*Async` methods) and may add `AsyncStorageQuerier.queryAsync` for
-host-side filtering. Python async connectors implement `AsyncStorageConnector`. Close the persistence store when its users are finished;
-this releases the native callback registration and invokes the host cleanup
-hook once.
+The connector must be safe for concurrent calls. Build the handler with
+`StorageHandler.blocking(...)` for a blocking connector or
+`StorageHandler.asynchronous(...)` for one that awaits a database driver (use the
+`_async` form of the call with asynchronous handlers). Close the persistence
+store when its users are finished; this releases the native callback
+registration and invokes the close handler once.
 
 ## PostgreSQL with `pg`
 
@@ -165,89 +460,123 @@ CREATE TABLE ish_records (
 );
 ```
 
+{/* ish:no-run: needs a PostgreSQL server and a connection pool */}
 ```typescript
-import type { Pool } from "pg";
-import type { AsyncStorageConnector, AsyncStorageQuerier, StorageInteger, StorageJsonObject } from "ish-harness";
+import { StorageHandler } from "ish-harness";
 
-class PostgresConnector implements AsyncStorageConnector, AsyncStorageQuerier {
-  constructor(private pool: Pool) {}
-  async getAsync(collection: string, key: string) {
-    const r = await this.pool.query(
-      "SELECT record FROM ish_records WHERE collection=$1 AND record_key=$2",
-      [collection, key]);
-    return r.rows[0]?.record ?? null;
-  }
-  async putAsync(collection: string, key: string, record: StorageJsonObject) {
-    await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
-      VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
-      ON CONFLICT(collection,record_key) DO UPDATE SET
-      revision=EXCLUDED.revision, record=EXCLUDED.record`, [collection,key,record]);
-  }
-  async putIfAsync(collection: string, key: string, record: StorageJsonObject, expected?: StorageInteger) {
-    if (expected === undefined) {
-      const r = await this.pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
-        VALUES($1,$2,COALESCE(($3->>'revision')::bigint,0),$3)
-        ON CONFLICT DO NOTHING RETURNING 1`, [collection,key,record]);
-      return r.rowCount === 1;
+// The shape of the `pg` Pool used here; a `pg` Pool satisfies it.
+interface Pool {
+  query(text: string, values?: unknown[]): Promise<{ rows: { record: Record<string, unknown> }[]; rowCount: number | null }>;
+}
+
+type Request = {
+  op: string;
+  collection: string;
+  key: string;
+  record: Record<string, unknown>;
+  expected_revision?: number | null;
+  filters?: Record<string, unknown>;
+  order_by?: string | null;
+  descending?: boolean;
+  limit?: number | null;
+};
+
+export function postgresHandler(pool: Pool): StorageHandler {
+  return StorageHandler.asynchronous(async (request) => {
+    const r = request as unknown as Request;
+    switch (r.op) {
+      case "get": {
+        const result = await pool.query(
+          "SELECT record FROM ish_records WHERE collection=$1 AND record_key=$2",
+          [r.collection, r.key]);
+        return result.rows[0]?.record ?? null;
+      }
+      case "put":
+        await pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
+          VALUES($1,$2,COALESCE(($3::jsonb->>'revision')::bigint,0),$3::jsonb)
+          ON CONFLICT(collection,record_key) DO UPDATE SET
+          revision=EXCLUDED.revision, record=EXCLUDED.record`, [r.collection, r.key, JSON.stringify(r.record)]);
+        return null;
+      case "put_if": {
+        if (r.expected_revision == null) {
+          const inserted = await pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
+            VALUES($1,$2,COALESCE(($3::jsonb->>'revision')::bigint,0),$3::jsonb)
+            ON CONFLICT DO NOTHING RETURNING 1`, [r.collection, r.key, JSON.stringify(r.record)]);
+          return inserted.rowCount === 1;
+        }
+        const updated = await pool.query(`UPDATE ish_records SET revision=COALESCE(($4::jsonb->>'revision')::bigint,revision+1), record=$4::jsonb
+          WHERE collection=$1 AND record_key=$2 AND revision=$3`,
+          [r.collection, r.key, r.expected_revision, JSON.stringify(r.record)]);
+        return updated.rowCount === 1;
+      }
+      case "query": {
+        const params: unknown[] = [r.collection];
+        const predicates = Object.entries(r.filters ?? {}).map(([path, value]) => {
+          params.push(path, JSON.stringify(value));
+          const pathParam = `$${params.length - 1}`;
+          const valueParam = `$${params.length}`;
+          return `jsonb_extract_path(record, VARIADIC string_to_array(${pathParam}::text, '.')) = ${valueParam}::jsonb`;
+        });
+        let sql = "SELECT record_key, record FROM ish_records WHERE collection=$1";
+        if (predicates.length) sql += ` AND ${predicates.join(" AND ")}`;
+        if (r.order_by) {
+          params.push(r.order_by);
+          const pathParam = `$${params.length}`;
+          sql += ` ORDER BY jsonb_extract_path(record, VARIADIC string_to_array(${pathParam}::text, '.')) ${r.descending ? "DESC" : "ASC"} NULLS FIRST, record_key ASC`;
+        } else {
+          sql += " ORDER BY record_key ASC";
+        }
+        if (r.limit != null) {
+          params.push(r.limit);
+          sql += ` LIMIT $${params.length}`;
+        }
+        return (await pool.query(sql, params)).rows.map((row) => row.record);
+      }
+      case "scan":
+        return (await pool.query("SELECT record FROM ish_records WHERE collection=$1 ORDER BY record_key", [r.collection]))
+          .rows.map((row) => row.record);
+      default: {
+        const deleted = await pool.query("DELETE FROM ish_records WHERE collection=$1 AND record_key=$2", [r.collection, r.key]);
+        return deleted.rowCount === 1;
+      }
     }
-    const r = await this.pool.query(`UPDATE ish_records SET revision=COALESCE(($4->>'revision')::bigint,revision+1), record=$4
-      WHERE collection=$1 AND record_key=$2 AND revision=$3`, [collection,key,expected,record]);
-    return r.rowCount === 1;
-  }
-  async queryAsync(collection: string, filters: StorageJsonObject, orderBy?: string, descending = false, limit?: StorageInteger) {
-    const params: unknown[] = [collection];
-    const predicates = Object.entries(filters).map(([path, value]) => {
-      params.push(path, JSON.stringify(value));
-      const pathParam = `$${params.length - 1}`;
-      const valueParam = `$${params.length}`;
-      return `jsonb_extract_path(record, VARIADIC string_to_array(${pathParam}::text, '.')) = ${valueParam}::jsonb`;
-    });
-    let sql = "SELECT record_key, record FROM ish_records WHERE collection=$1";
-    if (predicates.length) sql += ` AND ${predicates.join(" AND ")}`;
-    if (orderBy) {
-      params.push(orderBy);
-      const pathParam = `$${params.length}`;
-      sql += ` ORDER BY jsonb_extract_path(record, VARIADIC string_to_array(${pathParam}::text, '.')) ${descending ? "DESC" : "ASC"} NULLS FIRST, record_key ASC`;
-    } else {
-      sql += " ORDER BY record_key ASC";
-    }
-    if (limit !== undefined) {
-      params.push(limit);
-      sql += ` LIMIT $${params.length}`;
-    }
-    const r = await this.pool.query(sql, params);
-    return r.rows.map((row: { record: StorageJsonObject }) => row.record);
-  }
-  async scanAsync(collection: string) {
-    const r = await this.pool.query("SELECT record FROM ish_records WHERE collection=$1 ORDER BY record_key", [collection]);
-    return r.rows.map((row: { record: StorageJsonObject }) => row.record);
-  }
-  async deleteAsync(collection: string, key: string) {
-    const r = await this.pool.query("DELETE FROM ish_records WHERE collection=$1 AND record_key=$2", [collection,key]);
-    return r.rowCount === 1;
-  }
+  });
 }
 ```
 
-The query example binds field paths and values as parameters, applies exact JSONB field matches, and returns deterministic key order when no field order is requested. Production adapters should still add indexes suited to their collection filters and define the table's revision column consistently with the serialized record.
+The `query` case binds field paths and values as parameters, applies exact JSONB field matches, and returns deterministic key order when no field order is requested. Production adapters should still add indexes suited to their collection filters and define the table's revision column consistently with the serialized record.
 
 ## SQL Server / MSSQL
 
 Use a primary key on `(collection, record_key)`. An insert-if-absent can use a serializable transaction or a key-range locked insert; revision updates use a conditional `UPDATE`.
 
+{/* ish:no-run: needs a SQL Server database and an open connection */}
 ```csharp
-// With an open Microsoft.Data.SqlClient SqlConnection and transaction:
-using var command = connection.CreateCommand();
-command.Transaction = transaction;
-command.CommandText = "UPDATE IshRecords SET Revision=@next, RecordJson=@json " +
-                      "WHERE Collection=@collection AND RecordKey=@key AND Revision=@expected";
-command.Parameters.AddWithValue("@next", nextRevision);
-command.Parameters.AddWithValue("@json", json);
-command.Parameters.AddWithValue("@collection", collection);
-command.Parameters.AddWithValue("@key", key);
-command.Parameters.AddWithValue("@expected", expectedRevision);
-var updated = await command.ExecuteNonQueryAsync();
-return updated == 1; // false means stale/missing revision
+using System.Data.Common;
+
+// With an open connection (for example Microsoft.Data.SqlClient's SqlConnection) and transaction.
+static async Task<bool> PutIfAsync(DbConnection connection, DbTransaction transaction, string collection, string key,
+    string json, long expectedRevision, long nextRevision)
+{
+    using var command = connection.CreateCommand();
+    command.Transaction = transaction;
+    command.CommandText = "UPDATE IshRecords SET Revision=@next, RecordJson=@json " +
+                          "WHERE Collection=@collection AND RecordKey=@key AND Revision=@expected";
+    void Bind(string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
+    }
+    Bind("@next", nextRevision);
+    Bind("@json", json);
+    Bind("@collection", collection);
+    Bind("@key", key);
+    Bind("@expected", expectedRevision);
+    var updated = await command.ExecuteNonQueryAsync();
+    return updated == 1; // false means stale/missing revision
+}
 ```
 
 When inserting without an expected version, use one database operation that fails cleanly if the key already exists; report that conflict as `false` and pass connection or schema errors back to the caller. Bind values as parameters and return decoded JSON records. Do not build SQL by concatenating collection names or filter values.
@@ -270,8 +599,8 @@ For insertion, use `SET key json NX` and map a nil reply to `false`. Implement `
 
 ## Choosing SQLite or a connector
 
-The built-in SQLite backend (`PersistenceStore` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
-`StorageConnector` when an existing external database or connection pool should
+The built-in SQLite backend (`PersistenceStore.create` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
+storage connector when an existing external database or connection pool should
 own persistence records.
 
 See [SQLite storage](./sqlite-wal) for local durability settings and
