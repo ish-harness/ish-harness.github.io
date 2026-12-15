@@ -64,7 +64,7 @@ import { DurableWorkflow, ToolHandler } from "ish-harness";
 const workflow = DurableWorkflow.create(
   client,
   { path: "./data/workflow.db" },
-  { workflowId: "run-123" },
+  { workflow_id: "run-123" },
 );
 try {
   const result = await workflow.runHostStepAsync(
@@ -115,7 +115,7 @@ workflow.close()?;
 
 ```go
 // Reuse this workflow ID when resuming this same business job.
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 }, ish.DurableWorkflowOptions{WorkflowId: new("run-123")})
 if err != nil {
@@ -123,14 +123,15 @@ if err != nil {
 }
 defer workflow.Close()
 
-result, err := workflow.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{
+fetchRecord := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	args := arguments.(map[string]any)
+	return map[string]any{"id": args["id"], "status": "ready"}, nil
+})
+result, err := workflow.RunHostStep(ish.WorkflowCallbackStepRunRequest{
 	StepName: new("fetch_record"),
 	StepKey:  new("fetch-rec-123"),
 	Input:    map[string]any{"id": "rec-123"},
-}, ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-	args := arguments.(map[string]any)
-	return map[string]any{"id": args["id"], "status": "ready"}, nil
-}))
+}, fetchRecord, nil)
 if err != nil {
 	panic(err)
 }
@@ -183,7 +184,7 @@ try (var workflow = DurableWorkflow.create(
       ToolHandler.blocking((name, arguments, cancel) ->
           mapper.valueToTree(Map.of("id", arguments.get("id").asText(), "status", "ready"))),
       null);
-  System.out.println(result.output());
+  System.out.println(result.getOutput());
 }
 ```
 

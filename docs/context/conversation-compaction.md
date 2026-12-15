@@ -20,11 +20,11 @@ shortening a large tool result or saving shared application data in
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 response = client.agent_run(
     AgentRunRequest(
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         system_prompt="Help with the task and preserve important facts from the conversation.",
         user_prompt="Continue the current task.",
         context_compaction=True,
@@ -52,7 +52,7 @@ const response = client.agentRun(
     compaction_turn_threshold: 12,
     context_window_tokens: 32_768,
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(response.content);
 client.close();
@@ -81,26 +81,26 @@ let response = client.agent_run(
     AgentHandlers::default(),
     None,
 )?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-provider := ish.ModelConfigProviderOpenaiChat
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider := ish.ProviderKindOpenaiChat
+response, err := client.AgentRun(ish.AgentRunRequest{
 	Model:                   &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
 	SystemPrompt:            new("Help with the task and preserve important facts from the conversation."),
 	UserPrompt:              new("Continue the current task."),
 	ContextCompaction:       new(true),
 	CompactionTurnThreshold: new(int64(12)),
 	ContextWindowTokens:     new(int64(32_768)),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
   </TabItem>
@@ -128,13 +128,13 @@ Console.WriteLine(response.Content);
 import io.github.ishharness.*;
 
 var response = client.agentRun(new AgentRunRequest()
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withSystemPrompt("Help with the task and preserve important facts from the conversation.")
     .withUserPrompt("Continue the current task.")
     .withContextCompaction(true)
     .withCompactionTurnThreshold(12L)
     .withContextWindowTokens(32_768L), new AgentHandlers(), null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>
@@ -167,14 +167,14 @@ Every SDK also exposes the standalone Rust message compactor as one operation on
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ContextCompactMessagesRequest, ContextCompactMessagesRequestMessagesItem
+from ish import ContextCompactMessagesRequest, ChatMessage
 
 compacted = client.context_compact_messages(
     ContextCompactMessagesRequest(
         messages=[
-            ContextCompactMessagesRequestMessagesItem(role="user", content="first"),
-            ContextCompactMessagesRequestMessagesItem(role="assistant", content="middle"),
-            ContextCompactMessagesRequestMessagesItem(role="user", content="last"),
+            ChatMessage(role="user", content="first"),
+            ChatMessage(role="assistant", content="middle"),
+            ChatMessage(role="user", content="last"),
         ],
         max_messages=2,
         keep_first=1,
@@ -209,9 +209,9 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ContextCompactMessagesRequest, ContextCompactMessagesRequestMessagesItem};
+use ish_harness::{ContextCompactMessagesRequest, ChatMessage};
 
-let item = |role: &str, content: &str| ContextCompactMessagesRequestMessagesItem {
+let item = |role: &str, content: &str| ChatMessage {
     role: Some(role.into()),
     content: Some(content.into()),
     ..Default::default()
@@ -229,11 +229,11 @@ println!("{compacted}"); // the compacted messages
   <TabItem value="go" label="Go">
 
 ```go
-item := func(role, content string) ish.ContextCompactMessagesRequestMessagesItem {
-	return ish.ContextCompactMessagesRequestMessagesItem{Role: &role, Content: &content}
+item := func(role, content string) ish.ChatMessage {
+	return ish.ChatMessage{Role: &role, Content: &content}
 }
 compacted, err := client.ContextCompactMessages(ish.ContextCompactMessagesRequest{
-	Messages:    []ish.ContextCompactMessagesRequestMessagesItem{item("user", "first"), item("assistant", "middle"), item("user", "last")},
+	Messages:    []ish.ChatMessage{item("user", "first"), item("assistant", "middle"), item("user", "last")},
 	MaxMessages: new(int64(2)),
 	KeepFirst:   new(int64(1)),
 	KeepLast:    new(int64(1)),
@@ -254,9 +254,9 @@ var compacted = client.ContextCompactMessages(new ContextCompactMessagesRequest
 {
     Messages =
     [
-        new ContextCompactMessagesRequestMessagesItem { Role = "user", Content = "first" },
-        new ContextCompactMessagesRequestMessagesItem { Role = "assistant", Content = "middle" },
-        new ContextCompactMessagesRequestMessagesItem { Role = "user", Content = "last" },
+        new ChatMessage { Role = "user", Content = "first" },
+        new ChatMessage { Role = "assistant", Content = "middle" },
+        new ChatMessage { Role = "user", Content = "last" },
     ],
     MaxMessages = 2,
     KeepFirst = 1,
@@ -274,9 +274,9 @@ import java.util.List;
 
 var compacted = client.contextCompactMessages(new ContextCompactMessagesRequest()
     .withMessages(List.of(
-        new ContextCompactMessagesRequestMessagesItem().withRole("user").withContent("first"),
-        new ContextCompactMessagesRequestMessagesItem().withRole("assistant").withContent("middle"),
-        new ContextCompactMessagesRequestMessagesItem().withRole("user").withContent("last")))
+        new ChatMessage().withRole("user").withContent("first"),
+        new ChatMessage().withRole("assistant").withContent("middle"),
+        new ChatMessage().withRole("user").withContent("last")))
     .withMaxMessages(2L)
     .withKeepFirst(1L)
     .withKeepLast(1L));

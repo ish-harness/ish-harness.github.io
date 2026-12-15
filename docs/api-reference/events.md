@@ -19,7 +19,7 @@ The event bus provides process-local publish/subscribe routing in every SDK:
 
 Event payloads must be finite JSON values. Every SDK wraps the bus in a
 generated `EventBus` class, created with `EventBus.create(client, request)`
-(`ish.CreateEventBus(client, request)` in Go) from an open `IshClient`. It owns
+(`ish.EventBus{}.Create(client, request)` in Go) from an open `IshClient`. It owns
 the Rust handle and releases it on `close()` / `Close()` / `Dispose()`.
 
 <Tabs groupId="language" queryString>
@@ -38,7 +38,7 @@ bus.publish(EventsPublishRequest(
 ))
 page = bus.poll(EventsPollRequest(subscription=subscription.subscription))
 print(page.messages)
-for event in bus.history(EventsHistoryRequest()).events:
+for event in bus.history(EventsHistoryRequest()).events or []:
     print(event.event_id, event.topic, event.source, event.timestamp)
 bus.close()
 ```
@@ -53,15 +53,15 @@ const bus = EventBus.create(
   client,
   {},
 );
-const subscription = bus.subscribe({ pattern: "infra.*" });
+const { subscription } = bus.subscribe({ pattern: "infra.*" });
 bus.publish({
   topic: "infra.database.failover",
   payload: { primary_node: "db-02", status: "active" },
   source: "monitor",
 });
-const page = bus.poll({ subscription: subscription.subscription });
+const page = bus.poll({ subscription });
 console.log(page.messages);
-for (const event of bus.history({}).events) {
+for (const event of bus.history({}).events ?? []) {
   console.log(event.event_id, event.topic, event.source, event.timestamp);
 }
 bus.close();
@@ -89,9 +89,9 @@ bus.publish(EventsPublishRequest {
 let page = bus.poll(EventsPollRequest {
     subscription: subscription.subscription.clone(),
     ..Default::default()
-})?;
+}, None)?;
 println!("{:?}", page.messages);
-for event in bus.history(EventsHistoryRequest::default())?.events {
+for event in bus.history(EventsHistoryRequest::default())?.events.unwrap_or_default() {
     println!("{:?} {:?} {:?} {:?}", event.event_id, event.topic, event.source, event.timestamp);
 }
 bus.close()?;
@@ -101,7 +101,7 @@ bus.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.CreateEventBus(client, ish.EventsCreateRequest{})
+bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -119,7 +119,7 @@ _, err = bus.Publish(ish.EventsPublishRequest{
 if err != nil {
 	panic(err)
 }
-page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription})
+page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription}, nil)
 if err != nil {
 	panic(err)
 }
@@ -150,9 +150,9 @@ bus.Publish(new EventsPublishRequest
 });
 
 var page = bus.Poll(new EventsPollRequest { Subscription = subscription.Subscription });
-foreach (var message in page.Messages)
+foreach (var message in page.Messages ?? [])
     Console.WriteLine(message);
-foreach (var item in bus.History(new EventsHistoryRequest()).Events)
+foreach (var item in bus.History(new EventsHistoryRequest()).Events ?? [])
     Console.WriteLine($"{item.EventId} {item.Topic} {item.Source} {item.Timestamp}");
 ```
 
@@ -174,10 +174,10 @@ try (var bus = EventBus.create(client, new EventsCreateRequest())) {
       .withTopic("infra.database.failover")
       .withPayload(new ObjectMapper().createObjectNode().put("primary_node", "db-02").put("status", "active"))
       .withSource("monitor"));
-  var page = bus.poll(new EventsPollRequest().withSubscription(subscription.subscription().orElseThrow()));
-  System.out.println(page.messages());
-  for (var event : bus.history(new EventsHistoryRequest()).events()) {
-    System.out.println(event.eventId().orElse("") + " " + event.topic().orElse("") + " " + event.source().orElse(""));
+  var page = bus.poll(new EventsPollRequest().withSubscription(subscription.getSubscription()));
+  System.out.println(page.getMessages());
+  for (var event : bus.history(new EventsHistoryRequest()).getEvents()) {
+    System.out.println(event.getEventId() + " " + event.getTopic() + " " + event.getSource() + " " + event.getTimestamp());
   }
 }
 ```
@@ -200,7 +200,7 @@ one response. The names follow each SDK's casing:
 
 | Operation | Request | Python / Rust | TypeScript / Java | Go / C# |
 | --- | --- | --- | --- | --- |
-| Create bus | `EventsCreateRequest` | `EventBus.create(client, request)` (Rust: `EventBus::create(&client, request)`) | `EventBus.create(client, request)` | `ish.CreateEventBus(client, request)` (Go) / `EventBus.Create(client, request)` (C#) |
+| Create bus | `EventsCreateRequest` | `EventBus.create(client, request)` (Rust: `EventBus::create(&client, request)`) | `EventBus.create(client, request)` | `ish.EventBus{}.Create(client, request)` (Go) / `EventBus.Create(client, request)` (C#) |
 | Subscribe | `EventsSubscribeRequest` | `subscribe` | `subscribe` | `Subscribe` |
 | Publish | `EventsPublishRequest` | `publish` | `publish` | `Publish` |
 | Poll cursor | `EventsPollRequest` (`limit`, `wait_ms`) | `poll`, `poll_async` | `poll`, `pollAsync` | `Poll`, `PollAsync` |
@@ -216,5 +216,5 @@ mailbox durability with `BoundedMailbox` / `DurableMailbox`.
 
 Use `agent_tools` (`agentTools`, `AgentTools`) to obtain the shared
 `publish_event`, `send_message`, and `check_inbox` schemas, then mount them in an
-agent request. The `events.tool_action` operation (`run_tool`) handles the common
+agent request. The `events.tool_action` operation (`run_tool`, `runTool`, `RunTool`) handles the common
 actions and inbox response text in Rust across SDKs.

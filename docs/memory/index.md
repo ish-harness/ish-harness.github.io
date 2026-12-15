@@ -76,7 +76,7 @@ mem.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-mem, err := ish.CreateMemoryStore(client, ish.MemoryCreateRequest{})
+mem, err := ish.MemoryStore{}.Create(client, ish.MemoryCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -115,7 +115,7 @@ import io.github.ishharness.MemoryStoreRequest;
 
 try (var mem = MemoryStore.create(client, new MemoryCreateRequest())) {
   mem.store(new MemoryStoreRequest().withKey("deployment_review").withContent("Check migrations before rollout").withScope("agent"));
-  System.out.println(mem.get(new MemoryGetRequest().withKey("deployment_review").withScope("agent")).value().orElse(""));
+  System.out.println(mem.get(new MemoryGetRequest().withKey("deployment_review").withScope("agent")).getValue());
 }
 ```
 
@@ -208,7 +208,7 @@ store.close()?;
 
 ```go
 path := "./data/agent-state.sqlite3"
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: &path})
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: &path})
 if err != nil {
 	panic(err)
 }
@@ -219,7 +219,7 @@ if err != nil {
 	panic(err)
 }
 namespace, scope := "deployment-reviewer", "agent"
-memory, err := ish.CreateMemoryStore(client, ish.MemoryCreateRequest{
+memory, err := ish.MemoryStore{}.Create(client, ish.MemoryCreateRequest{
 	PersistenceHandle: &handle,
 	Namespace:         &namespace,
 	DefaultScope:      &scope,

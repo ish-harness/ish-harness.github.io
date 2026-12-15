@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.6."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.7."
 ---
 
 # Release Changelog
@@ -9,7 +9,49 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.6` (Current)
+## `0.1.7` (Current)
+
+Generated code is built in CI instead of committed, the Rust schemas name every type, and every SDK treats unset required members, invalid text, cancellation, and handler concurrency the way Rust decides. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.7.
+
+### Build from source
+
+- **Generated code is no longer committed.** After cloning `ish-harness`, run `python3 sdks/generator/generate.py` once and again after changing Rust operations or the SDK description, before you build or test any SDK. Only the API locks `sdks/generator/api/*.txt` and `sdks/go/README.md` stay in git. CI runs the generator first in every job.
+- The registry packages are unchanged for users: `pip install ish-harness`, `npm install ish-harness`, `cargo add ish-harness`, `dotnet add package Ish.Harness`, the Maven coordinate, and `go get` install the generated SDK.
+- **Go bundles the native library** in one Go module per platform (`sdks/go/native/<platform>`), so `go get` is enough and `ISH_NATIVE_LIBRARY` is no longer needed.
+
+### Every type has a name
+
+- About 250 types that the schemas left unnamed are named in the Rust schemas, so every SDK has the same name for the same type. Examples: `ModelConfigProvidersItem` is `ModelProvider`, `WorkflowGraphAddNodeRequestNode` is `GraphNode`, `AgentRunRequestApprovedActionsItem` is `ToolInvocation`, and there is one `ToolDescriptor`, one `WorkflowGraph`, one `A2aMessage`, a typed `StreamEvent`, and a typed `StorageRecord`. A search for the old name in your code finds every place to change.
+- **Tool-call arguments are plain JSON** in every SDK.
+
+### Required members
+
+- A required member you leave unset is sent as absent, and Rust answers `invalid_argument`, identically in all six SDKs. Java has no staged construction (`new X().withY(...)`), C# has no `required` modifier, and Go's required fields are optional pointers like the others.
+- **Invalid text** (a lone surrogate, invalid UTF-8) is refused by Rust with `invalid_argument` in every SDK.
+- **TypeScript:** 64-bit integer members above 2^53 arrive as an exact `bigint` (`number | bigint`).
+
+### Cancellation and concurrency
+
+- Cancelling the host's own task cancels the Rust operation where the language has task cancellation: Python `asyncio`, a C# token, Java `CompletableFuture.cancel`, and dropping the future in Rust. TypeScript and Go use `Cancellation`.
+- Handler concurrency is a bound Rust sets and every SDK obeys.
+- A host handler map with a duplicate name is rejected.
+
+### Other changes
+
+- **A2A:** `send`, `route_message`, and `append_message` take a full `A2aMessage`, as `create_message` returns it.
+- **Errors** print exactly Rust's message in every SDK.
+- **Rust:** setting `native_library` is refused with `invalid_argument`, because the crate links the core in process.
+- **Evaluation artifact digests** differ from 0.1.6.
+- The documented SDK differences are listed in the [Host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences) of the SDK README; nothing else differs between the SDKs.
+
+### Documentation
+
+- The 0.1.6 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.1.7 is the current version.
+- Every page and every code snippet of the current docs uses the 0.1.7 API. Each snippet was compiled against the released packages (the Rust crate against the 0.1.7 source before its crates.io publish), and the snippets that need no external service were run against a scripted OpenAI-compatible endpoint.
+
+---
+
+## `0.1.6`
 
 Six generated SDKs, everything from the Rust core. This release comes from PR #24 and replaces the per-language facades with one public API that is the same in Python, TypeScript, Rust, Go, C#, and Java.
 

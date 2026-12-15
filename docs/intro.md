@@ -32,7 +32,7 @@ that value. It needs an `OPENAI_API_KEY`.
 ```python
 from ish import (
     AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextSetRequest,
-    ContextStore, IshClient, ModelConfig,
+    ContextStore, IshClient, ModelConfig, ProviderKind,
 )
 
 client = IshClient.open(ClientOptions())
@@ -40,7 +40,7 @@ with ContextStore.create(client, ContextCreateRequest()) as context:
     context.set(ContextSetRequest(key="case_status", value="under_review", author="host"))
     request = AgentRunRequest(
         agent_name="reviewer",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         instructions="Summarize the active case status from context.",
         user_prompt="What is the current case status?",
         context_handle=context.handle_id(),
@@ -54,13 +54,13 @@ client.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, IshClient } from "ish-harness";
+import { AgentHandlers, ContextStore, IshClient } from "ish-harness";
 
 const client = IshClient.open({});
 const context = ContextStore.create(client, {});
-context.set({ key: "case_status", value: "under_review", author: "host" });
 try {
-  const response = await client.agentRunAsync(
+  context.set({ key: "case_status", value: "under_review", author: "host" });
+  const response = client.agentRun(
     {
       agent_name: "reviewer",
       model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -68,7 +68,7 @@ try {
       user_prompt: "What is the current case status?",
       context_handle: context.handleId(),
     },
-    { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+    new AgentHandlers(),
   );
   console.log(response.content);
 } finally {
@@ -83,15 +83,16 @@ try {
 ```rust
 use ish_harness::{
     AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextSetRequest,
-    ContextStore, Error, IshClient, Json, ModelConfig,
+    ContextStore, Error, IshClient, ModelConfig,
 };
+use serde_json::Value;
 
 fn main() -> Result<(), Error> {
     let client = IshClient::open(ClientOptions::default())?;
     let context = ContextStore::create(&client, ContextCreateRequest::default())?;
     context.set(ContextSetRequest {
         key: Some("case_status".into()),
-        value: Some(Json::String("under_review".into())),
+        value: Some(Value::String("under_review".into())),
         author: Some("host".into()),
         ..Default::default()
     })?;
@@ -108,7 +109,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     context.close()?;
     client.close()
 }
@@ -121,20 +122,19 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+	store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 	if err != nil {
 		panic(err)
 	}
@@ -147,20 +147,20 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName: new("reviewer"),
 		Model: &ish.ModelConfig{
-			Provider: new(ish.ModelConfigProviderOpenaiChat),
+			Provider: new(ish.ProviderKindOpenaiChat),
 			Name:     new("gpt-4o-mini"),
 		},
-		Instructions: new("Summarize the active case status from context."),
-		UserPrompt:   new("What is the current case status?"),
+		Instructions:  new("Summarize the active case status from context."),
+		UserPrompt:    new("What is the current case status?"),
 		ContextHandle: &handle,
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -204,7 +204,7 @@ import io.github.ishharness.ContextSetRequest;
 import io.github.ishharness.ContextStore;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 public final class Overview {
   public static void main(String[] args) throws Exception {
@@ -216,11 +216,11 @@ public final class Overview {
           .withAuthor("host"));
       var response = client.agentRun(new AgentRunRequest()
           .withAgentName("reviewer")
-          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
           .withInstructions("Summarize the active case status from context.")
           .withUserPrompt("What is the current case status?")
           .withContextHandle(context.handleId()), new AgentHandlers(), null);
-      System.out.println(response.content());
+      System.out.println(response.getContent());
     }
   }
 }
@@ -251,8 +251,8 @@ instead of being copied into every model request.
 
 The optional [Control Plane](./integrations/control-plane) is an HTTP service
 for traces, metrics, and database inspection; agents do not need it to run.
-The Python, TypeScript, Go, C#, and Java SDKs can start it inside your process
-with `ControlPlaneServer`, through `ish-core`'s default `server` feature. The
+Every SDK can start it inside your process with `ControlPlaneServer`, through
+`ish-core`'s default `server` feature. The
 optional standalone `ish-server` binary runs the same service as a separate
 process.
 
@@ -285,7 +285,7 @@ standalone `ish-server` binary.
 
 | Use | When | Who decides the next action? |
 | --- | --- | --- |
-| [`Agent`](./primitives/agents) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
+| [Agent](./primitives/agents) (`agent_run`) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
 | [Durable workflow](./workflows) | The process has known steps, branches, approvals, or replay requirements | Your workflow definition |
 
 These are complementary: a workflow step can call an agent, and an agent can

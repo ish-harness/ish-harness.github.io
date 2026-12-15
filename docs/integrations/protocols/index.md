@@ -9,11 +9,11 @@ import TabItem from '@theme/TabItem';
 
 # Protocol Stack
 
-ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols through shared Rust operations and language-native adapters in all six SDKs. Rust owns protocol validation, routing, session state, and message framing. Callback integration and transport APIs follow each host language.
+ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols through shared Rust operations and language-native adapters in all six SDKs. Rust owns protocol validation, routing, session state, and message framing. The SDKs differ only in the [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences) (async model, error wrappers, cleanup syntax, and so on).
 
 ## Protocol entry points by language
 
-All six SDKs expose the same classes for MCP, A2A, ACP, and AG-UI. Each one is made with `create(client, request)` from an open client, owns a Rust handle, and releases it with `close()`:
+All six SDKs expose the same classes for MCP, A2A, ACP, and AG-UI. Each one is made with `create(client, request)` from an open client (`ish.A2ARouter{}.Create(client, request)` and so on in Go), owns a Rust handle, and releases it with `close()`:
 
 | Protocol | Classes |
 | :--- | :--- |
@@ -110,22 +110,22 @@ mcp.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-router, err := ish.CreateA2ARouter(client, ish.A2aCreateRequest{})
+router, err := ish.A2ARouter{}.Create(client, ish.A2aCreateRequest{})
 if err != nil {
 	panic(err)
 }
 defer router.Close()
-acp, err := ish.CreateACPServer(client, ish.AcpCreateRequest{})
+acp, err := ish.ACPServer{}.Create(client, ish.AcpCreateRequest{})
 if err != nil {
 	panic(err)
 }
 defer acp.Close()
-agui, err := ish.CreateAGUIStream(client, ish.AguiStreamCreateRequest{})
+agui, err := ish.AGUIStream{}.Create(client, ish.AguiStreamCreateRequest{})
 if err != nil {
 	panic(err)
 }
 defer agui.Close()
-mcp, err := ish.CreateMcpServer(client, ish.McpServerCreateRequest{
+mcp, err := ish.McpServer{}.Create(client, ish.McpServerCreateRequest{
 	ServerName:    new("example-mcp"),
 	ServerVersion: new("1.0.0"),
 })

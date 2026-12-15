@@ -42,8 +42,8 @@ from ish import (
     ClientOptions,
     IshClient,
     ModelConfig,
-    ModelConfigProvidersItem,
-    ModelConfigProvidersItemProvider,
+    ModelProvider,
+    ProviderKind,
     PersistenceCreateRequest,
     PersistenceStore,
 )
@@ -57,9 +57,9 @@ async def main() -> None:
     # Rust tries the providers in order and falls back on rate limits and timeouts.
     cascade = ModelConfig(
         providers=[
-            ModelConfigProvidersItem(provider=ModelConfigProvidersItemProvider.OPENAI_CHAT, model="gpt-4o-mini", timeout=20),
-            ModelConfigProvidersItem(provider=ModelConfigProvidersItemProvider.ANTHROPIC, model="claude-sonnet-4-6", timeout=30),
-            ModelConfigProvidersItem(provider=ModelConfigProvidersItemProvider.GEMINI, model="gemini-2.5-flash", timeout=30),
+            ModelProvider(provider=ProviderKind(ProviderKind.OPENAI_CHAT), model="gpt-4o-mini", timeout=20),
+            ModelProvider(provider=ProviderKind(ProviderKind.ANTHROPIC), model="claude-sonnet-4-6", timeout=30),
+            ModelProvider(provider=ProviderKind(ProviderKind.GEMINI), model="gemini-2.5-flash", timeout=30),
         ]
     )
 
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
         user_prompt: "Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.",
         max_turns: 4,
       },
-      { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+      {},
     );
     console.log("Response:\n", result.content);
     console.log(
@@ -144,8 +144,8 @@ main().catch(console.error);
 use std::fs;
 
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ModelConfigProvidersItem,
-    ModelConfigProvidersItemProvider, PersistenceCreateRequest, PersistenceStore,
+    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ModelProvider,
+    ProviderKind, PersistenceCreateRequest, PersistenceStore,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -160,17 +160,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // Rust tries the providers in order and falls back on rate limits and timeouts.
-    let provider = |provider: ModelConfigProvidersItemProvider, model: &str, timeout: f64| ModelConfigProvidersItem {
+    let provider = |provider: ProviderKind, model: &str, timeout: f64| ModelProvider {
         provider: Some(provider),
         model: Some(model.into()),
-        timeout: Some(timeout.into()),
+        timeout: Some(timeout),
         ..Default::default()
     };
     let cascade = ModelConfig {
         providers: Some(vec![
-            provider(ModelConfigProvidersItemProvider::OPENAI_CHAT, "gpt-4o-mini", 20.0),
-            provider(ModelConfigProvidersItemProvider::ANTHROPIC, "claude-sonnet-4-6", 30.0),
-            provider(ModelConfigProvidersItemProvider::GEMINI, "gemini-2.5-flash", 30.0),
+            provider(ProviderKind::OPENAI_CHAT, "gpt-4o-mini", 20.0),
+            provider(ProviderKind::ANTHROPIC, "claude-sonnet-4-6", 30.0),
+            provider(ProviderKind::GEMINI, "gemini-2.5-flash", 30.0),
         ]),
         ..Default::default()
     };
@@ -190,10 +190,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     store.close()?;
     let result = result?;
-    println!("Response:\n{}", result.content);
+    println!("Response:\n{}", result.content.unwrap_or_default());
     println!(
         "\nTrace: {} | Prompt tokens: {} | Completion tokens: {} | Duration: {} ms",
-        result.trace_id, result.prompt_tokens, result.completion_tokens, result.duration_ms.0
+        result.trace_id.unwrap_or_default(),
+        result.prompt_tokens.unwrap_or_default(),
+        result.completion_tokens.unwrap_or_default(),
+        result.duration_ms.unwrap_or_default()
     );
     client.close()?;
     Ok(())
@@ -207,7 +210,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"os"
@@ -219,12 +221,12 @@ func main() {
 	if err := os.MkdirAll("./data", 0o755); err != nil {
 		log.Fatal(err)
 	}
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/traces.db")})
+	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/traces.db")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -235,26 +237,26 @@ func main() {
 	}
 
 	// Rust tries the providers in order and falls back on rate limits and timeouts.
-	cascade := ish.ModelConfig{Providers: []ish.ModelConfigProvidersItem{
-		{Provider: new(ish.ModelConfigProvidersItemProviderOpenaiChat), Model: new("gpt-4o-mini"), Timeout: new(20.0)},
-		{Provider: new(ish.ModelConfigProvidersItemProviderAnthropic), Model: new("claude-sonnet-4-6"), Timeout: new(30.0)},
-		{Provider: new(ish.ModelConfigProvidersItemProviderGemini), Model: new("gemini-2.5-flash"), Timeout: new(30.0)},
+	cascade := ish.ModelConfig{Providers: []ish.ModelProvider{
+		{Provider: new(ish.ProviderKindOpenaiChat), Model: new("gpt-4o-mini"), Timeout: new(20.0)},
+		{Provider: new(ish.ProviderKindAnthropic), Model: new("claude-sonnet-4-6"), Timeout: new(30.0)},
+		{Provider: new(ish.ProviderKindGemini), Model: new("gemini-2.5-flash"), Timeout: new(30.0)},
 	}}
 
-	result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	result, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:         new("resilient-assistant"),
 		Model:             &cascade,
 		PersistenceHandle: &handle,
 		Instructions:      new("Answer clearly and concisely."),
 		UserPrompt:        new("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs."),
 		MaxTurns:          new(int64(4)),
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Response:\n", result.Content)
+	fmt.Println("Response:\n", *result.Content)
 	fmt.Printf("\nTrace: %s | Prompt tokens: %d | Completion tokens: %d | Duration: %.1f ms\n",
-		result.TraceId, result.PromptTokens, result.CompletionTokens, result.DurationMs)
+		*result.TraceId, *result.PromptTokens, *result.CompletionTokens, *result.DurationMs)
 }
 ```
 
@@ -273,9 +275,9 @@ var cascade = new ModelConfig
 {
     Providers =
     [
-        new ModelConfigProvidersItem { Provider = ModelConfigProvidersItemProvider.OpenaiChat, Model = "gpt-4o-mini", Timeout = 20 },
-        new ModelConfigProvidersItem { Provider = ModelConfigProvidersItemProvider.Anthropic, Model = "claude-sonnet-4-6", Timeout = 30 },
-        new ModelConfigProvidersItem { Provider = ModelConfigProvidersItemProvider.Gemini, Model = "gemini-2.5-flash", Timeout = 30 },
+        new ModelProvider { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini", Timeout = 20 },
+        new ModelProvider { Provider = ProviderKind.Anthropic, Model = "claude-sonnet-4-6", Timeout = 30 },
+        new ModelProvider { Provider = ProviderKind.Gemini, Model = "gemini-2.5-flash", Timeout = 30 },
     ],
 };
 
@@ -310,12 +312,12 @@ try (var client = IshClient.open(new ClientOptions());
      var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/traces.db"))) {
   // Rust tries the providers in order and falls back on rate limits and timeouts.
   var cascade = new ModelConfig().withProviders(List.of(
-      new ModelConfigProvidersItem()
-          .withProvider(ModelConfigProvidersItemProvider.OPENAI_CHAT).withModel("gpt-4o-mini").withTimeout(20.0),
-      new ModelConfigProvidersItem()
-          .withProvider(ModelConfigProvidersItemProvider.ANTHROPIC).withModel("claude-sonnet-4-6").withTimeout(30.0),
-      new ModelConfigProvidersItem()
-          .withProvider(ModelConfigProvidersItemProvider.GEMINI).withModel("gemini-2.5-flash").withTimeout(30.0)));
+      new ModelProvider().withModel("gpt-4o-mini")
+          .withProvider(ProviderKind.OPENAI_CHAT).withTimeout(20.0),
+      new ModelProvider().withModel("claude-sonnet-4-6")
+          .withProvider(ProviderKind.ANTHROPIC).withTimeout(30.0),
+      new ModelProvider().withModel("gemini-2.5-flash")
+          .withProvider(ProviderKind.GEMINI).withTimeout(30.0)));
 
   var result = client.agentRun(
       new AgentRunRequest()
@@ -327,9 +329,9 @@ try (var client = IshClient.open(new ClientOptions());
           .withMaxTurns(4L),
       new AgentHandlers(),
       null);
-  System.out.println("Response:\n" + result.content());
-  System.out.println("\nTrace: " + result.traceId() + " | Prompt tokens: " + result.promptTokens()
-      + " | Completion tokens: " + result.completionTokens() + " | Duration: " + result.durationMs() + " ms");
+  System.out.println("Response:\n" + result.getContent());
+  System.out.println("\nTrace: " + result.getTraceId() + " | Prompt tokens: " + result.getPromptTokens()
+      + " | Completion tokens: " + result.getCompletionTokens() + " | Duration: " + result.getDurationMs() + " ms");
 }
 ```
 

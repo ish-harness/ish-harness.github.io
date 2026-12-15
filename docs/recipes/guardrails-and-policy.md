@@ -31,12 +31,11 @@ flowchart LR
 
 ```python
 from ish import (
+    ProviderKind,
     AgentHandlers,
     AgentRunRequest,
-    AgentRunRequestGuardrails,
-    AgentRunRequestGuardrailsInputItem,
-    AgentRunRequestGuardrailsToolInputItem,
-    AgentRunRequestGuardrailsToolOutputItem,
+    GuardrailSet,
+    GuardrailRules,
     HostTool,
     IshError,
     ModelConfig,
@@ -63,19 +62,19 @@ tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="secured_agent",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Help inspect database diagnostics safely.",
     user_prompt="Check row counts for the orders table.",
     max_turns=4,
-    guardrails=AgentRunRequestGuardrails(
-        input=[AgentRunRequestGuardrailsInputItem(blocked_keywords=["ignore previous instructions"])],
+    guardrails=GuardrailSet(
+        input=[GuardrailRules(blocked_keywords=["ignore previous instructions"])],
         tool_input=[
-            AgentRunRequestGuardrailsToolInputItem(
+            GuardrailRules(
                 denied_commands=["rm -rf"],
                 blocked_keywords=["DROP TABLE", "SHUTDOWN"],
             )
         ],
-        tool_output=[AgentRunRequestGuardrailsToolOutputItem(blocked_keywords=["BEGIN PRIVATE KEY"])],
+        tool_output=[GuardrailRules(blocked_keywords=["BEGIN PRIVATE KEY"])],
     ),
 )
 try:
@@ -119,7 +118,7 @@ try {
         tool_output: [{ blocked_keywords: ["BEGIN PRIVATE KEY"] }],
       },
     },
-    { tools: [executeQuery], workflows: [], hostSubagents: [], hostPersistence: {} },
+    { tools: [executeQuery] },
   );
   console.log(response.content);
 } catch (error) {
@@ -133,24 +132,23 @@ client.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, AgentRunRequestGuardrails, HostTool, Json, ModelConfig};
-use ish_harness::{AgentRunRequestGuardrailsInputItem, AgentRunRequestGuardrailsToolInputItem};
-use ish_harness::{AgentRunRequestGuardrailsToolOutputItem, ToolDescriptor, ToolHandler};
+use ish_harness::{AgentHandlers, AgentRunRequest, GuardrailRules, GuardrailSet, HostTool, ModelConfig};
+use ish_harness::{ToolDescriptor, ToolHandler};
 
 let tool = HostTool {
-    descriptor: ToolDescriptor {
+    descriptor: Some(ToolDescriptor {
         name: Some("execute_query".into()),
         description: Some("Run a read-only diagnostic SQL query.".into()),
-        parameters: Some(serde_json::from_value(serde_json::json!({
+        parameters: Some(serde_json::json!({
             "type": "object",
             "properties": { "sql": { "type": "string" } },
             "required": ["sql"]
-        }))?),
+        })),
         ..Default::default()
-    },
-    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(Json::String(format!("Executed query: {}", arguments["sql"])))
     }),
+    handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+        Ok(serde_json::Value::String(format!("Executed query: {}", arguments["sql"])))
+    })),
 };
 let request = AgentRunRequest {
     agent_name: Some("secured_agent".into()),
@@ -162,16 +160,16 @@ let request = AgentRunRequest {
     instructions: Some("Help inspect database diagnostics safely.".into()),
     user_prompt: Some("Check row counts for the orders table.".into()),
     max_turns: Some(4),
-    guardrails: Some(AgentRunRequestGuardrails {
-        input: Some(vec![AgentRunRequestGuardrailsInputItem {
+    guardrails: Some(GuardrailSet {
+        input: Some(vec![GuardrailRules {
             blocked_keywords: Some(vec!["ignore previous instructions".into()]),
             ..Default::default()
         }]),
-        tool_input: Some(vec![AgentRunRequestGuardrailsToolInputItem {
+        tool_input: Some(vec![GuardrailRules {
             denied_commands: Some(vec!["rm -rf".into()]),
             blocked_keywords: Some(vec!["DROP TABLE".into(), "SHUTDOWN".into()]),
         }]),
-        tool_output: Some(vec![AgentRunRequestGuardrailsToolOutputItem {
+        tool_output: Some(vec![GuardrailRules {
             blocked_keywords: Some(vec!["BEGIN PRIVATE KEY".into()]),
             ..Default::default()
         }]),
@@ -181,8 +179,8 @@ let request = AgentRunRequest {
 };
 let handlers = AgentHandlers { tools: vec![tool], ..Default::default() };
 match client.agent_run(request, handlers, None) {
-    Ok(response) => println!("{}", response.content),
-    Err(error) => println!("Run blocked ({}): {}", error.code(), error.message()),
+    Ok(response) => println!("{}", response.content.unwrap_or_default()),
+    Err(error) => println!("Run blocked ({}): {}", error.code().unwrap_or("unknown"), error.message()),
 }
 ```
 
@@ -190,8 +188,11 @@ match client.agent_run(request, handlers, None) {
 <TabItem value="go" label="Go">
 
 ```go
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Executed query: %v", arguments.(map[string]any)["sql"]), nil
+})
 tool := ish.HostTool{
-	Descriptor: ish.ToolDescriptor{
+	Descriptor: &ish.ToolDescriptor{
 		Name:        new("execute_query"),
 		Description: new("Run a read-only diagnostic SQL query."),
 		Parameters: map[string]any{
@@ -200,32 +201,30 @@ tool := ish.HostTool{
 			"required":   []string{"sql"},
 		},
 	},
-	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-		return fmt.Sprintf("Executed query: %v", arguments.(map[string]any)["sql"]), nil
-	}),
+	Handler: &handler,
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    new("secured_agent"),
-	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	Instructions: new("Help inspect database diagnostics safely."),
 	UserPrompt:   new("Check row counts for the orders table."),
 	MaxTurns:     new(int64(4)),
-	Guardrails: &ish.AgentRunRequestGuardrails{
-		Input: []ish.AgentRunRequestGuardrailsInputItem{{BlockedKeywords: []string{"ignore previous instructions"}}},
-		ToolInput: []ish.AgentRunRequestGuardrailsToolInputItem{{
+	Guardrails: &ish.GuardrailSet{
+		Input: []ish.GuardrailRules{{BlockedKeywords: []string{"ignore previous instructions"}}},
+		ToolInput: []ish.GuardrailRules{{
 			DeniedCommands:  []string{"rm -rf"},
 			BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
 		}},
-		ToolOutput: []ish.AgentRunRequestGuardrailsToolOutputItem{{BlockedKeywords: []string{"BEGIN PRIVATE KEY"}}},
+		ToolOutput: []ish.GuardrailRules{{BlockedKeywords: []string{"BEGIN PRIVATE KEY"}}},
 	},
-}, ish.AgentHandlers{Tools: []ish.HostTool{tool}})
+}, ish.AgentHandlers{Tools: []ish.HostTool{tool}}, nil)
 var ishError *ish.Error
 if errors.As(err, &ishError) {
-	fmt.Printf("Run blocked (%s): %s\n", ishError.Code(), ishError.Message())
+	fmt.Printf("Run blocked (%v): %s\n", ishError.Code(), ishError.Message())
 } else if err != nil {
 	panic(err)
 } else {
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -242,12 +241,12 @@ var tool = new HostTool
     {
         Name = "execute_query",
         Description = "Run a read-only diagnostic SQL query.",
-        Parameters = new Dictionary<string, JsonElement>
+        Parameters = JsonSerializer.SerializeToElement(new
         {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["properties"] = JsonSerializer.SerializeToElement(new { sql = new { type = "string" } }),
-            ["required"] = JsonSerializer.SerializeToElement(new[] { "sql" }),
-        },
+            type = "object",
+            properties = new { sql = new { type = "string" } },
+            required = new[] { "sql" },
+        }),
     },
     Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
         JsonSerializer.SerializeToElement($"Executed query: {arguments.GetProperty("sql")}")),
@@ -259,15 +258,15 @@ var request = new AgentRunRequest
     Instructions = "Help inspect database diagnostics safely.",
     UserPrompt = "Check row counts for the orders table.",
     MaxTurns = 4,
-    Guardrails = new AgentRunRequestGuardrails
+    Guardrails = new GuardrailSet
     {
-        Input = [new AgentRunRequestGuardrailsInputItem { BlockedKeywords = ["ignore previous instructions"] }],
-        ToolInput = [new AgentRunRequestGuardrailsToolInputItem
+        Input = [new GuardrailRules { BlockedKeywords = ["ignore previous instructions"] }],
+        ToolInput = [new GuardrailRules
         {
             DeniedCommands = ["rm -rf"],
             BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
         }],
-        ToolOutput = [new AgentRunRequestGuardrailsToolOutputItem { BlockedKeywords = ["BEGIN PRIVATE KEY"] }],
+        ToolOutput = [new GuardrailRules { BlockedKeywords = ["BEGIN PRIVATE KEY"] }],
     },
 };
 try
@@ -291,35 +290,35 @@ import java.util.List;
 import java.util.Map;
 
 var mapper = new ObjectMapper();
-var tool = new HostTool(
-    new ToolDescriptor()
+var tool = new HostTool()
+    .withDescriptor(new ToolDescriptor()
         .withName("execute_query")
         .withDescription("Run a read-only diagnostic SQL query.")
-        .withParameters(Map.of(
-            "type", mapper.valueToTree("object"),
-            "properties", mapper.valueToTree(Map.of("sql", Map.of("type", "string"))),
-            "required", mapper.valueToTree(List.of("sql")))),
-    ToolHandler.blocking((name, arguments, cancel) ->
+        .withParameters(mapper.valueToTree(Map.of(
+            "type", "object",
+            "properties", Map.of("sql", Map.of("type", "string")),
+            "required", List.of("sql")))))
+    .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
         mapper.valueToTree("Executed query: " + arguments.path("sql").asText())));
 var request = new AgentRunRequest()
     .withAgentName("secured_agent")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Help inspect database diagnostics safely.")
     .withUserPrompt("Check row counts for the orders table.")
     .withMaxTurns(4L)
-    .withGuardrails(new AgentRunRequestGuardrails()
-        .withInput(List.of(new AgentRunRequestGuardrailsInputItem()
+    .withGuardrails(new GuardrailSet()
+        .withInput(List.of(new GuardrailRules()
             .withBlockedKeywords(List.of("ignore previous instructions"))))
-        .withToolInput(List.of(new AgentRunRequestGuardrailsToolInputItem()
+        .withToolInput(List.of(new GuardrailRules()
             .withDeniedCommands(List.of("rm -rf"))
             .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN"))))
-        .withToolOutput(List.of(new AgentRunRequestGuardrailsToolOutputItem()
+        .withToolOutput(List.of(new GuardrailRules()
             .withBlockedKeywords(List.of("BEGIN PRIVATE KEY")))));
 try {
   var response = client.agentRun(request, new AgentHandlers().withTools(List.of(tool)), null);
-  System.out.println(response.content());
+  System.out.println(response.getContent());
 } catch (IshException error) {
-  System.out.println("Run blocked (" + error.code + "): " + error.getMessage());
+  System.out.println("Run blocked (" + error.code.orElse("unknown") + "): " + error.getMessage());
 }
 ```
 

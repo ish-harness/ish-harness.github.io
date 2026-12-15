@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 > **Step 6 of 10** — Now that your agent runs safely with approvals, persist organizational rules and learned facts across sessions. Previous: [Step 5: Human-in-the-Loop Approval Gate](./human-in-the-loop).
 
-Unlike conversation dialogue (which resets per session), **`MemoryStore`** holds reusable facts organized by `scope` (`agent`, `project`, or custom scopes) and `key`. Attach a SQLite persistence path to retain memories across restarts, and combine it with `SkillCatalog` for progressive `SKILL.md` instructions.
+Unlike conversation dialogue (which resets per session), **`MemoryStore`** holds reusable facts organized by `scope` (`agent`, `project`, or custom scopes) and `key`. Pass a `PersistenceStore` handle as `persistence_handle` in `MemoryCreateRequest` (for example a SQLite store) to retain memories across restarts, and combine it with `SkillCatalog` for progressive `SKILL.md` instructions.
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ def main() -> None:
 
             policy = mem.get(MemoryGetRequest(key="deployment_policy", scope="agent"))
             print("Policy:", policy.value)
-            for entry in mem.search(MemorySearchRequest(query="rollout")).results:
+            for entry in mem.search(MemorySearchRequest(query="rollout")).results or []:
                 print(f"[{entry.scope}] {entry.key} = {entry.content}")
         finally:
             mem.close()
@@ -76,7 +76,7 @@ try {
   mem.store({ key: "service_owner", content: "platform-team", scope: "project" });
 
   console.log("Policy:", mem.get({ key: "deployment_policy", scope: "agent" }).value);
-  for (const entry of mem.search({ query: "rollout" }).results) {
+  for (const entry of mem.search({ query: "rollout" }).results ?? []) {
     console.log(`[${entry.scope}] ${entry.key} = ${entry.content}`);
   }
 } finally {
@@ -114,13 +114,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scope: Some("agent".into()),
         ..Default::default()
     })?;
-    println!("Policy: {:?}", policy.value);
+    println!("Policy: {}", policy.value.unwrap_or_default());
     let found = mem.search(MemorySearchRequest {
         query: Some("rollout".into()),
         ..Default::default()
     })?;
-    for entry in found.results {
-        println!("[{}] {} = {}", entry.scope, entry.key, entry.content);
+    for entry in found.results.unwrap_or_default() {
+        let field = |v: Option<String>| v.unwrap_or_default();
+        println!("[{}] {} = {}", field(entry.scope), field(entry.key), field(entry.content));
     }
 
     mem.close()?;
@@ -143,13 +144,13 @@ import (
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	mem, err := ish.CreateMemoryStore(client, ish.MemoryCreateRequest{})
+	mem, err := ish.MemoryStore{}.Create(client, ish.MemoryCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -178,7 +179,7 @@ func main() {
 		log.Fatal(err)
 	}
 	for _, entry := range found.Results {
-		fmt.Printf("[%s] %s = %s\n", entry.Scope, entry.Key, entry.Content)
+		fmt.Printf("[%s] %s = %s\n", *entry.Scope, *entry.Key, *entry.Content)
 	}
 }
 ```
@@ -199,7 +200,7 @@ mem.Store(new MemoryStoreRequest { Key = "service_owner", Content = "platform-te
 
 var policy = mem.Get(new MemoryGetRequest { Key = "deployment_policy", Scope = "agent" });
 Console.WriteLine($"Policy: {policy.Value}");
-foreach (var entry in mem.Search(new MemorySearchRequest { Query = "rollout" }).Results)
+foreach (var entry in mem.Search(new MemorySearchRequest { Query = "rollout" }).Results ?? [])
 {
     Console.WriteLine($"[{entry.Scope}] {entry.Key} = {entry.Content}");
 }
@@ -225,9 +226,9 @@ try (var client = IshClient.open(new ClientOptions());
   mem.store(new MemoryStoreRequest().withKey("service_owner").withContent("platform-team").withScope("project"));
 
   var policy = mem.get(new MemoryGetRequest().withKey("deployment_policy").withScope("agent"));
-  System.out.println("Policy: " + policy.value().orElse(""));
-  for (var item : mem.search(new MemorySearchRequest().withQuery("rollout")).results()) {
-    System.out.printf("[%s] %s = %s%n", item.scope(), item.key(), item.content());
+  System.out.println("Policy: " + policy.getValue());
+  for (var item : mem.search(new MemorySearchRequest().withQuery("rollout")).getResults()) {
+    System.out.printf("[%s] %s = %s%n", item.getScope(), item.getKey(), item.getContent());
   }
 }
 ```

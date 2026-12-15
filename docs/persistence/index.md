@@ -18,13 +18,13 @@ store the same records in a database or service it already operates.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceFlushRequest, PersistenceStore
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceFlushRequest, PersistenceStore, ProviderKind, WalMode
 
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./traces.db", mode="DiskSync"))
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./traces.db", mode=WalMode(WalMode.DISK_SYNC)))
 response = client.agent_run(
     AgentRunRequest(
         agent_name="audited_assistant",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         user_prompt="Summarize today's deployment checklist.",
     ),
@@ -52,7 +52,7 @@ const response = client.agentRun(
     persistence_handle: store.handleId(),
     user_prompt: "Summarize today's deployment checklist.",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 store.flush({});
 console.log(response.content);
@@ -86,7 +86,7 @@ let response = client.agent_run(
     None,
 )?;
 store.flush(PersistenceFlushRequest::default())?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 store.close()?;
 ```
 
@@ -94,9 +94,9 @@ store.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./traces.db"),
-	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+	Mode: new(ish.WalModeDiskSync),
 })
 if err != nil {
 	panic(err)
@@ -107,19 +107,19 @@ handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:         new("audited_assistant"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	PersistenceHandle: &handle,
 	UserPrompt:        new("Summarize today's deployment checklist."),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
 if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
   </TabItem>
@@ -131,12 +131,12 @@ using Ish.Harness;
 using var store = PersistenceStore.Create(client, new PersistenceCreateRequest
 {
     Path = "./traces.db",
-    Mode = PersistenceCreateRequestMode.DiskSync,
+    Mode = WalMode.DiskSync,
 });
 var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "audited_assistant",
-    Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "gpt-4o-mini" },
+    Model = new ModelConfig { Provider = ProviderKind.OpenaiChat, Name = "gpt-4o-mini" },
     PersistenceHandle = store.HandleId(),
     UserPrompt = "Summarize today's deployment checklist.",
 }, new AgentHandlers());
@@ -151,22 +151,22 @@ Console.WriteLine(response.Content);
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceCreateRequestMode;
+import io.github.ishharness.WalMode;
 import io.github.ishharness.PersistenceFlushRequest;
 import io.github.ishharness.PersistenceStore;
 
 try (var store = PersistenceStore.create(client, new PersistenceCreateRequest()
     .withPath("./traces.db")
-    .withMode(PersistenceCreateRequestMode.DISK_SYNC))) {
+    .withMode(WalMode.DISK_SYNC))) {
   var response = client.agentRun(new AgentRunRequest()
       .withAgentName("audited_assistant")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withPersistenceHandle(store.handleId())
       .withUserPrompt("Summarize today's deployment checklist."), new AgentHandlers(), null);
   store.flush(new PersistenceFlushRequest());
-  System.out.println(response.content());
+  System.out.println(response.getContent());
 }
 ```
 

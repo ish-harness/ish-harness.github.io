@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 Use the Rust event bus to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
 
-Every SDK wraps it in an `EventBus` class (`ish.CreateEventBus` in Go) that owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
+Every SDK wraps it in an `EventBus` class (`ish.EventBus{}.Create` in Go) that owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
 
 ```mermaid
 flowchart LR
@@ -100,10 +100,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     }
 
-    let page = bus.poll(EventsPollRequest {
-        subscription,
-        ..Default::default()
-    })?;
+    let page = bus.poll(
+        EventsPollRequest {
+            subscription,
+            ..Default::default()
+        },
+        None,
+    )?;
     println!("Received events: {:?}", page.messages);
     bus.close()?;
     client.close()?;
@@ -125,13 +128,13 @@ import (
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	bus, err := ish.CreateEventBus(client, ish.EventsCreateRequest{})
+	bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -153,7 +156,7 @@ func main() {
 		}
 	}
 
-	page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription})
+	page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -188,7 +191,7 @@ bus.Publish(new EventsPublishRequest
 });
 
 var page = bus.Poll(new EventsPollRequest { Subscription = subscription.Subscription });
-Console.WriteLine($"Received events: {string.Join(", ", page.Messages)}");
+Console.WriteLine($"Received events: {string.Join(", ", page.Messages ?? [])}");
 ```
 
 </TabItem>
@@ -207,7 +210,7 @@ import io.github.ishharness.IshClient;
 var mapper = new ObjectMapper();
 try (var client = IshClient.open(new ClientOptions());
      var bus = EventBus.create(client, new EventsCreateRequest())) {
-  String subscription = bus.subscribe(new EventsSubscribeRequest().withPattern("build.*")).subscription().orElseThrow();
+  String subscription = bus.subscribe(new EventsSubscribeRequest().withPattern("build.*")).getSubscription();
 
   bus.publish(new EventsPublishRequest()
       .withTopic("build.api")
@@ -219,7 +222,7 @@ try (var client = IshClient.open(new ClientOptions());
       .withSource("builder"));
 
   var page = bus.poll(new EventsPollRequest().withSubscription(subscription));
-  System.out.println("Received events: " + page.messages());
+  System.out.println("Received events: " + page.getMessages());
 }
 ```
 

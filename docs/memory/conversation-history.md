@@ -34,6 +34,7 @@ from ish import (
     PersistenceCreateRequest,
     PersistenceSessionGetMessagesRequest,
     PersistenceStore,
+    ProviderKind,
 )
 
 store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/agent-state.sqlite3"))
@@ -42,7 +43,7 @@ for prompt in ["My project is called Quartz.", "What is my project called?"]:
     answer = client.agent_run(
         AgentRunRequest(
             agent_name="assistant",
-            model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+            model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
             persistence_handle=store.handle_id(),
             session_id="project-chat-7",
             user_prompt=prompt,
@@ -52,7 +53,7 @@ for prompt in ["My project is called Quartz.", "What is my project called?"]:
     print(answer.content)
 
 saved = store.get_session_messages(PersistenceSessionGetMessagesRequest(session_id="project-chat-7"))
-print(len(saved.messages), "messages saved")
+print(len(saved.messages or []), "messages saved")
 store.close()
 ```
 
@@ -74,13 +75,13 @@ for (const prompt of ["My project is called Quartz.", "What is my project called
       session_id: "project-chat-7",
       user_prompt: prompt,
     },
-    { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+    {},
   );
   console.log(answer.content);
 }
 
 const saved = store.getSessionMessages({ session_id: "project-chat-7" });
-console.log(saved.messages.length, "messages saved");
+console.log(saved.messages?.length ?? 0, "messages saved");
 store.close();
 client.close();
 ```
@@ -117,14 +118,14 @@ for prompt in ["My project is called Quartz.", "What is my project called?"] {
         AgentHandlers::default(),
         None,
     )?;
-    println!("{}", answer.content);
+    println!("{}", answer.content.unwrap_or_default());
 }
 
 let saved = store.get_session_messages(PersistenceSessionGetMessagesRequest {
     session_id: Some("project-chat-7".into()),
     ..Default::default()
 })?;
-println!("{} messages saved", saved.messages.len());
+println!("{} messages saved", saved.messages.map_or(0, |messages| messages.len()));
 store.close()?;
 ```
 
@@ -133,7 +134,7 @@ store.close()?;
 
 ```go
 path := "./data/agent-state.sqlite3"
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: &path})
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: &path})
 if err != nil {
 	panic(err)
 }
@@ -144,19 +145,19 @@ if err != nil {
 	panic(err)
 }
 name, session := "assistant", "project-chat-7"
-provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
+provider, model := ish.ProviderKindOpenaiChat, "gpt-4o-mini"
 for _, prompt := range []string{"My project is called Quartz.", "What is my project called?"} {
-	answer, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	answer, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:         &name,
 		Model:             &ish.ModelConfig{Provider: &provider, Name: &model},
 		PersistenceHandle: &handle,
 		SessionId:         &session,
 		UserPrompt:        &prompt,
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(answer.Content)
+	fmt.Println(*answer.Content)
 }
 
 saved, err := store.GetSessionMessages(ish.PersistenceSessionGetMessagesRequest{SessionId: &session})
@@ -190,7 +191,7 @@ foreach (var prompt in new[] { "My project is called Quartz.", "What is my proje
 }
 
 var saved = store.GetSessionMessages(new PersistenceSessionGetMessagesRequest { SessionId = "project-chat-7" });
-Console.WriteLine($"{saved.Messages.Count} messages saved");
+Console.WriteLine($"{saved.Messages?.Count} messages saved");
 ```
 
   </TabItem>
@@ -200,7 +201,7 @@ Console.WriteLine($"{saved.Messages.Count} messages saved");
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.PersistenceCreateRequest;
 import io.github.ishharness.PersistenceSessionGetMessagesRequest;
 import io.github.ishharness.PersistenceStore;
@@ -211,17 +212,17 @@ try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().
     var answer = client.agentRun(
         new AgentRunRequest()
             .withAgentName("assistant")
-            .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+            .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
             .withPersistenceHandle(store.handleId())
             .withSessionId("project-chat-7")
             .withUserPrompt(prompt),
         new AgentHandlers(),
         null);
-    System.out.println(answer.content());
+    System.out.println(answer.getContent());
   }
 
   var saved = store.getSessionMessages(new PersistenceSessionGetMessagesRequest().withSessionId("project-chat-7"));
-  System.out.println(saved.messages().size() + " messages saved");
+  System.out.println(saved.getMessages().size() + " messages saved");
 }
 ```
 

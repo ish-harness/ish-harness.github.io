@@ -45,8 +45,9 @@ from pathlib import Path
 
 from ish import (
     AgentHandlers,
+    ResumeFinishStatus,
     AgentRunRequest,
-    AgentRunRequestApprovedActionsItem,
+    ToolInvocation,
     ApprovalRequiredError,
     ApprovalResumeSession,
     ApprovalResumeSessionBeginRequest,
@@ -57,7 +58,7 @@ from ish import (
     HostTool,
     IshClient,
     ModelConfig,
-    ModelConfigProvider,
+    ProviderKind,
     PersistenceCreateRequest,
     PersistenceStore,
     Sandbox,
@@ -116,7 +117,7 @@ delete_tool = HostTool(
 def build_request(prompt, approved_actions=None):
     return AgentRunRequest(
         agent_name="ops-cleanup-agent",
-        model=ModelConfig(provider=ModelConfigProvider.OPENAI_CHAT, name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         instructions="Inspect files in the workspace first. Only delete files when confirmed stale.",
         user_prompt=prompt,
@@ -132,8 +133,10 @@ try:
     except ApprovalRequiredError as pause:
         # A run that reaches a requires_approval tool stops with ApprovalRequiredError.
         details = pause.typed_details()
+        assert details is not None and details.action is not None
+        action = details.action
         print(f"[PAUSED] Snapshot ID: {details.snapshot_id}")
-        print(f"[PAUSED] Pending action: {details.action['name']} {details.action['arguments']}")
+        print(f"[PAUSED] Pending action: {action.name} {action.arguments}")
 
         # Check the workspace for drift while the run was paused.
         drift = client.env_verify(
@@ -157,9 +160,6 @@ try:
         ) as session:
             if approved:
                 # Approving re-runs with the exact action pre-approved.
-                action = AgentRunRequestApprovedActionsItem(
-                    name=details.action["name"], arguments=details.action["arguments"]
-                )
                 result = client.agent_run(
                     build_request(PROMPT, [action]), AgentHandlers(tools=[delete_tool, list_tool])
                 )
@@ -169,7 +169,7 @@ try:
                     build_request(f"{PROMPT}\n\nOperator feedback: {feedback}"),
                     AgentHandlers(tools=[list_tool]),
                 )
-            session.finish(ApprovalResumeSessionFinishRequest(status="completed"))
+            session.finish(ApprovalResumeSessionFinishRequest(status=ResumeFinishStatus(ResumeFinishStatus.COMPLETED)))
 
     print("\n[FINAL RESPONSE]")
     print(result.content)
@@ -192,6 +192,7 @@ import {
   PersistenceStore,
   Sandbox,
   ToolHandler,
+  type AgentHandlers,
   type AgentRunRequest,
   type HostTool,
 } from "ish-harness";
@@ -234,7 +235,7 @@ async function main(): Promise<void> {
       return { deleted: true, path: relative_path, reason };
     }),
   };
-  const handlers = (tools: HostTool[]) => ({ tools, workflows: [], hostSubagents: [], hostPersistence: {} });
+  const handlers = (tools: HostTool[]): AgentHandlers => ({ tools });
   const buildRequest = (prompt: string, approvedActions?: AgentRunRequest["approved_actions"]): AgentRunRequest => ({
     agent_name: "ops-cleanup-agent",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -253,9 +254,9 @@ async function main(): Promise<void> {
     } catch (error) {
       // A run that reaches a requires_approval tool stops with ApprovalRequiredError.
       if (!(error instanceof ApprovalRequiredError)) throw error;
-      const details = error.typedDetails();
-      const action = details.action as { name: string; arguments: Record<string, unknown> };
-      console.log(`[PAUSED] Snapshot ID: ${details.snapshotId}`);
+      const details = error.typedDetails()!;
+      const action = details.action!;
+      console.log(`[PAUSED] Snapshot ID: ${details.snapshot_id}`);
       console.log("[PAUSED] Pending action:", action.name, action.arguments);
 
       // Check the workspace for drift while the run was paused.
@@ -263,7 +264,7 @@ async function main(): Promise<void> {
         base_dir: "./workspace",
         file_hashes: fingerprint.file_hashes,
       });
-      if (Object.keys(drift).length > 0) {
+      if (drift && typeof drift === "object" && Object.keys(drift).length > 0) {
         console.warn("Workspace drift warning:", drift);
       }
 
@@ -273,7 +274,7 @@ async function main(): Promise<void> {
       const feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
       const session = await ApprovalResumeSession.createAsync(client, {
         persistence_handle: store.handleId(),
-        snapshot_id: details.snapshotId,
+        snapshot_id: details.snapshot_id,
         approved,
         feedback: approved ? undefined : feedback,
       });
@@ -281,7 +282,7 @@ async function main(): Promise<void> {
         result = approved
           ? // Approving re-runs with the exact action pre-approved.
             await client.agentRunAsync(
-              buildRequest(PROMPT, [{ name: action.name, arguments: action.arguments }]),
+              buildRequest(PROMPT, [action]),
               handlers([deleteTool, listTool]),
             )
           : // Rejecting re-runs with the operator's feedback and only the read-only tool.
@@ -317,11 +318,11 @@ main().catch((error) => {
 use std::fs;
 
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, AgentRunRequestApprovedActionsItem, ApprovalRequiredError,
-    ApprovalResumeSession, ApprovalResumeSessionBeginRequest, ApprovalResumeSessionFinishRequest,
-    ClientOptions, EnvFingerprintRequest, EnvVerifyRequest, HostTool, IshClient, ModelConfig,
-    ModelConfigProvider, PersistenceCreateRequest, PersistenceStore, Sandbox, SandboxCreateRequest,
-    SandboxDeleteRequest, SandboxLsRequest, ToolDescriptor, ToolHandler,
+    AgentHandlers, AgentRunRequest, ApprovalRequiredError, ApprovalResumeSession,
+    ApprovalResumeSessionBeginRequest, ApprovalResumeSessionFinishRequest, ClientOptions,
+    EnvFingerprintRequest, EnvVerifyRequest, HostTool, IshClient, ModelConfig, PersistenceCreateRequest,
+    PersistenceStore, ProviderKind, ResumeFinishStatus, Sandbox, SandboxCreateRequest,
+    SandboxDeleteRequest, SandboxLsRequest, ToolDescriptor, ToolHandler, ToolInvocation,
 };
 use serde_json::json;
 
@@ -340,6 +341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         },
     )?;
+    let store_handle = store.handle_id()?.to_string();
     let sandbox = Sandbox::create(
         &client,
         SandboxCreateRequest {
@@ -351,59 +353,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let list_tool = || {
         let sandbox = sandbox.clone();
         HostTool {
-            descriptor: ToolDescriptor {
+            descriptor: Some(ToolDescriptor {
                 name: Some("list_workspace".into()),
                 description: Some("List files currently inside the workspace.".into()),
-                parameters: serde_json::from_value(json!({ "type": "object", "properties": {} })).ok(),
+                parameters: Some(json!({ "type": "object", "properties": {} })),
                 read_only: Some(true),
                 ..Default::default()
-            },
-            handler: ToolHandler::blocking(move |_name, _arguments, _cancel| {
+            }),
+            handler: Some(ToolHandler::blocking(move |_name, _arguments, _cancel| {
                 let listing = sandbox.list(SandboxLsRequest {
                     path: Some(".".into()),
                     ..Default::default()
                 })?;
                 Ok(json!(listing.output))
-            }),
+            })),
         }
     };
     // requires_approval pauses the run before this tool runs.
     let delete_tool = || {
         let sandbox = sandbox.clone();
         HostTool {
-            descriptor: ToolDescriptor {
+            descriptor: Some(ToolDescriptor {
                 name: Some("delete_workspace_file".into()),
                 description: Some("Delete a file inside the workspace after human approval.".into()),
-                parameters: serde_json::from_value(json!({
+                parameters: Some(json!({
                     "type": "object",
                     "properties": { "relative_path": { "type": "string" }, "reason": { "type": "string" } },
                     "required": ["relative_path", "reason"]
-                }))
-                .ok(),
+                })),
                 requires_approval: Some(true),
                 ..Default::default()
-            },
-            handler: ToolHandler::blocking(move |_name, arguments, _cancel| {
+            }),
+            handler: Some(ToolHandler::blocking(move |_name, arguments, _cancel| {
                 sandbox.delete(SandboxDeleteRequest {
                     path: arguments["relative_path"].as_str().map(String::from),
                     ..Default::default()
                 })?;
                 Ok(json!({ "deleted": true, "path": arguments["relative_path"], "reason": arguments["reason"] }))
-            }),
+            })),
         }
     };
     let handlers = |tools: Vec<HostTool>| AgentHandlers {
         tools,
         ..Default::default()
     };
-    let build_request = |prompt: &str, approved_actions: Option<Vec<AgentRunRequestApprovedActionsItem>>| AgentRunRequest {
+    let build_request = |prompt: &str, approved_actions: Option<Vec<ToolInvocation>>| AgentRunRequest {
         agent_name: Some("ops-cleanup-agent".into()),
         model: Some(ModelConfig {
-            provider: Some(ModelConfigProvider::OPENAI_CHAT),
+            provider: Some(ProviderKind::OPENAI_CHAT),
             name: Some("gpt-4o-mini".into()),
             ..Default::default()
         }),
-        persistence_handle: store.handle_id().ok().map(String::from),
+        persistence_handle: Some(store_handle.clone()),
         instructions: Some("Inspect files in the workspace first. Only delete files when confirmed stale.".into()),
         user_prompt: Some(prompt.into()),
         max_turns: Some(6),
@@ -420,20 +421,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A run that reaches a requires_approval tool stops with ApprovalRequiredError.
         Err(error) => {
             let pause = ApprovalRequiredError::try_from(error)?;
-            let details = pause.typed_details();
-            let action = details.action.clone().unwrap_or_default();
-            println!("[PAUSED] Snapshot ID: {:?}", details.snapshot_id);
-            println!("[PAUSED] Pending action: {} {}", action["name"], action["arguments"]);
+            let details = pause.typed_details()?.ok_or("approval details missing")?;
+            let action = details.action.clone().ok_or("pending action missing")?;
+            println!("[PAUSED] Snapshot ID: {}", details.snapshot_id.as_deref().unwrap_or_default());
+            println!("[PAUSED] Pending action: {:?} {:?}", action.name, action.arguments);
 
             // Check the workspace for drift while the run was paused.
             let drift = client
                 .env_verify(EnvVerifyRequest {
                     base_dir: Some("./workspace".into()),
-                    file_hashes: Some(fingerprint.file_hashes.clone().into_iter().map(|(k, v)| (k, json!(v))).collect()),
+                    file_hashes: Some(json!(fingerprint.file_hashes)),
                 })?
                 .drift;
-            if !drift.is_empty() {
-                println!("Workspace drift warning: {drift:?}");
+            if let Some(drift) = drift.filter(|d| d.as_object().is_some_and(|m| !m.is_empty())) {
+                println!("Workspace drift warning: {drift}");
             }
 
             // The operator's decision. Recording it claims the snapshot revision, so two workers
@@ -443,7 +444,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let session = ApprovalResumeSession::create(
                 &client,
                 ApprovalResumeSessionBeginRequest {
-                    persistence_handle: Some(store.handle_id()?.to_string()),
+                    persistence_handle: Some(store_handle.clone()),
                     snapshot_id: details.snapshot_id.clone(),
                     approved: Some(approved),
                     feedback: if approved { None } else { Some(feedback.into()) },
@@ -452,11 +453,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             let result = if approved {
                 // Approving re-runs with the exact action pre-approved.
-                let action = AgentRunRequestApprovedActionsItem {
-                    name: action["name"].as_str().map(String::from),
-                    arguments: serde_json::from_value(action["arguments"].clone()).ok(),
-                    ..Default::default()
-                };
                 client.agent_run(build_request(PROMPT, Some(vec![action])), handlers(vec![delete_tool(), list_tool()]), None)?
             } else {
                 // Rejecting re-runs with the operator's feedback and only the read-only tool.
@@ -464,7 +460,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 client.agent_run(build_request(&prompt, None), handlers(vec![list_tool()]), None)?
             };
             session.finish(ApprovalResumeSessionFinishRequest {
-                status: Some("completed".into()),
+                status: Some(ResumeFinishStatus::COMPLETED),
                 ..Default::default()
             })?;
             session.close()?;
@@ -473,8 +469,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     println!("\n[FINAL RESPONSE]");
-    println!("{}", result.content);
-    println!("Trace ID: {} | Tool calls: {}", result.trace_id, result.tool_calls_count);
+    println!("{}", result.content.unwrap_or_default());
+    println!(
+        "Trace ID: {} | Tool calls: {}",
+        result.trace_id.unwrap_or_default(),
+        result.tool_calls_count.unwrap_or_default()
+    );
     sandbox.close()?;
     store.close()?;
     client.close()?;
@@ -489,7 +489,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -505,12 +504,12 @@ func main() {
 	_ = os.MkdirAll("./workspace", 0o755)
 	_ = os.WriteFile("./workspace/stale_report.csv", []byte("id,status\n1,archived\n"), 0o644)
 
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/traces.db")})
+	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/traces.db")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -519,27 +518,36 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
+	sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer sandbox.Close()
 
+	listHandler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		listing, err := sandbox.List(ish.SandboxLsRequest{Path: new(".")})
+		return listing.Output, err
+	})
 	listTool := ish.HostTool{
-		Descriptor: ish.ToolDescriptor{
+		Descriptor: &ish.ToolDescriptor{
 			Name:        new("list_workspace"),
 			Description: new("List files currently inside the workspace."),
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 			ReadOnly:    new(true),
 		},
-		Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-			listing, err := sandbox.List(ish.SandboxLsRequest{Path: new(".")})
-			return listing.Output, err
-		}),
+		Handler: &listHandler,
 	}
 	// RequiresApproval pauses the run before this tool runs.
+	deleteHandler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		args := arguments.(map[string]any)
+		path := args["relative_path"].(string)
+		if _, err := sandbox.Delete(ish.SandboxDeleteRequest{Path: &path}); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": true, "path": path, "reason": args["reason"]}, nil
+	})
 	deleteTool := ish.HostTool{
-		Descriptor: ish.ToolDescriptor{
+		Descriptor: &ish.ToolDescriptor{
 			Name:        new("delete_workspace_file"),
 			Description: new("Delete a file inside the workspace after human approval."),
 			Parameters: map[string]any{
@@ -552,19 +560,12 @@ func main() {
 			},
 			RequiresApproval: new(true),
 		},
-		Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-			args := arguments.(map[string]any)
-			path := args["relative_path"].(string)
-			if _, err := sandbox.Delete(ish.SandboxDeleteRequest{Path: &path}); err != nil {
-				return nil, err
-			}
-			return map[string]any{"deleted": true, "path": path, "reason": args["reason"]}, nil
-		}),
+		Handler: &deleteHandler,
 	}
-	buildRequest := func(userPrompt string, approved []ish.AgentRunRequestApprovedActionsItem) ish.AgentRunRequest {
+	buildRequest := func(userPrompt string, approved []ish.ToolInvocation) ish.AgentRunRequest {
 		return ish.AgentRunRequest{
 			AgentName:         new("ops-cleanup-agent"),
-			Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+			Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 			PersistenceHandle: &storeHandle,
 			Instructions:      new("Inspect files in the workspace first. Only delete files when confirmed stale."),
 			UserPrompt:        &userPrompt,
@@ -577,26 +578,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ctx := context.Background()
-	result, runErr := client.AgentRun(ctx, buildRequest(prompt, nil), ish.AgentHandlers{Tools: []ish.HostTool{deleteTool, listTool}})
+	result, runErr := client.AgentRun(buildRequest(prompt, nil), ish.AgentHandlers{Tools: []ish.HostTool{deleteTool, listTool}}, nil)
 	// A run that reaches a RequiresApproval tool stops with ApprovalRequiredError.
 	var pause *ish.ApprovalRequiredError
 	if errors.As(runErr, &pause) {
 		details := pause.TypedDetails()
+		action := details.Action
 		fmt.Printf("[PAUSED] Snapshot ID: %s\n", *details.SnapshotId)
-		fmt.Println("[PAUSED] Pending action:", details.Action["name"], details.Action["arguments"])
+		fmt.Println("[PAUSED] Pending action:", *action.Name, action.Arguments)
 
 		// Check the workspace for drift while the run was paused.
-		fileHashes := map[string]any{}
-		for path, hash := range fingerprint.FileHashes {
-			fileHashes[path] = hash
-		}
-		verified, err := client.EnvVerify(ish.EnvVerifyRequest{BaseDir: new("./workspace"), FileHashes: fileHashes})
+		verified, err := client.EnvVerify(ish.EnvVerifyRequest{BaseDir: new("./workspace"), FileHashes: fingerprint.FileHashes})
 		if err != nil {
 			log.Fatal(err)
 		}
-		if len(verified.Drift) > 0 {
-			fmt.Println("Workspace drift warning:", verified.Drift)
+		if drift, ok := verified.Drift.(map[string]any); ok && len(drift) > 0 {
+			fmt.Println("Workspace drift warning:", drift)
 		}
 
 		// The operator's decision. Recording it claims the snapshot revision, so two workers
@@ -611,27 +608,22 @@ func main() {
 		if !approved {
 			begin.Feedback = &feedback
 		}
-		session, err := ish.CreateApprovalResumeSession(client, begin)
+		session, err := ish.ApprovalResumeSession{}.Create(client, begin)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer session.Close()
 		if approved {
 			// Approving re-runs with the exact action pre-approved.
-			name := details.Action["name"].(string)
-			action := ish.AgentRunRequestApprovedActionsItem{
-				Name:      &name,
-				Arguments: details.Action["arguments"].(map[string]any),
-			}
-			result, runErr = client.AgentRun(ctx, buildRequest(prompt, []ish.AgentRunRequestApprovedActionsItem{action}),
-				ish.AgentHandlers{Tools: []ish.HostTool{deleteTool, listTool}})
+			result, runErr = client.AgentRun(buildRequest(prompt, []ish.ToolInvocation{*action}),
+				ish.AgentHandlers{Tools: []ish.HostTool{deleteTool, listTool}}, nil)
 		} else {
 			// Rejecting re-runs with the operator's feedback and only the read-only tool.
-			result, runErr = client.AgentRun(ctx, buildRequest(prompt+"\n\nOperator feedback: "+feedback, nil),
-				ish.AgentHandlers{Tools: []ish.HostTool{listTool}})
+			result, runErr = client.AgentRun(buildRequest(prompt+"\n\nOperator feedback: "+feedback, nil),
+				ish.AgentHandlers{Tools: []ish.HostTool{listTool}}, nil)
 		}
 		if runErr == nil {
-			_, runErr = session.Finish(ish.ApprovalResumeSessionFinishRequest{Status: new(ish.ApprovalResumeSessionFinishRequestStatusCompleted)})
+			_, runErr = session.Finish(ish.ApprovalResumeSessionFinishRequest{Status: new(ish.ResumeFinishStatusCompleted)})
 		}
 	}
 	if runErr != nil {
@@ -639,8 +631,8 @@ func main() {
 	}
 
 	fmt.Println("\n[FINAL RESPONSE]")
-	fmt.Println(result.Content)
-	fmt.Printf("Trace ID: %s | Tool calls: %d\n", result.TraceId, result.ToolCallsCount)
+	fmt.Println(*result.Content)
+	fmt.Printf("Trace ID: %s | Tool calls: %d\n", *result.TraceId, *result.ToolCallsCount)
 }
 ```
 
@@ -667,11 +659,7 @@ var listTool = new HostTool
     {
         Name = "list_workspace",
         Description = "List files currently inside the workspace.",
-        Parameters = new Dictionary<string, JsonElement>
-        {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["properties"] = JsonSerializer.SerializeToElement(new { }),
-        },
+        Parameters = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } }),
         ReadOnly = true,
     },
     Handler = ToolHandler.Blocking((name, arguments, cancel) =>
@@ -684,16 +672,16 @@ var deleteTool = new HostTool
     {
         Name = "delete_workspace_file",
         Description = "Delete a file inside the workspace after human approval.",
-        Parameters = new Dictionary<string, JsonElement>
+        Parameters = JsonSerializer.SerializeToElement(new
         {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["properties"] = JsonSerializer.SerializeToElement(new
+            type = "object",
+            properties = new
             {
                 relative_path = new { type = "string" },
                 reason = new { type = "string" },
-            }),
-            ["required"] = JsonSerializer.SerializeToElement(new[] { "relative_path", "reason" }),
-        },
+            },
+            required = new[] { "relative_path", "reason" },
+        }),
         RequiresApproval = true,
     },
     Handler = ToolHandler.Blocking((name, arguments, cancel) =>
@@ -704,10 +692,10 @@ var deleteTool = new HostTool
     }),
 };
 
-AgentRunRequest BuildRequest(string prompt, IReadOnlyList<AgentRunRequestApprovedActionsItem>? approvedActions = null) => new()
+AgentRunRequest BuildRequest(string prompt, IReadOnlyList<ToolInvocation>? approvedActions = null) => new()
 {
     AgentName = "ops-cleanup-agent",
-    Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "gpt-4o-mini" },
+    Model = new ModelConfig { Provider = ProviderKind.OpenaiChat, Name = "gpt-4o-mini" },
     PersistenceHandle = store.HandleId(),
     Instructions = "Inspect files in the workspace first. Only delete files when confirmed stale.",
     UserPrompt = prompt,
@@ -724,20 +712,20 @@ try
 catch (ApprovalRequiredException pause)
 {
     // A run that reaches a RequiresApproval tool stops with ApprovalRequiredException.
-    var details = pause.TypedDetails();
+    var details = pause.TypedDetails()!;
     var action = details.Action!;
     Console.WriteLine($"[PAUSED] Snapshot ID: {details.SnapshotId}");
-    Console.WriteLine($"[PAUSED] Pending action: {action["name"]} {action["arguments"]}");
+    Console.WriteLine($"[PAUSED] Pending action: {action.Name} {JsonSerializer.Serialize(action.Arguments)}");
 
     // Check the workspace for drift while the run was paused.
     var drift = client.EnvVerify(new EnvVerifyRequest
     {
         BaseDir = "./workspace",
-        FileHashes = fingerprint.FileHashes.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value)),
+        FileHashes = JsonSerializer.SerializeToElement(fingerprint.FileHashes),
     }).Drift;
-    if (drift.Count > 0)
+    if (drift is { ValueKind: JsonValueKind.Object } found && found.EnumerateObject().Any())
     {
-        Console.WriteLine($"Workspace drift warning: {string.Join(", ", drift.Keys)}");
+        Console.WriteLine($"Workspace drift warning: {found}");
     }
 
     // The operator's decision. Recording it claims the snapshot revision, so two workers
@@ -754,19 +742,14 @@ catch (ApprovalRequiredException pause)
     if (approved)
     {
         // Approving re-runs with the exact action pre-approved.
-        var preApproved = new AgentRunRequestApprovedActionsItem
-        {
-            Name = action["name"].GetString(),
-            Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(action["arguments"]),
-        };
-        result = client.AgentRun(BuildRequest(Prompt, [preApproved]), new AgentHandlers { Tools = [deleteTool, listTool] });
+        result = client.AgentRun(BuildRequest(Prompt, [action]), new AgentHandlers { Tools = [deleteTool, listTool] });
     }
     else
     {
         // Rejecting re-runs with the operator's feedback and only the read-only tool.
         result = client.AgentRun(BuildRequest($"{Prompt}\n\nOperator feedback: {feedback}"), new AgentHandlers { Tools = [listTool] });
     }
-    session.Finish(new ApprovalResumeSessionFinishRequest { Status = ApprovalResumeSessionFinishRequestStatus.Completed });
+    session.Finish(new ApprovalResumeSessionFinishRequest { Status = ResumeFinishStatus.Completed });
 }
 
 Console.WriteLine("\n[FINAL RESPONSE]");
@@ -778,20 +761,15 @@ Console.WriteLine($"Trace ID: {result.TraceId} | Tool calls: {result.ToolCallsCo
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 
 var mapper = new ObjectMapper();
-Function<Object, JsonNode> json = mapper::valueToTree;
 var prompt = "Check the workspace for stale_report.csv and delete it if present.";
 
 Files.createDirectories(Path.of("./data"));
@@ -801,35 +779,35 @@ Files.writeString(Path.of("./workspace/stale_report.csv"), "id,status\n1,archive
 try (var client = IshClient.open(new ClientOptions());
      var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/traces.db"));
      var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"))) {
-  var listTool = new HostTool(
-      new ToolDescriptor()
+  var listTool = new HostTool()
+      .withDescriptor(new ToolDescriptor()
           .withName("list_workspace")
           .withDescription("List files currently inside the workspace.")
-          .withParameters(Map.of("type", json.apply("object"), "properties", json.apply(Map.of())))
-          .withReadOnly(true),
-      ToolHandler.blocking((name, arguments, cancel) ->
-          mapper.valueToTree(sandbox.list(new SandboxLsRequest().withPath(".")).output())));
+          .withParameters(mapper.valueToTree(Map.of("type", "object", "properties", Map.of())))
+          .withReadOnly(true))
+      .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
+          mapper.valueToTree(sandbox.list(new SandboxLsRequest().withPath(".")).getOutput())));
   // requiresApproval pauses the run before this tool runs.
-  var deleteTool = new HostTool(
-      new ToolDescriptor()
+  var deleteTool = new HostTool()
+      .withDescriptor(new ToolDescriptor()
           .withName("delete_workspace_file")
           .withDescription("Delete a file inside the workspace after human approval.")
-          .withParameters(Map.of(
-              "type", json.apply("object"),
-              "properties", json.apply(Map.of(
+          .withParameters(mapper.valueToTree(Map.of(
+              "type", "object",
+              "properties", Map.of(
                   "relative_path", Map.of("type", "string"),
-                  "reason", Map.of("type", "string"))),
-              "required", json.apply(List.of("relative_path", "reason"))))
-          .withRequiresApproval(true),
-      ToolHandler.blocking((name, arguments, cancel) -> {
+                  "reason", Map.of("type", "string")),
+              "required", List.of("relative_path", "reason"))))
+          .withRequiresApproval(true))
+      .withHandler(ToolHandler.blocking((name, arguments, cancel) -> {
         var path = arguments.get("relative_path").asText();
         sandbox.delete(new SandboxDeleteRequest().withPath(path));
         return mapper.valueToTree(Map.of("deleted", true, "path", path, "reason", arguments.get("reason").asText()));
       }));
-  BiFunction<String, List<AgentRunRequestApprovedActionsItem>, AgentRunRequest> buildRequest = (userPrompt, approvedActions) -> {
+  BiFunction<String, List<ToolInvocation>, AgentRunRequest> buildRequest = (userPrompt, approvedActions) -> {
     var request = new AgentRunRequest()
         .withAgentName("ops-cleanup-agent")
-        .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+        .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
         .withPersistenceHandle(store.handleId())
         .withInstructions("Inspect files in the workspace first. Only delete files when confirmed stale.")
         .withUserPrompt(userPrompt)
@@ -843,17 +821,17 @@ try (var client = IshClient.open(new ClientOptions());
     result = client.agentRun(buildRequest.apply(prompt, null), new AgentHandlers().withTools(List.of(deleteTool, listTool)), null);
   } catch (ApprovalRequiredException pause) {
     // A run that reaches a requiresApproval tool stops with ApprovalRequiredException.
-    var details = pause.typedDetails();
-    var action = details.action().orElseThrow();
-    System.out.println("[PAUSED] Snapshot ID: " + details.snapshotId().orElseThrow());
-    System.out.println("[PAUSED] Pending action: " + action.get("name") + " " + action.get("arguments"));
+    var details = pause.typedDetails().orElseThrow();
+    var action = details.getAction();
+    System.out.println("[PAUSED] Snapshot ID: " + details.getSnapshotId());
+    System.out.println("[PAUSED] Pending action: " + action.getName() + " " + action.getArguments());
 
     // Check the workspace for drift while the run was paused.
-    var hashes = new HashMap<String, JsonNode>();
-    fingerprint.fileHashes().forEach((file, hash) -> hashes.put(file, mapper.valueToTree(hash)));
-    var drift = client.envVerify(new EnvVerifyRequest().withBaseDir("./workspace").withFileHashes(hashes)).drift();
-    if (!drift.isEmpty()) {
-      System.out.println("Workspace drift warning: " + drift.keySet());
+    var drift = client.envVerify(new EnvVerifyRequest()
+        .withBaseDir("./workspace")
+        .withFileHashes(mapper.valueToTree(fingerprint.getFileHashes()))).getDrift();
+    if (drift != null && !drift.isEmpty()) {
+      System.out.println("Workspace drift warning: " + drift);
     }
 
     // The operator's decision. Recording it claims the snapshot revision, so two workers
@@ -862,28 +840,25 @@ try (var client = IshClient.open(new ClientOptions());
     var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
     var begin = new ApprovalResumeSessionBeginRequest()
         .withPersistenceHandle(store.handleId())
-        .withSnapshotId(details.snapshotId().orElseThrow())
+        .withSnapshotId(details.getSnapshotId())
         .withApproved(approved);
     try (var session = ApprovalResumeSession.create(client, approved ? begin : begin.withFeedback(feedback))) {
       if (approved) {
         // Approving re-runs with the exact action pre-approved.
-        var preApproved = new AgentRunRequestApprovedActionsItem()
-            .withName(action.get("name").asText())
-            .withArguments(mapper.convertValue(action.get("arguments"), new TypeReference<Map<String, JsonNode>>() {}));
-        result = client.agentRun(buildRequest.apply(prompt, List.of(preApproved)),
+        result = client.agentRun(buildRequest.apply(prompt, List.of(action)),
             new AgentHandlers().withTools(List.of(deleteTool, listTool)), null);
       } else {
         // Rejecting re-runs with the operator's feedback and only the read-only tool.
         result = client.agentRun(buildRequest.apply(prompt + "\n\nOperator feedback: " + feedback, null),
             new AgentHandlers().withTools(List.of(listTool)), null);
       }
-      session.finish(new ApprovalResumeSessionFinishRequest().withStatus(ApprovalResumeSessionFinishRequestStatus.COMPLETED));
+      session.finish(new ApprovalResumeSessionFinishRequest().withStatus(ResumeFinishStatus.COMPLETED));
     }
   }
 
   System.out.println("\n[FINAL RESPONSE]");
-  System.out.println(result.content());
-  System.out.println("Trace ID: " + result.traceId() + " | Tool calls: " + result.toolCallsCount());
+  System.out.println(result.getContent());
+  System.out.println("Trace ID: " + result.getTraceId() + " | Tool calls: " + result.getToolCallsCount());
 }
 ```
 

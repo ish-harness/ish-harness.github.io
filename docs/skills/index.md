@@ -24,6 +24,7 @@ from ish import (
     AgentHandlers,
     AgentRunRequest,
     ModelConfig,
+    ProviderKind,
     SkillCatalog,
     SkillsAddSearchPathRequest,
     SkillsCreateRequest,
@@ -35,7 +36,7 @@ skills.add_search_path(SkillsAddSearchPathRequest(path="./my-skills"))
 result = client.agent_run(
     AgentRunRequest(
         agent_name="repository_helper",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         instructions="Help with repository tasks.",
         skill_catalog_handle=skills.handle_id(),
         max_active_skills=5,
@@ -66,7 +67,7 @@ const result = client.agentRun(
     max_active_skills: 5,
     user_prompt: "Review the repository using relevant skills.",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(result.content);
 skills.close();
@@ -103,7 +104,7 @@ let result = client.agent_run(
     AgentHandlers::default(),
     None,
 )?;
-println!("{}", result.content);
+println!("{}", result.content.unwrap_or_default());
 skills.close()?;
 ```
 
@@ -111,7 +112,7 @@ skills.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-skills, err := ish.CreateSkillCatalog(client, ish.SkillsCreateRequest{})
+skills, err := ish.SkillCatalog{}.Create(client, ish.SkillsCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -128,19 +129,19 @@ if err != nil {
 
 agentName := "repository_helper"
 instructions, prompt := "Help with repository tasks.", "Review the repository using relevant skills."
-provider, model, maxActive := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini", int64(5)
-result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider, model, maxActive := ish.ProviderKindOpenaiChat, "gpt-4o-mini", int64(5)
+result, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:         &agentName,
 	Model:              &ish.ModelConfig{Provider: &provider, Name: &model},
 	Instructions:       &instructions,
 	SkillCatalogHandle: &handle,
 	MaxActiveSkills:    &maxActive,
 	UserPrompt:         &prompt,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(result.Content)
+fmt.Println(*result.Content)
 ```
 
 </TabItem>
@@ -173,7 +174,7 @@ Console.WriteLine(result.Content);
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.SkillCatalog;
 import io.github.ishharness.SkillsAddSearchPathRequest;
 import io.github.ishharness.SkillsCreateRequest;
@@ -184,14 +185,14 @@ try (var skills = SkillCatalog.create(client, new SkillsCreateRequest())) {
   var result = client.agentRun(
       new AgentRunRequest()
           .withAgentName("repository_helper")
-          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
           .withInstructions("Help with repository tasks.")
           .withSkillCatalogHandle(skills.handleId())
           .withMaxActiveSkills(5L)
           .withUserPrompt("Review the repository using relevant skills."),
       new AgentHandlers(),
       null);
-  System.out.println(result.content());
+  System.out.println(result.getContent());
 }
 ```
 

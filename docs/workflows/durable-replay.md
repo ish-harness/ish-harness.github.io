@@ -80,7 +80,7 @@ import { DurableWorkflow, ToolHandler } from "ish-harness";
 const workflow = DurableWorkflow.create(
   client,
   { path: "./data/workflow.db" },
-  { workflowId: "run-123" },
+  { workflow_id: "run-123" },
 );
 try {
   const request = { step_name: "load_record", step_key: "load-rec-123", input: { record_id: "rec-123" } };
@@ -146,7 +146,7 @@ workflow.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 }, ish.DurableWorkflowOptions{WorkflowId: new("run-123")})
 if err != nil {
@@ -159,18 +159,18 @@ request := ish.WorkflowCallbackStepRunRequest{
 	StepKey:  new("load-rec-123"),
 	Input:    map[string]any{"record_id": "rec-123"},
 }
-first, err := workflow.RunHostStep(context.Background(), request,
-	ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+first, err := workflow.RunHostStep(request,
+	ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 		return map[string]any{"id": "rec-123", "status": "ready"}, nil
-	}))
+	}), nil)
 if err != nil {
 	panic(err)
 }
 // Same workflow ID, step key, and input returns the stored output without re-running.
-replayed, err := workflow.RunHostStep(context.Background(), request,
-	ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+replayed, err := workflow.RunHostStep(request,
+	ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 		return nil, errors.New("should not execute on replay")
-	}))
+	}), nil)
 if err != nil {
 	panic(err)
 }
@@ -235,7 +235,7 @@ try (var workflow = DurableWorkflow.create(
         throw new IllegalStateException("Should not execute on replay");
       }),
       null);
-  System.out.println(first.output() + " " + replayed.output());
+  System.out.println(first.getOutput() + " " + replayed.getOutput());
 }
 ```
 
@@ -283,7 +283,7 @@ from ish import (
     ToolHandler,
     TransactionalSideEffect,
     TransactionalSideEffectRunRequest,
-    TransactionalSideEffectRunRequestCapabilityTier,
+    SideEffectCapabilityTier,
 )
 
 
@@ -307,7 +307,7 @@ try:
             idempotency_key="order-42-charge",
             tool_name="stripe_charge",
             arguments={"amount_cents": 2500},
-            capability_tier=TransactionalSideEffectRunRequestCapabilityTier.STATUS_LOOKUP,
+            capability_tier=SideEffectCapabilityTier(SideEffectCapabilityTier.STATUS_LOOKUP),
         ),
         ToolHandler.blocking(charge_api),
         ToolHandler.blocking(lookup_charge_status),
@@ -359,7 +359,7 @@ try {
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{PersistenceCreateRequest, PersistenceStore, ToolHandler, TransactionalSideEffect, TransactionalSideEffectRunRequest, TransactionalSideEffectRunRequestCapabilityTier};
+use ish_harness::{PersistenceCreateRequest, PersistenceStore, ToolHandler, TransactionalSideEffect, TransactionalSideEffectRunRequest, SideEffectCapabilityTier};
 
 let store = PersistenceStore::create(
     &client,
@@ -376,7 +376,7 @@ let result = effect.execute(
         idempotency_key: Some("order-42-charge".into()),
         tool_name: Some("stripe_charge".into()),
         arguments: Some(serde_json::json!({ "amount_cents": 2500 })),
-        capability_tier: Some(TransactionalSideEffectRunRequestCapabilityTier::STATUS_LOOKUP),
+        capability_tier: Some(SideEffectCapabilityTier::STATUS_LOOKUP),
         ..Default::default()
     },
     // Send the idempotency key to the payment service so a repeat cannot charge twice.
@@ -395,7 +395,7 @@ store.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./ish_state.db")})
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./ish_state.db")})
 if err != nil {
 	panic(err)
 }
@@ -404,28 +404,28 @@ handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-effect := ish.BorrowTransactionalSideEffect(client, handle)
+effect := ish.TransactionalSideEffect{}.Borrow(client, handle)
 
-statusLookup := ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+statusLookup := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 	// Ask the payment service whether the charge exists; nil means it does not.
 	return nil, nil
 })
 result, err := effect.Execute(
-	context.Background(),
 	ish.TransactionalSideEffectRunRequest{
 		IntentId:       new("intent-charge-1"),
 		StepId:         new("charge_customer"),
 		IdempotencyKey: new("order-42-charge"),
 		ToolName:       new("stripe_charge"),
 		Arguments:      map[string]any{"amount_cents": 2500},
-		CapabilityTier: new(ish.TransactionalSideEffectRunRequestCapabilityTierStatusLookup),
+		CapabilityTier: new(ish.SideEffectCapabilityTierStatusLookup),
 	},
 	// Send the idempotency key to the payment service so a repeat cannot charge twice.
-	ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+	ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 		args := arguments.(map[string]any)
 		return map[string]any{"charge_id": "ch_42", "amount_cents": args["amount_cents"]}, nil
 	}),
 	&statusLookup,
+	nil,
 )
 if err != nil {
 	panic(err)
@@ -450,7 +450,7 @@ var result = effect.Execute(
         IdempotencyKey = "order-42-charge",
         ToolName = "stripe_charge",
         Arguments = JsonSerializer.SerializeToElement(new { amount_cents = 2500 }),
-        CapabilityTier = TransactionalSideEffectRunRequestCapabilityTier.StatusLookup,
+        CapabilityTier = SideEffectCapabilityTier.StatusLookup,
     },
     // Send the idempotency key to the payment service so a repeat cannot charge twice.
     ToolHandler.Blocking((name, arguments, cancel) =>
@@ -478,7 +478,7 @@ try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().
           .withIdempotencyKey("order-42-charge")
           .withToolName("stripe_charge")
           .withArguments(mapper.valueToTree(Map.of("amount_cents", 2500)))
-          .withCapabilityTier(TransactionalSideEffectRunRequestCapabilityTier.STATUS_LOOKUP),
+          .withCapabilityTier(SideEffectCapabilityTier.STATUS_LOOKUP),
       // Send the idempotency key to the payment service so a repeat cannot charge twice.
       ToolHandler.blocking((name, arguments, cancel) ->
           mapper.valueToTree(Map.of("charge_id", "ch_42", "amount_cents", arguments.get("amount_cents").asInt()))),

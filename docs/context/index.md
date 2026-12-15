@@ -27,7 +27,7 @@ from ish import ContextCreateRequest, ContextGetRequest, ContextSetRequest, Cont
 with ContextStore.create(client, ContextCreateRequest()) as context:
     rev = context.set(ContextSetRequest(key="case_status", value="under_review", author="coordinator")).revision
     entry = context.get(ContextGetRequest(key="case_status")).entry
-    print(entry.value, "rev:", rev)
+    print(entry.value if entry else None, "rev:", rev)
 ```
 
   </TabItem>
@@ -49,17 +49,18 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore, Json};
+use serde_json::json;
+use ish_harness::{ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore};
 
 let context = ContextStore::create(&client, ContextCreateRequest::default())?;
 let stored = context.set(ContextSetRequest {
     key: Some("case_status".into()),
-    value: Some(Json::String("under_review".into())),
+    value: Some(json!("under_review")),
     author: Some("coordinator".into()),
     ..Default::default()
 })?;
 let entry = context.get(ContextGetRequest { key: Some("case_status".into()), ..Default::default() })?.entry;
-println!("{:?} rev: {}", entry.map(|e| e.value), stored.revision);
+println!("{:?} rev: {:?}", entry.map(|e| e.value), stored.revision);
 context.close()?;
 ```
 
@@ -67,7 +68,7 @@ context.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -82,7 +83,7 @@ got, err := store.Get(ish.ContextGetRequest{Key: &key})
 if err != nil {
 	panic(err)
 }
-fmt.Println(got.Entry.Value, "rev:", set.Revision)
+fmt.Println(got.Entry.Value, "rev:", *set.Revision)
 ```
 
   </TabItem>
@@ -107,8 +108,8 @@ import io.github.ishharness.*;
 
 try (var context = ContextStore.create(client, new ContextCreateRequest())) {
   var set = context.set(new ContextSetRequest().withKey("case_status").withValue(TextNode.valueOf("under_review")).withAuthor("coordinator"));
-  var entry = context.get(new ContextGetRequest().withKey("case_status")).entry();
-  System.out.println(entry.get().value() + " rev: " + set.revision());
+  var entry = context.get(new ContextGetRequest().withKey("case_status")).getEntry();
+  System.out.println(entry.getValue() + " rev: " + set.getRevision());
 }
 ```
 
@@ -190,7 +191,7 @@ state.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-state, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./agent-state.sqlite3")})
+state, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./agent-state.sqlite3")})
 if err != nil {
 	panic(err)
 }
@@ -199,7 +200,7 @@ handle, err := state.HandleID()
 if err != nil {
 	panic(err)
 }
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{PersistenceHandle: &handle, Namespace: new("tenant-42")})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{PersistenceHandle: &handle, Namespace: new("tenant-42")})
 if err != nil {
 	panic(err)
 }
@@ -252,8 +253,8 @@ persist its key/value state; it only configures the rooted file area. The three
 | `namespace` | The application-level isolation boundary for the entries |
 | `storage_dir` | The rooted file area used by `write_file` and `read_file`; it does not persist values |
 
-In Go, C#, and Java the member names are cased like the language (`PersistenceHandle`,
-`Namespace`, `StorageDir` / `persistenceHandle`, `namespace`, `storageDir`).
+In Go and C# the members are `PersistenceHandle`, `Namespace`, and `StorageDir`; in
+Java they are set with `withPersistenceHandle`, `withNamespace`, and `withStorageDir`.
 
 The namespace is an application-level isolation boundary. Recreate the store
 with the same persistence backend and namespace to load its entries after a

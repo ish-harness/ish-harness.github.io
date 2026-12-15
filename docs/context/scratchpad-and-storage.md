@@ -21,7 +21,8 @@ from ish import ContextCreateRequest, ContextFileReadRequest, ContextFileWriteRe
 
 with ContextStore.create(client, ContextCreateRequest(storage_dir="./artifacts")) as context:
     context.set(ContextSetRequest(key="q3_revenue", value=4_200_000, author="analyst"))
-    print(context.get(ContextGetRequest(key="q3_revenue")).entry.value)
+    entry = context.get(ContextGetRequest(key="q3_revenue")).entry
+    print(entry.value if entry else None)
 
     context.write_file(ContextFileWriteRequest(filename="summary.txt", content="Q3 revenue: 4.2 million\n"))
     print(context.read_file(ContextFileReadRequest(filename="summary.txt")).content)
@@ -50,7 +51,8 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ContextCreateRequest, ContextFileReadRequest, ContextFileWriteRequest, ContextGetRequest, ContextSetRequest, ContextStore, Json};
+use serde_json::json;
+use ish_harness::{ContextCreateRequest, ContextFileReadRequest, ContextFileWriteRequest, ContextGetRequest, ContextSetRequest, ContextStore};
 
 let context = ContextStore::create(
     &client,
@@ -59,7 +61,7 @@ let context = ContextStore::create(
 
 context.set(ContextSetRequest {
     key: Some("q3_revenue".into()),
-    value: Some(Json::from(4_200_000)),
+    value: Some(json!(4_200_000)),
     author: Some("analyst".into()),
     ..Default::default()
 })?;
@@ -72,7 +74,7 @@ context.write_file(ContextFileWriteRequest {
     ..Default::default()
 })?;
 let file = context.read_file(ContextFileReadRequest { filename: Some("summary.txt".into()), ..Default::default() })?;
-println!("{}", file.content);
+println!("{}", file.content.unwrap_or_default());
 context.close()?;
 ```
 
@@ -80,7 +82,7 @@ context.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{StorageDir: new("./artifacts")})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{StorageDir: new("./artifacts")})
 if err != nil {
 	panic(err)
 }
@@ -102,7 +104,7 @@ file, err := store.ReadFile(ish.ContextFileReadRequest{Filename: new("summary.tx
 if err != nil {
 	panic(err)
 }
-fmt.Println(file.Content)
+fmt.Println(*file.Content)
 ```
 
   </TabItem>
@@ -130,10 +132,10 @@ import io.github.ishharness.*;
 
 try (var context = ContextStore.create(client, new ContextCreateRequest().withStorageDir("./artifacts"))) {
   context.set(new ContextSetRequest().withKey("q3_revenue").withValue(IntNode.valueOf(4_200_000)).withAuthor("analyst"));
-  System.out.println(context.get(new ContextGetRequest().withKey("q3_revenue")).entry().get().value());
+  System.out.println(context.get(new ContextGetRequest().withKey("q3_revenue")).getEntry().getValue());
 
   context.writeFile(new ContextFileWriteRequest().withFilename("summary.txt").withContent("Q3 revenue: 4.2 million\n"));
-  System.out.println(context.readFile(new ContextFileReadRequest().withFilename("summary.txt")).content());
+  System.out.println(context.readFile(new ContextFileReadRequest().withFilename("summary.txt")).getContent());
 }
 ```
 
@@ -222,7 +224,7 @@ const nodeB = Scratchpad.create(client, { node_id: "node-b" });
 nodeA.set({ key: "phase", value: "build", timestamp: 100.0 });
 nodeB.set({ key: "phase", value: "test", timestamp: 105.0 });
 
-nodeA.merge({ entries: nodeB.export({}) });
+nodeA.merge({ entries: nodeB.export({}).extra });
 console.log(nodeA.get({ key: "phase" }).value); // test
 
 nodeA.close();
@@ -234,27 +236,28 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{Json, Scratchpad, ScratchpadCreateRequest, ScratchpadExportRequest, ScratchpadGetRequest, ScratchpadMergeRequest, ScratchpadSetRequest};
+use serde_json::json;
+use ish_harness::{Scratchpad, ScratchpadCreateRequest, ScratchpadExportRequest, ScratchpadGetRequest, ScratchpadMergeRequest, ScratchpadSetRequest};
 
 let node_a = Scratchpad::create(&client, ScratchpadCreateRequest { node_id: Some("node-a".into()), ..Default::default() })?;
 let node_b = Scratchpad::create(&client, ScratchpadCreateRequest { node_id: Some("node-b".into()), ..Default::default() })?;
 
 node_a.set(ScratchpadSetRequest {
     key: Some("phase".into()),
-    value: Some(Json::String("build".into())),
-    timestamp: Some(100.0.into()),
+    value: Some(json!("build")),
+    timestamp: Some(100.0),
     ..Default::default()
 })?;
 node_b.set(ScratchpadSetRequest {
     key: Some("phase".into()),
-    value: Some(Json::String("test".into())),
-    timestamp: Some(105.0.into()),
+    value: Some(json!("test")),
+    timestamp: Some(105.0),
     ..Default::default()
 })?;
 
 let exported = node_b.export(ScratchpadExportRequest::default())?;
-node_a.merge(ScratchpadMergeRequest { entries: Some(exported.extra), ..Default::default() })?;
-println!("{}", node_a.get(ScratchpadGetRequest { key: Some("phase".into()), ..Default::default() })?.value); // test
+node_a.merge(ScratchpadMergeRequest { entries: Some(exported.extra.into_iter().collect()), ..Default::default() })?;
+println!("{}", node_a.get(ScratchpadGetRequest { key: Some("phase".into()), ..Default::default() })?.value.unwrap_or_default()); // test
 
 node_a.close()?;
 node_b.close()?;
@@ -264,12 +267,12 @@ node_b.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-nodeA, err := ish.CreateScratchpad(client, ish.ScratchpadCreateRequest{NodeId: new("node-a")})
+nodeA, err := ish.Scratchpad{}.Create(client, ish.ScratchpadCreateRequest{NodeId: new("node-a")})
 if err != nil {
 	panic(err)
 }
 defer nodeA.Close()
-nodeB, err := ish.CreateScratchpad(client, ish.ScratchpadCreateRequest{NodeId: new("node-b")})
+nodeB, err := ish.Scratchpad{}.Create(client, ish.ScratchpadCreateRequest{NodeId: new("node-b")})
 if err != nil {
 	panic(err)
 }
@@ -309,7 +312,7 @@ using var nodeB = Scratchpad.Create(client, new ScratchpadCreateRequest { NodeId
 nodeA.Set(new ScratchpadSetRequest { Key = "phase", Value = JsonSerializer.SerializeToElement("build"), Timestamp = 100.0 });
 nodeB.Set(new ScratchpadSetRequest { Key = "phase", Value = JsonSerializer.SerializeToElement("test"), Timestamp = 105.0 });
 
-nodeA.Merge(new ScratchpadMergeRequest { Entries = nodeB.Export(new ScratchpadExportRequest()).Extra });
+nodeA.Merge(new ScratchpadMergeRequest { Entries = JsonSerializer.SerializeToElement(nodeB.Export(new ScratchpadExportRequest()).Extra) });
 Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" }).Value); // test
 ```
 
@@ -317,6 +320,7 @@ Console.WriteLine(nodeA.Get(new ScratchpadGetRequest { Key = "phase" }).Value); 
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
 
@@ -326,8 +330,8 @@ try (var nodeA = Scratchpad.create(client, new ScratchpadCreateRequest().withNod
   nodeB.set(new ScratchpadSetRequest().withKey("phase").withValue(TextNode.valueOf("test")).withTimestamp(105.0));
 
   var exported = nodeB.export(new ScratchpadExportRequest());
-  nodeA.merge(new ScratchpadMergeRequest().withEntries(exported.extra()));
-  System.out.println(nodeA.get(new ScratchpadGetRequest().withKey("phase")).value()); // test
+  nodeA.merge(new ScratchpadMergeRequest().withEntries(new ObjectMapper().valueToTree(exported.getExtra())));
+  System.out.println(nodeA.get(new ScratchpadGetRequest().withKey("phase")).getValue()); // test
 }
 ```
 

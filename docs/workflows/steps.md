@@ -69,7 +69,7 @@ import { DurableWorkflow, ToolHandler } from "ish-harness";
 const workflow = DurableWorkflow.create(
   client,
   { path: "./data/workflow.db" },
-  { workflowId: "record_pipeline" },
+  { workflow_id: "record_pipeline" },
 );
 try {
   const record = await workflow.runHostStepAsync(
@@ -115,8 +115,8 @@ let record = workflow.run_host_step(
         step_key: Some("fetch-rec-123".into()),
         input: Some(serde_json::json!({ "record_id": "rec-123" })),
         retries: Some(2),
-        backoff_seconds: Some(0.5.into()),
-        backoff_factor: Some(2.0.into()),
+        backoff_seconds: Some(0.5),
+        backoff_factor: Some(2.0),
         ..Default::default()
     },
     // Make this safe to repeat if it changes an external system.
@@ -133,7 +133,7 @@ workflow.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/workflow.db"),
 }, ish.DurableWorkflowOptions{WorkflowId: new("record_pipeline")})
 if err != nil {
@@ -141,18 +141,19 @@ if err != nil {
 }
 defer workflow.Close()
 
-record, err := workflow.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{
+// Make this safe to repeat if it changes an external system.
+fetchRecord := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	args := arguments.(map[string]any)
+	return map[string]any{"id": args["record_id"], "status": "ready"}, nil
+})
+record, err := workflow.RunHostStep(ish.WorkflowCallbackStepRunRequest{
 	StepName:       new("fetch_record"),
 	StepKey:        new("fetch-rec-123"),
 	Input:          map[string]any{"record_id": "rec-123"},
 	Retries:        new(int64(2)),
 	BackoffSeconds: new(0.5),
 	BackoffFactor:  new(2.0),
-}, ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-	args := arguments.(map[string]any)
-	// Make this safe to repeat if it changes an external system.
-	return map[string]any{"id": args["record_id"], "status": "ready"}, nil
-}))
+}, fetchRecord, nil)
 if err != nil {
 	panic(err)
 }
@@ -211,7 +212,7 @@ try (var workflow = DurableWorkflow.create(
       ToolHandler.blocking((name, arguments, cancel) ->
           mapper.valueToTree(Map.of("id", arguments.get("record_id").asText(), "status", "ready"))),
       null);
-  System.out.println(record.output());
+  System.out.println(record.getOutput());
 }
 ```
 
@@ -278,7 +279,7 @@ import { DurableWorkflow, ToolHandler } from "ish-harness";
 const workflow = DurableWorkflow.create(
   client,
   { path: "./data/refunds.db" },
-  { workflowId: "refund-42" },
+  { workflow_id: "refund-42" },
 );
 try {
   const request = {
@@ -332,7 +333,7 @@ let handler = ToolHandler::blocking(|_name, arguments, _cancel| {
 });
 
 let pending = workflow.run_host_step(request.clone(), handler.clone(), None)?;
-println!("{}", pending.status); // pending_approval
+println!("{}", pending.status.as_deref().unwrap_or("")); // pending_approval
 
 // A person reviews the snapshot, then approves it.
 workflow.approve(WorkflowApproveRequest {
@@ -340,7 +341,7 @@ workflow.approve(WorkflowApproveRequest {
     ..Default::default()
 })?;
 let done = workflow.run_host_step(request, handler, None)?;
-println!("{} {:?}", done.status, done.output);
+println!("{} {:?}", done.status.as_deref().unwrap_or(""), done.output);
 workflow.close()?;
 ```
 
@@ -348,7 +349,7 @@ workflow.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/refunds.db"),
 }, ish.DurableWorkflowOptions{WorkflowId: new("refund-42")})
 if err != nil {
@@ -362,26 +363,26 @@ request := ish.WorkflowCallbackStepRunRequest{
 	Input:            map[string]any{"order": 42},
 	RequiresApproval: new(true),
 }
-handler := ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 	args := arguments.(map[string]any)
 	return map[string]any{"order": args["order"], "refunded": true}, nil
 })
 
-pending, err := workflow.RunHostStep(context.Background(), request, handler)
+pending, err := workflow.RunHostStep(request, handler, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(pending.Status) // pending_approval
+fmt.Println(*pending.Status) // pending_approval
 
 // A person reviews the snapshot, then approves it.
 if err := workflow.Approve(ish.WorkflowApproveRequest{SnapshotId: pending.SnapshotId}); err != nil {
 	panic(err)
 }
-done, err := workflow.RunHostStep(context.Background(), request, handler)
+done, err := workflow.RunHostStep(request, handler, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(done.Status, done.Output)
+fmt.Println(*done.Status, done.Output)
 ```
 
   </TabItem>
@@ -436,12 +437,12 @@ try (var workflow = DurableWorkflow.create(
       mapper.valueToTree(Map.of("order", arguments.get("order").asInt(), "refunded", true)));
 
   var pending = workflow.runHostStep(request, handler, null);
-  System.out.println(pending.status()); // pending_approval
+  System.out.println(pending.getStatus()); // pending_approval
 
   // A person reviews the snapshot, then approves it.
-  workflow.approve(new WorkflowApproveRequest().withSnapshotId(pending.snapshotId().orElseThrow()));
+  workflow.approve(new WorkflowApproveRequest().withSnapshotId(pending.getSnapshotId()));
   var done = workflow.runHostStep(request, handler, null);
-  System.out.println(done.status() + " " + done.output());
+  System.out.println(done.getStatus() + " " + done.getOutput());
 }
 ```
 
@@ -450,10 +451,9 @@ try (var workflow = DurableWorkflow.create(
 
 ## Choose a stable replay key
 
-By default, a step is identified by its name, position, and input. Supply an
-explicit step key when identity should remain stable as you reorder code.
-Reusing a key with changed input is rejected rather than returning an old
-result.
+A host step is identified by an explicit step key, so its identity stays stable
+as you reorder code. Reusing a key with changed input is rejected rather than
+returning an old result.
 
 Every SDK takes the key as a member of the host step request (`step_key` in
 Python, Rust and TypeScript, `StepKey` in Go and C#, `withStepKey` in Java) and
@@ -475,7 +475,7 @@ with `workflow_adapter` set and a `StorageHandler`. Rust sends the handler a
 | Python | `client.open_persistence_connector(request, StorageHandler.blocking(fn))` |
 | TypeScript | `client.openPersistenceConnector(request, StorageHandler.blocking(fn))` |
 | Rust | `client.open_persistence_connector(request, StorageHandler::blocking(f), None)` |
-| Go | `client.OpenPersistenceConnector(request, ish.BlockingStorageHandler(f), nil)` |
+| Go | `client.OpenPersistenceConnector(request, ish.StorageHandler{}.Blocking(f), nil)` |
 | C# | `client.OpenPersistenceConnector(request, StorageHandler.Blocking(f))` |
 | Java | `client.openPersistenceConnector(request, StorageHandler.blocking(f))` |
 

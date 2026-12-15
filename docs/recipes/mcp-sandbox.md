@@ -23,7 +23,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-`Sandbox.create(client, request)` mounts the workspace. `agent_tools` answers the Rust tool descriptors of the sandbox, and Rust runs each tool's operation itself when the agent calls it. Python and TypeScript pass the descriptors straight into the agent request; Rust, Go, and C# convert them to the request's `ToolDescriptor` type with a JSON round trip, and Java wraps each descriptor with `withExtra`.
+`Sandbox.create(client, request)` mounts the workspace. `agent_tools` answers the Rust tool descriptors of the sandbox, and Rust runs each tool's operation itself when the agent calls it. Every SDK passes the descriptors straight into the agent request: they are `ToolDescriptor` values, the type `AgentRunRequest.tools` takes.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
@@ -32,6 +32,7 @@ flowchart LR
 import os
 
 from ish import (
+    ProviderKind,
     AgentHandlers,
     AgentRunRequest,
     ClientOptions,
@@ -57,7 +58,7 @@ print("Initial file:\n", preview.output)
 
 request = AgentRunRequest(
     agent_name="workspace-coder",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     system_prompt="Use workspace tools to inspect notes/todo.txt and report the tasks.",
     user_prompt="Read notes/todo.txt and list the remaining tasks.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,  # Rust runs each tool's operation
@@ -91,7 +92,6 @@ sandbox.writeFile({
 const preview = sandbox.readFile({ path: "notes/todo.txt", offset: 1, limit: 50 });
 console.log("Initial file:\n", preview.output);
 
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
 const result = client.agentRun(
   {
     agent_name: "workspace-coder",
@@ -101,7 +101,7 @@ const result = client.agentRun(
     tools: sandbox.agentTools({}).tools, // Rust runs each tool's operation
     max_turns: 6,
   },
-  handlers,
+  {},
 );
 console.log("Agent summary:\n", result.content);
 
@@ -116,8 +116,8 @@ client.close();
 use std::fs;
 
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ModelConfigProvider, Sandbox,
-    SandboxCreateRequest, SandboxReadFileRequest, SandboxToolsRequest, SandboxWriteFileRequest, ToolDescriptor,
+    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind, Sandbox,
+    SandboxCreateRequest, SandboxReadFileRequest, SandboxToolsRequest, SandboxWriteFileRequest,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -139,26 +139,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         limit: Some(50),
         ..Default::default()
     })?;
-    println!("Initial file:\n{}", preview.output);
+    println!("Initial file:\n{}", preview.output.unwrap_or_default());
 
-    // Rust runs each tool's operation; the descriptors are converted with a JSON round trip.
+    // Rust runs each tool's operation.
     let listed = sandbox.agent_tools(SandboxToolsRequest::default())?;
-    let tools: Vec<ToolDescriptor> = serde_json::from_value(serde_json::to_value(listed.tools)?)?;
+    let tools = listed.tools;
     let request = AgentRunRequest {
         agent_name: Some("workspace-coder".into()),
         model: Some(ModelConfig {
-            provider: Some(ModelConfigProvider::OPENAI_CHAT),
+            provider: Some(ProviderKind::OPENAI_CHAT),
             name: Some("gpt-4o-mini".into()),
             ..Default::default()
         }),
         system_prompt: Some("Use workspace tools to inspect notes/todo.txt and report the tasks.".into()),
         user_prompt: Some("Read notes/todo.txt and list the remaining tasks.".into()),
-        tools: Some(tools),
+        tools,
         max_turns: Some(6),
         ..Default::default()
     };
     let result = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("Agent summary:\n{}", result.content);
+    println!("Agent summary:\n{}", result.content.unwrap_or_default());
 
     sandbox.close()?;
     client.close()?;
@@ -173,8 +173,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -189,11 +187,11 @@ func check(err error) {
 
 func main() {
 	check(os.MkdirAll("./workspace/notes", 0o755))
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	check(err)
 	defer client.Close()
 
-	sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
+	sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 	check(err)
 	defer sandbox.Close()
 
@@ -208,26 +206,23 @@ func main() {
 		Limit:  new(int64(50)),
 	})
 	check(err)
-	fmt.Println("Initial file:\n", preview.Output)
+	fmt.Println("Initial file:\n", *preview.Output)
 
-	// Rust runs each tool's operation; the descriptors are converted with a JSON round trip.
+	// Rust runs each tool's operation.
 	listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 	check(err)
-	encoded, err := json.Marshal(listed.Tools)
-	check(err)
-	var tools []ish.ToolDescriptor
-	check(json.Unmarshal(encoded, &tools))
+	tools := listed.Tools
 
-	result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	result, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:    new("workspace-coder"),
-		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use workspace tools to inspect notes/todo.txt and report the tasks."),
 		UserPrompt:   new("Read notes/todo.txt and list the remaining tasks."),
 		Tools:        tools,
 		MaxTurns:     new(int64(6)),
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	check(err)
-	fmt.Println("Agent summary:\n", result.Content)
+	fmt.Println("Agent summary:\n", *result.Content)
 }
 ```
 
@@ -253,9 +248,9 @@ sandbox.WriteFile(new SandboxWriteFileRequest
 var preview = sandbox.ReadFile(new SandboxReadFileRequest { Path = "notes/todo.txt", Offset = 1, Limit = 50 });
 Console.WriteLine("Initial file:\n" + preview.Output);
 
-// Rust runs each tool's operation; the descriptors are converted with a JSON round trip.
+// Rust runs each tool's operation.
 var listed = sandbox.AgentTools(new SandboxToolsRequest());
-var tools = JsonSerializer.Deserialize<List<ToolDescriptor>>(JsonSerializer.Serialize(listed.Tools))!;
+var tools = listed.Tools;
 var result = client.AgentRun(new AgentRunRequest
 {
     AgentName = "workspace-coder",
@@ -277,7 +272,7 @@ import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxCreateRequest;
 import io.github.ishharness.SandboxReadFileRequest;
@@ -295,20 +290,20 @@ try (var client = IshClient.open(new ClientOptions());
       .withPath("notes/todo.txt")
       .withContent("1. Add tests for path containment.\n2. Wire MCP server tools.\n"));
   var preview = sandbox.readFile(new SandboxReadFileRequest().withPath("notes/todo.txt").withOffset(1L).withLimit(50L));
-  System.out.println("Initial file:\n" + preview.output());
+  System.out.println("Initial file:\n" + preview.getOutput());
 
-  // Rust runs each tool's operation; every member of the descriptor Rust answered travels in `extra`.
+  // Rust runs each tool's operation.
   var listed = sandbox.agentTools(new SandboxToolsRequest());
-  List<ToolDescriptor> tools = listed.tools().stream().map(tool -> new ToolDescriptor().withExtra(tool)).toList();
+  List<ToolDescriptor> tools = listed.getTools();
   var request = new AgentRunRequest()
       .withAgentName("workspace-coder")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Use workspace tools to inspect notes/todo.txt and report the tasks.")
       .withUserPrompt("Read notes/todo.txt and list the remaining tasks.")
       .withTools(tools)
       .withMaxTurns(6L);
   var result = client.agentRun(request, new AgentHandlers(), null);
-  System.out.println("Agent summary:\n" + result.content());
+  System.out.println("Agent summary:\n" + result.getContent());
 }
 ```
 
