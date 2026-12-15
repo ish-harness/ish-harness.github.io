@@ -71,6 +71,7 @@ const config: Config = {
             '0.1.3': {label: '0.1.3', banner: 'unmaintained'},
             '0.1.2': {label: '0.1.2', banner: 'unmaintained'},
             '0.1.1': {label: '0.1.1', banner: 'unmaintained'},
+            '0.1.0': {label: '0.1.0', banner: 'unmaintained'},
           },
           editUrl: 'https://github.com/ish-harness/ish-harness.github.io/edit/main/',
           remarkPlugins: [remarkMath],
