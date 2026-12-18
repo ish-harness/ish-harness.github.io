@@ -32,12 +32,12 @@ model configuration. Each entry has a `provider` and a `model` (and may carry it
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, ModelConfigProvidersItem
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, ModelProvider, ProviderKind
 
 model = ModelConfig(providers=[
-    ModelConfigProvidersItem(provider="openai_chat", model="gpt-4o-mini"),
-    ModelConfigProvidersItem(provider="anthropic", model="claude-sonnet-4-6"),
-    ModelConfigProvidersItem(provider="gemini", model="gemini-2.5-flash"),
+    ModelProvider(provider=ProviderKind(ProviderKind.OPENAI_CHAT), model="gpt-4o-mini"),
+    ModelProvider(provider=ProviderKind(ProviderKind.ANTHROPIC), model="claude-sonnet-4-6"),
+    ModelProvider(provider=ProviderKind(ProviderKind.GEMINI), model="gemini-2.5-flash"),
 ])
 request = AgentRunRequest(
     agent_name="assistant",
@@ -53,7 +53,6 @@ print(response.content)
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
 const response = client.agentRun({
   agent_name: "assistant",
   model: {
@@ -65,7 +64,7 @@ const response = client.agentRun({
   },
   system_prompt: "Be concise.",
   user_prompt: "Explain failover cascades in one sentence.",
-}, handlers);
+}, {});
 console.log(response.content);
 ```
 
@@ -73,9 +72,9 @@ console.log(response.content);
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, ModelConfigProvidersItem};
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, ModelProvider};
 
-let provider = |provider: &str, model: &str| ModelConfigProvidersItem {
+let provider = |provider: &str, model: &str| ModelProvider {
     provider: Some(provider.into()),
     model: Some(model.into()),
     ..Default::default()
@@ -95,7 +94,7 @@ let request = AgentRunRequest {
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 ```
 
 </TabItem>
@@ -103,26 +102,27 @@ println!("{}", response.content);
 
 ```go
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName: new("assistant"),
-	Model: &ish.ModelConfig{Providers: []ish.ModelConfigProvidersItem{
-		{Provider: new(ish.ModelConfigProvidersItemProviderOpenaiChat), Model: new("gpt-4o-mini")},
-		{Provider: new(ish.ModelConfigProvidersItemProviderAnthropic), Model: new("claude-sonnet-4-6")},
-		{Provider: new(ish.ModelConfigProvidersItemProviderGemini), Model: new("gemini-2.5-flash")},
+	Model: &ish.ModelConfig{Providers: []ish.ModelProvider{
+		{Provider: new(ish.ProviderKindOpenaiChat), Model: new("gpt-4o-mini")},
+		{Provider: new(ish.ProviderKindAnthropic), Model: new("claude-sonnet-4-6")},
+		{Provider: new(ish.ProviderKindGemini), Model: new("gemini-2.5-flash")},
 	}},
 	SystemPrompt: new("Be concise."),
 	UserPrompt:   new("Explain failover cascades in one sentence."),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+if response.Content != nil {
+	fmt.Println(*response.Content)
+}
 ```
 
 </TabItem>
@@ -138,9 +138,9 @@ var response = client.AgentRun(new AgentRunRequest
     {
         Providers =
         [
-            new ModelConfigProvidersItem { Provider = "openai_chat", Model = "gpt-4o-mini" },
-            new ModelConfigProvidersItem { Provider = "anthropic", Model = "claude-sonnet-4-6" },
-            new ModelConfigProvidersItem { Provider = "gemini", Model = "gemini-2.5-flash" },
+            new ModelProvider { Provider = "openai_chat", Model = "gpt-4o-mini" },
+            new ModelProvider { Provider = "anthropic", Model = "claude-sonnet-4-6" },
+            new ModelProvider { Provider = "gemini", Model = "gemini-2.5-flash" },
         ],
     },
     SystemPrompt = "Be concise.",
@@ -157,15 +157,15 @@ import io.github.ishharness.*;
 import java.util.List;
 
 var model = new ModelConfig().withProviders(List.of(
-    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.OPENAI_CHAT).withModel("gpt-4o-mini"),
-    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.ANTHROPIC).withModel("claude-sonnet-4-6"),
-    new ModelConfigProvidersItem().withProvider(ModelConfigProvidersItemProvider.GEMINI).withModel("gemini-2.5-flash")));
+    new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini"),
+    new ModelProvider().withProvider(ProviderKind.ANTHROPIC).withModel("claude-sonnet-4-6"),
+    new ModelProvider().withProvider(ProviderKind.GEMINI).withModel("gemini-2.5-flash")));
 var request = new AgentRunRequest()
     .withAgentName("assistant")
     .withModel(model)
     .withSystemPrompt("Be concise.")
     .withUserPrompt("Explain failover cascades in one sentence.");
-System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 ```
 
 </TabItem>
@@ -186,7 +186,7 @@ asynchronous constructor:
 | Python | `ModelHandler.blocking(generate)` or `ModelHandler.asynchronous(generate)`; `generate` receives a `HostModelRequest`, a `ModelChunks`, and a `Cancellation` |
 | TypeScript | `ModelHandler.blocking(fn)` or `ModelHandler.asynchronous(fn)` as `handlers.model` |
 | Rust | `ModelHandler::blocking(closure)` or `ModelHandler::asynchronous(closure)` as `AgentHandlers { model: Some(...) }` |
-| Go | `ish.BlockingModelHandler(fn)` or `ish.AsynchronousModelHandler(fn)` as `AgentHandlers.Model` |
+| Go | `ish.ModelHandler{}.Blocking(fn)` or `ish.ModelHandler{}.Asynchronous(fn)` as `AgentHandlers.Model` |
 | C# | `ModelHandler.Blocking(fn)` or `ModelHandler.Asynchronous(fn)` as `AgentHandlers.Model` |
 | Java | `ModelHandler.blocking(fn)` or `ModelHandler.asynchronous(fn)` through `AgentHandlers.withModel(...)` |
 
@@ -214,10 +214,6 @@ print(response.content)
 import { ModelHandler } from "ish-harness";
 
 const handlers = {
-  tools: [],
-  workflows: [],
-  hostSubagents: [],
-  hostPersistence: {},
   model: ModelHandler.blocking(() => ({ content: "Fixed test response" })),
 };
 const response = client.agentRun({ agent_name: "tester", user_prompt: "Check pipeline" }, handlers);
@@ -243,8 +239,8 @@ let request = AgentRunRequest {
     ..Default::default()
 };
 let response = client.agent_run(request, handlers, None)?;
-assert_eq!(response.content, "Fixed test response");
-println!("{}", response.content);
+assert_eq!(response.content.as_deref(), Some("Fixed test response"));
+println!("{}", response.content.unwrap_or_default());
 ```
 
 </TabItem>
@@ -252,26 +248,25 @@ println!("{}", response.content);
 
 ```go
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-model := ish.BlockingModelHandler(func(ctx context.Context, request ish.HostModelRequest, chunks *ish.ModelChunks) (ish.ModelResponse, error) {
+model := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, chunks *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
 	return ish.ModelResponse{Content: new("Fixed test response")}, nil
 })
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:  new("tester"),
 	UserPrompt: new("Check pipeline"),
-}, ish.AgentHandlers{Model: &model})
+}, ish.AgentHandlers{Model: &model}, nil)
 if err != nil {
 	panic(err)
 }
-if response.Content != "Fixed test response" {
+if response.Content == nil || *response.Content != "Fixed test response" {
 	panic("unexpected response")
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -299,8 +294,8 @@ var handlers = new AgentHandlers()
     .withModel(ModelHandler.blocking((request, chunks, cancel) -> new ModelResponse().withContent("Fixed test response")));
 var request = new AgentRunRequest().withAgentName("tester").withUserPrompt("Check pipeline");
 var response = client.agentRun(request, handlers, null);
-if (!"Fixed test response".equals(response.content())) throw new IllegalStateException("unexpected response");
-System.out.println(response.content());
+if (!"Fixed test response".equals(response.getContent())) throw new IllegalStateException("unexpected response");
+System.out.println(response.getContent());
 ```
 
 </TabItem>
@@ -319,6 +314,6 @@ model, `base_url`, and `api_key` as defaults. Questions are tagged JSON objects:
 - `{type: "choice", name, instructions, choices: string[]}`
 - `{type: "score", name, instructions, levels: string[]}`
 
-Do not use the former `single_select` / `options` shape. See
+See
 [the integration examples](../integrations/models#decisions-api-modeldecide)
 for all six language snippets.

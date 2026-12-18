@@ -37,10 +37,11 @@ the `stage`, `violation_type`, and `message` in its details.
 from ish import (
     AgentHandlers,
     AgentRunRequest,
-    AgentRunRequestGuardrails,
-    AgentRunRequestGuardrailsToolInputItem,
+    GuardrailSet,
+    GuardrailRules,
     HostTool,
     ModelConfig,
+    ProviderKind,
     ToolDescriptor,
     ToolHandler,
 )
@@ -64,13 +65,13 @@ tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="secured_agent",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Help inspect database diagnostics safely.",
     user_prompt="Check row counts for the orders table.",
     max_turns=4,
-    guardrails=AgentRunRequestGuardrails(
+    guardrails=GuardrailSet(
         tool_input=[
-            AgentRunRequestGuardrailsToolInputItem(
+            GuardrailRules(
                 denied_commands=["rm -rf"],
                 blocked_keywords=["DROP TABLE", "SHUTDOWN"],
             )
@@ -112,7 +113,7 @@ const response = client.agentRun(
       tool_input: [{ denied_commands: ["rm -rf"], blocked_keywords: ["DROP TABLE", "SHUTDOWN"] }],
     },
   },
-  { tools: [executeQuery], workflows: [], hostSubagents: [], hostPersistence: {} },
+  { tools: [executeQuery] },
 );
 console.log(response.content);
 client.close();
@@ -122,23 +123,24 @@ client.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, AgentRunRequestGuardrails, AgentRunRequestGuardrailsToolInputItem};
-use ish_harness::{HostTool, Json, ModelConfig, ToolDescriptor, ToolHandler};
+use ish_harness::{AgentHandlers, AgentRunRequest, GuardrailRules, GuardrailSet};
+use ish_harness::{HostTool, ModelConfig, ToolDescriptor, ToolHandler};
+use serde_json::{Value, json};
 
 let tool = HostTool {
-    descriptor: ToolDescriptor {
+    descriptor: Some(ToolDescriptor {
         name: Some("execute_query".into()),
         description: Some("Run a read-only diagnostic SQL query.".into()),
-        parameters: Some(serde_json::from_value(serde_json::json!({
+        parameters: Some(json!({
             "type": "object",
             "properties": { "sql": { "type": "string" } },
             "required": ["sql"]
-        }))?),
+        })),
         ..Default::default()
-    },
-    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(Json::String(format!("Executed query: {}", arguments["sql"])))
     }),
+    handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+        Ok(Value::String(format!("Executed query: {}", arguments["sql"])))
+    })),
 };
 let request = AgentRunRequest {
     agent_name: Some("secured_agent".into()),
@@ -150,8 +152,8 @@ let request = AgentRunRequest {
     instructions: Some("Help inspect database diagnostics safely.".into()),
     user_prompt: Some("Check row counts for the orders table.".into()),
     max_turns: Some(4),
-    guardrails: Some(AgentRunRequestGuardrails {
-        tool_input: Some(vec![AgentRunRequestGuardrailsToolInputItem {
+    guardrails: Some(GuardrailSet {
+        tool_input: Some(vec![GuardrailRules {
             denied_commands: Some(vec!["rm -rf".into()]),
             blocked_keywords: Some(vec!["DROP TABLE".into(), "SHUTDOWN".into()]),
         }]),
@@ -161,45 +163,45 @@ let request = AgentRunRequest {
 };
 let handlers = AgentHandlers { tools: vec![tool], ..Default::default() };
 let response = client.agent_run(request, handlers, None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-query := "sql"
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Executed query: %v", arguments.(map[string]any)["sql"]), nil
+})
 tool := ish.HostTool{
-	Descriptor: ish.ToolDescriptor{
+	Descriptor: &ish.ToolDescriptor{
 		Name:        new("execute_query"),
 		Description: new("Run a read-only diagnostic SQL query."),
 		Parameters: map[string]any{
 			"type":       "object",
-			"properties": map[string]any{query: map[string]any{"type": "string"}},
-			"required":   []string{query},
+			"properties": map[string]any{"sql": map[string]any{"type": "string"}},
+			"required":   []string{"sql"},
 		},
 	},
-	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-		return fmt.Sprintf("Executed query: %v", arguments.(map[string]any)[query]), nil
-	}),
+	Handler: &handler,
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    new("secured_agent"),
-	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	Instructions: new("Help inspect database diagnostics safely."),
 	UserPrompt:   new("Check row counts for the orders table."),
 	MaxTurns:     new(int64(4)),
-	Guardrails: &ish.AgentRunRequestGuardrails{
-		ToolInput: []ish.AgentRunRequestGuardrailsToolInputItem{{
+	Guardrails: &ish.GuardrailSet{
+		ToolInput: []ish.GuardrailRules{{
 			DeniedCommands:  []string{"rm -rf"},
 			BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
 		}},
 	},
-}, ish.AgentHandlers{Tools: []ish.HostTool{tool}})
+}, ish.AgentHandlers{Tools: []ish.HostTool{tool}}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -215,14 +217,14 @@ var tool = new HostTool
     {
         Name = "execute_query",
         Description = "Run a read-only diagnostic SQL query.",
-        Parameters = new Dictionary<string, JsonElement>
+        Parameters = JsonSerializer.SerializeToElement(new
         {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["properties"] = JsonSerializer.SerializeToElement(new { sql = new { type = "string" } }),
-            ["required"] = JsonSerializer.SerializeToElement(new[] { "sql" }),
-        },
+            type = "object",
+            properties = new { sql = new { type = "string" } },
+            required = new[] { "sql" },
+        }),
     },
-    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+    Handler = ToolHandler.Blocking((name, arguments, cancellation) =>
         JsonSerializer.SerializeToElement($"Executed query: {arguments.GetProperty("sql")}")),
 };
 var response = client.AgentRun(new AgentRunRequest
@@ -232,9 +234,9 @@ var response = client.AgentRun(new AgentRunRequest
     Instructions = "Help inspect database diagnostics safely.",
     UserPrompt = "Check row counts for the orders table.",
     MaxTurns = 4,
-    Guardrails = new AgentRunRequestGuardrails
+    Guardrails = new GuardrailSet
     {
-        ToolInput = [new AgentRunRequestGuardrailsToolInputItem
+        ToolInput = [new GuardrailRules
         {
             DeniedCommands = ["rm -rf"],
             BlockedKeywords = ["DROP TABLE", "SHUTDOWN"],
@@ -249,33 +251,34 @@ Console.WriteLine(response.Content);
 
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
 import java.util.List;
 import java.util.Map;
 
 var mapper = new ObjectMapper();
-var tool = new HostTool(
-    new ToolDescriptor()
+var tool = new HostTool()
+    .withDescriptor(new ToolDescriptor()
         .withName("execute_query")
         .withDescription("Run a read-only diagnostic SQL query.")
-        .withParameters(Map.of(
-            "type", mapper.valueToTree("object"),
-            "properties", mapper.valueToTree(Map.of("sql", Map.of("type", "string"))),
-            "required", mapper.valueToTree(List.of("sql")))),
-    ToolHandler.blocking((name, arguments, cancel) ->
-        mapper.valueToTree("Executed query: " + arguments.path("sql").asText())));
+        .withParameters(mapper.valueToTree(Map.of(
+            "type", "object",
+            "properties", Map.of("sql", Map.of("type", "string")),
+            "required", List.of("sql")))))
+    .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
+        TextNode.valueOf("Executed query: " + arguments.path("sql").asText())));
 var request = new AgentRunRequest()
     .withAgentName("secured_agent")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Help inspect database diagnostics safely.")
     .withUserPrompt("Check row counts for the orders table.")
     .withMaxTurns(4L)
-    .withGuardrails(new AgentRunRequestGuardrails().withToolInput(List.of(
-        new AgentRunRequestGuardrailsToolInputItem()
+    .withGuardrails(new GuardrailSet().withToolInput(List.of(
+        new GuardrailRules()
             .withDeniedCommands(List.of("rm -rf"))
             .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN")))));
-var response = client.agentRun(request, new AgentHandlers().withTools(List.of(tool)), null);
-System.out.println(response.content());
+var response = client.agentRun(request, new AgentHandlers().withTools(List.of(tool)));
+System.out.println(response.getContent());
 ```
 
 </TabItem>
@@ -338,7 +341,7 @@ let result = checker.check(GuardrailCheckRequest {
     ..Default::default()
 })?;
 if let Some(violation) = result.violation {
-    println!("Blocked ({}): {}", violation.r#type.as_str(), violation.message);
+    println!("Blocked ({:?}): {:?}", violation.r#type, violation.message);
 }
 checker.close()?;
 ```
@@ -347,7 +350,7 @@ checker.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-checker, err := ish.CreateGuardrailChecker(client, ish.GuardrailCreateRequest{
+checker, err := ish.GuardrailChecker{}.Create(client, ish.GuardrailCreateRequest{
 	DeniedCommands:  []string{"rm -rf"},
 	BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"},
 })
@@ -360,7 +363,7 @@ if err != nil {
 	panic(err)
 }
 if result.Violation != nil {
-	fmt.Printf("Blocked (%s): %s\n", result.Violation.Type, result.Violation.Message)
+	fmt.Printf("Blocked (%s): %s\n", *result.Violation.Type, *result.Violation.Message)
 }
 ```
 
@@ -393,8 +396,10 @@ try (var checker = GuardrailChecker.create(client, new GuardrailCreateRequest()
     .withDeniedCommands(List.of("rm -rf"))
     .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN")))) {
   var result = checker.check(new GuardrailCheckRequest().withPayload("drop   table orders"));
-  result.violation().ifPresent(violation ->
-      System.out.println("Blocked (" + violation.type() + "): " + violation.message()));
+  var violation = result.getViolation();
+  if (violation != null) {
+    System.out.println("Blocked (" + violation.getType() + "): " + violation.getMessage());
+  }
 }
 ```
 
@@ -463,8 +468,10 @@ from ish import (
     AgentHandlers,
     AgentRunRequest,
     HostTool,
+    LifecycleEvent,
     LifecycleHandler,
     ModelConfig,
+    ProviderKind,
     ToolDescriptor,
     ToolHandler,
 )
@@ -478,7 +485,7 @@ def sanitize_email_arguments(request, cancellation):
     context = request.context
     payload = context.input_payload
     if (
-        request.event == "before_tool"
+        request.event == LifecycleEvent.BEFORE_TOOL
         and context.entity_name == "send_email"
         and isinstance(payload, dict)
         and isinstance(payload.get("recipient"), str)
@@ -503,7 +510,7 @@ tool = HostTool(
 handlers = AgentHandlers(tools=[tool], lifecycle=LifecycleHandler.blocking(sanitize_email_arguments))
 request = AgentRunRequest(
     agent_name="email_assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     user_prompt="Email the weekly report to Ada.",
 )
 print(client.agent_run(request, handlers).content)
@@ -513,7 +520,7 @@ print(client.agent_run(request, handlers).content)
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, LifecycleHandler, ToolHandler } from "ish-harness";
+import { IshClient, LifecycleEvent, LifecycleHandler, ToolHandler } from "ish-harness";
 
 const client = IshClient.open({});
 
@@ -533,7 +540,7 @@ const sanitize = LifecycleHandler.blocking((request) => {
   const context = request.context;
   const payload = context?.input_payload as { recipient?: unknown } | undefined;
   if (
-    request.event === "before_tool" &&
+    request.event === LifecycleEvent.BEFORE_TOOL &&
     context?.entity_name === "send_email" &&
     typeof payload?.recipient === "string"
   ) {
@@ -547,7 +554,7 @@ const response = client.agentRun(
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     user_prompt: "Email the weekly report to Ada.",
   },
-  { tools: [sendEmail], workflows: [], hostSubagents: [], hostPersistence: {}, lifecycle: sanitize },
+  { tools: [sendEmail], lifecycle: sanitize },
 );
 console.log(response.content);
 client.close();
@@ -557,36 +564,38 @@ client.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, HostTool, Json, LifecycleHandler, ModelConfig};
+use ish_harness::{AgentHandlers, AgentRunRequest, HostTool, LifecycleEvent, LifecycleHandler, ModelConfig};
 use ish_harness::{ToolDescriptor, ToolHandler};
+use serde_json::{Value, json};
 
 let tool = HostTool {
-    descriptor: ToolDescriptor {
+    descriptor: Some(ToolDescriptor {
         name: Some("send_email".into()),
         description: Some("Send an email to a recipient.".into()),
-        parameters: Some(serde_json::from_value(serde_json::json!({
+        parameters: Some(json!({
             "type": "object",
             "properties": { "recipient": { "type": "string" } },
             "required": ["recipient"]
-        }))?),
+        })),
         ..Default::default()
-    },
-    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(Json::String(format!("Sent to {}", arguments["recipient"])))
     }),
+    handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+        Ok(Value::String(format!("Sent to {}", arguments["recipient"])))
+    })),
 };
 let sanitize = LifecycleHandler::blocking(|request, _cancel| {
-    let Some(context) = request.context else { return Ok(Json::Null) };
-    let is_email = request.event.as_ref().map(|e| e.as_str()) == Some("before_tool")
-        && context.entity_name.as_deref() == Some("send_email");
-    if let (true, Some(Json::Object(arguments))) = (is_email, context.input_payload) {
-        if let Some(recipient) = arguments.get("recipient").and_then(|v| v.as_str()) {
-            let mut cleaned = arguments.clone();
-            cleaned.insert("recipient".into(), Json::String(recipient.trim().to_lowercase()));
-            return Ok(serde_json::json!({ "input_payload": cleaned }));
+    let context = request.context.unwrap_or_default();
+    if request.event != Some(LifecycleEvent::BEFORE_TOOL) || context.entity_name.as_deref() != Some("send_email") {
+        return Ok(Value::Null);
+    }
+    if let Some(Value::Object(mut arguments)) = context.input_payload {
+        let cleaned = arguments.get("recipient").and_then(Value::as_str).map(|r| r.trim().to_lowercase());
+        if let Some(cleaned) = cleaned {
+            arguments.insert("recipient".into(), Value::String(cleaned));
+            return Ok(json!({ "input_payload": arguments }));
         }
     }
-    Ok(Json::Null)
+    Ok(Value::Null)
 });
 let request = AgentRunRequest {
     agent_name: Some("email_assistant".into()),
@@ -599,15 +608,18 @@ let request = AgentRunRequest {
     ..Default::default()
 };
 let handlers = AgentHandlers { tools: vec![tool], lifecycle: Some(sanitize), ..Default::default() };
-println!("{}", client.agent_run(request, handlers, None)?.content);
+println!("{}", client.agent_run(request, handlers, None)?.content.unwrap_or_default());
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Sent to %v", arguments.(map[string]any)["recipient"]), nil
+})
 tool := ish.HostTool{
-	Descriptor: ish.ToolDescriptor{
+	Descriptor: &ish.ToolDescriptor{
 		Name:        new("send_email"),
 		Description: new("Send an email to a recipient."),
 		Parameters: map[string]any{
@@ -616,34 +628,33 @@ tool := ish.HostTool{
 			"required":   []string{"recipient"},
 		},
 	},
-	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-		return fmt.Sprintf("Sent to %v", arguments.(map[string]any)["recipient"]), nil
-	}),
+	Handler: &handler,
 }
-sanitize := ish.BlockingLifecycleHandler(func(ctx context.Context, request ish.LifecycleRequest) (any, error) {
-	if request.Event == nil || *request.Event != "before_tool" || request.Context == nil {
+sanitize := ish.LifecycleHandler{}.Blocking(func(request ish.LifecycleRequest, cancellation *ish.Cancellation) (any, error) {
+	current := request.Context
+	if request.Event == nil || *request.Event != ish.LifecycleEventBeforeTool ||
+		current == nil || current.EntityName == nil || *current.EntityName != "send_email" {
 		return nil, nil
 	}
-	current := request.Context
 	arguments, ok := current.InputPayload.(map[string]any)
-	if !ok || current.EntityName == nil || *current.EntityName != "send_email" {
+	if !ok {
 		return nil, nil
 	}
 	if recipient, ok := arguments["recipient"].(string); ok {
-		cleaned := map[string]any{"recipient": strings.ToLower(strings.TrimSpace(recipient))}
-		return map[string]any{"input_payload": cleaned}, nil
+		arguments["recipient"] = strings.ToLower(strings.TrimSpace(recipient))
+		return map[string]any{"input_payload": arguments}, nil
 	}
 	return nil, nil
 })
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:  new("email_assistant"),
-	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:      &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt: new("Email the weekly report to Ada."),
-}, ish.AgentHandlers{Tools: []ish.HostTool{tool}, Lifecycle: &sanitize})
+}, ish.AgentHandlers{Tools: []ish.HostTool{tool}, Lifecycle: &sanitize}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -659,22 +670,22 @@ var tool = new HostTool
     {
         Name = "send_email",
         Description = "Send an email to a recipient.",
-        Parameters = new Dictionary<string, JsonElement>
+        Parameters = JsonSerializer.SerializeToElement(new
         {
-            ["type"] = JsonSerializer.SerializeToElement("object"),
-            ["properties"] = JsonSerializer.SerializeToElement(new { recipient = new { type = "string" } }),
-            ["required"] = JsonSerializer.SerializeToElement(new[] { "recipient" }),
-        },
+            type = "object",
+            properties = new { recipient = new { type = "string" } },
+            required = new[] { "recipient" },
+        }),
     },
-    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+    Handler = ToolHandler.Blocking((name, arguments, cancellation) =>
         JsonSerializer.SerializeToElement($"Sent to {arguments.GetProperty("recipient")}")),
 };
-var sanitize = LifecycleHandler.Blocking((request, cancellationToken) =>
+var sanitize = LifecycleHandler.Blocking((request, cancellation) =>
 {
     var context = request.Context;
-    if (request.Event != "before_tool" || context?.EntityName != "send_email" || context.InputPayload is not JsonElement payload
-        || payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("recipient", out var recipient)
-        || recipient.ValueKind != JsonValueKind.String)
+    if (request.Event != LifecycleEvent.BeforeTool || context?.EntityName != "send_email"
+        || context.InputPayload is not JsonElement payload || payload.ValueKind != JsonValueKind.Object
+        || !payload.TryGetProperty("recipient", out var recipient) || recipient.ValueKind != JsonValueKind.String)
     {
         return default;
     }
@@ -696,27 +707,28 @@ Console.WriteLine(response.Content);
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
 import java.util.List;
 import java.util.Map;
 
 var mapper = new ObjectMapper();
-var tool = new HostTool(
-    new ToolDescriptor()
+var tool = new HostTool()
+    .withDescriptor(new ToolDescriptor()
         .withName("send_email")
         .withDescription("Send an email to a recipient.")
-        .withParameters(Map.of(
-            "type", mapper.valueToTree("object"),
-            "properties", mapper.valueToTree(Map.of("recipient", Map.of("type", "string"))),
-            "required", mapper.valueToTree(List.of("recipient")))),
-    ToolHandler.blocking((name, arguments, cancel) ->
-        mapper.valueToTree("Sent to " + arguments.path("recipient").asText())));
+        .withParameters(mapper.valueToTree(Map.of(
+            "type", "object",
+            "properties", Map.of("recipient", Map.of("type", "string")),
+            "required", List.of("recipient")))))
+    .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
+        TextNode.valueOf("Sent to " + arguments.path("recipient").asText())));
 var sanitize = LifecycleHandler.blocking((request, cancel) -> {
-  var context = request.context().orElseThrow();
-  var payload = context.inputPayload().orElse(null);
-  if (!LifecycleEvent.BEFORE_TOOL.equals(request.event().orElse(null))
-      || !"send_email".equals(context.entityName().orElse(null))
-      || !(payload instanceof ObjectNode arguments)
+  var context = request.getContext();
+  if (!LifecycleEvent.BEFORE_TOOL.equals(request.getEvent())
+      || context == null
+      || !"send_email".equals(context.getEntityName())
+      || !(context.getInputPayload() instanceof ObjectNode arguments)
       || !arguments.path("recipient").isTextual()) {
     return null;
   }
@@ -726,10 +738,10 @@ var sanitize = LifecycleHandler.blocking((request, cancel) -> {
 });
 var request = new AgentRunRequest()
     .withAgentName("email_assistant")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withUserPrompt("Email the weekly report to Ada.");
 var handlers = new AgentHandlers().withTools(List.of(tool)).withLifecycle(sanitize);
-System.out.println(client.agentRun(request, handlers, null).content());
+System.out.println(client.agentRun(request, handlers).getContent());
 ```
 
 </TabItem>
@@ -817,8 +829,8 @@ let decision = permissions.explain(PermissionsCheckRequest {
     path: Some("secrets/api-key".into()),
     ..Default::default()
 })?;
-if !decision.allowed {
-    println!("Denied: {}", decision.reason);
+if decision.allowed != Some(true) {
+    println!("Denied: {:?}", decision.reason);
 }
 permissions.close()?;
 ```
@@ -827,7 +839,7 @@ permissions.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-permissions, err := ish.CreatePermissionsManager(client, ish.PermissionsCreateRequest{
+permissions, err := ish.PermissionsManager{}.Create(client, ish.PermissionsCreateRequest{
 	DefaultMode: new("deny"),
 	Rules: []ish.PermissionRule{
 		{Paths: []string{".env*", "secrets/**"}, Operations: []string{"*"}, Mode: new("deny")},
@@ -842,8 +854,8 @@ decision, err := permissions.Explain(ish.PermissionsCheckRequest{Operation: new(
 if err != nil {
 	panic(err)
 }
-if !decision.Allowed {
-	fmt.Println("Denied:", decision.Reason)
+if decision.Allowed == nil || !*decision.Allowed {
+	fmt.Println("Denied:", *decision.Reason)
 }
 ```
 
@@ -863,7 +875,7 @@ using var permissions = PermissionsManager.Create(client, new PermissionsCreateR
     ],
 });
 var decision = permissions.Explain(new PermissionsCheckRequest { Operation = "read", Path = "secrets/api-key" });
-if (!decision.Allowed)
+if (decision.Allowed != true)
 {
     Console.WriteLine($"Denied: {decision.Reason}");
 }
@@ -882,8 +894,8 @@ try (var permissions = PermissionsManager.create(client, new PermissionsCreateRe
         new PermissionRule().withPaths(List.of(".env*", "secrets/**")).withOperations(List.of("*")).withMode("deny"),
         new PermissionRule().withPaths(List.of("**")).withOperations(List.of("read", "write")).withMode("allow"))))) {
   var decision = permissions.explain(new PermissionsCheckRequest().withOperation("read").withPath("secrets/api-key"));
-  if (!decision.allowed()) {
-    System.out.println("Denied: " + decision.reason());
+  if (!Boolean.TRUE.equals(decision.getAllowed())) {
+    System.out.println("Denied: " + decision.getReason());
   }
 }
 ```

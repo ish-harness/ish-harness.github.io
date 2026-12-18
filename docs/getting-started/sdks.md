@@ -24,7 +24,7 @@ Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 
 ## Install a release
 
-The current SDK release is **0.1.6**. Registry versions can differ while a
+The current SDK release is **0.1.7**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -32,35 +32,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.1.6
+pip install ish-harness==0.1.7
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.1.6
+npm install ish-harness@0.1.7
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.1.6
+cargo add ish-harness@0.1.7
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.1.6
+go get github.com/ish-harness/ish-harness/sdks/go@v0.1.7
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.1.6
+dotnet add package Ish.Harness --version 0.1.7
 ```
 
   </TabItem>
@@ -70,7 +70,7 @@ dotnet add package Ish.Harness --version 0.1.6
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.6</version>
+  <version>0.1.7</version>
 </dependency>
 ```
 
@@ -105,17 +105,22 @@ on macOS, `libish_core.so` on Linux, and `ish_core.dll` on Windows.
 | TypeScript | Bundled in the npm package |
 | C# | Bundled in the NuGet package as a runtime asset |
 | Java | Bundled in the jar and extracted on first load |
-| Go | Not bundled: build it and set `ISH_NATIVE_LIBRARY` |
+| Go | Embedded in a per-platform Go module that `go get` fetches for your platform, extracted to a cache file on first load |
 
 The bundled builds cover Linux x86-64, Linux ARM64, macOS ARM64, and Windows
-x86-64. On any other platform, build the library from source. Setting
-`ISH_NATIVE_LIBRARY` always overrides the bundled copy.
+x86-64. On any other platform, build the library from source and set
+`ISH_NATIVE_LIBRARY`. Every non-Rust SDK looks for the library in the same order: an
+explicit path in `ClientOptions`, then `ISH_NATIVE_LIBRARY`, then the bundled
+copy, then the system loader.
 
 ## Build from a source checkout
 
 Run these commands from the root of the
-[runtime repository](https://github.com/ish-harness/ish-harness). Each one
-builds `ish-core` and points the SDK at the result.
+[runtime repository](https://github.com/ish-harness/ish-harness). The SDK sources
+are not committed: `python3 sdks/generator/generate.py` writes them (it needs only
+Python 3, `gofmt`, and `rustfmt`), so run it once after cloning and again after
+you change a Rust operation. Each block below then builds `ish-core` and points
+the SDK at the result.
 
 On Linux, use `libish_core.so` in place of `libish_core.dylib`. On Windows,
 use `ish_core.dll` and set the environment variable in your shell.
@@ -124,10 +129,11 @@ use `ish_core.dll` and set the environment variable in your shell.
   <TabItem value="python" label="Python" default>
 
 ```bash
+python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$(pwd)/target/release/libish_core.dylib"
 uv sync --locked --directory sdks/python --extra dev
-uv run --directory sdks/python python -c "import ish; print(ish.crypto_info())"
+uv run --directory sdks/python python -c "import ish; print(ish.IshClient.open(ish.ClientOptions()).crypto_info(ish.CryptoInfoRequest()))"
 ```
 
 A source checkout has no bundled library, so `import ish` needs
@@ -137,6 +143,7 @@ A source checkout has no bundled library, so `import ish` needs
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
+python3 sdks/generator/generate.py
 cd sdks/typescript
 npm ci
 npm run build:native
@@ -159,6 +166,7 @@ cargo run -p ish-core --example basic_agent
   <TabItem value="go" label="Go">
 
 ```bash
+python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$(pwd)/target/release/libish_core.dylib"
 go -C sdks/go vet ./...
@@ -169,6 +177,7 @@ go -C sdks/go test ./tests/
   <TabItem value="csharp" label="C#">
 
 ```bash
+python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$(pwd)/target/release/libish_core.dylib"
 dotnet build sdks/csharp/Ish.Harness.csproj
@@ -178,6 +187,7 @@ dotnet build sdks/csharp/Ish.Harness.csproj
   <TabItem value="java" label="Java">
 
 ```bash
+python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$(pwd)/target/release/libish_core.dylib"
 cd sdks/java && mvn test
@@ -201,11 +211,29 @@ setup for that language:
 - [C# SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
-Every SDK changed its public API in 0.1.3 and 0.1.4. If you are upgrading, the
-[changelog](../changelog) lists the renamed and removed names. 0.1.6 mostly
-changes behavior, not names: every SDK now raises Rust's own error for an invalid
-argument. It removes only the `BlockingCallInAsyncContext` error type and the
-`host.blocking_call_in_async_context` operation.
+If you are upgrading from an earlier release, the [changelog](../changelog)
+lists the names each release renamed or removed.
+
+## What differs between the SDKs
+
+Only how a call is written. Every type name, member, operation, default, result,
+error code, and error message comes from the Rust core and is the same in all
+six SDKs. The differences are a bounded host-ergonomics layer, listed in full in
+the [host-ergonomics table](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
+of the SDK README. The ones you meet first:
+
+| Area | Python | TypeScript | Rust | Go | C# | Java |
+| --- | --- | --- | --- | --- | --- | --- |
+| Building a request | keyword arguments | object literals | `Option` fields with `..Default::default()` | pointer fields | object initializers | `new T().withX(...)` |
+| Async form | `async`/`await` | `Promise` | `async fn` (Tokio) | `*Future[T]` with `Wait()` | `Task<T>` | `CompletableFuture<T>` |
+| Errors | exception subclasses | `Error` subclasses | `Error` with typed conversion | wrapper structs, checked with `errors.As` | exception subclasses | exception subclasses |
+| Large integers | `int` | `number`, or `bigint` above 2^53 | `i64` or `Number` | `int64` or `*big.Int` | `long` or `Number` | `Long` or `BigInteger` |
+| Cleanup | `with` / `async with` | `using` / `Symbol.dispose` | `Drop` | `defer Close()` | `using` | try-with-resources |
+
+In every SDK an unset request member is not sent, and Rust answers
+`invalid_argument` when a required member is missing. `Cancellation.wait`
+returns a `Promise` in TypeScript and blocks elsewhere. Anything not in the
+host-ergonomics table is treated as a bug, not as a language idiom.
 
 ## Advanced details
 

@@ -22,12 +22,12 @@ with a short note. The original result remains available to tools that need it.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 response = client.agent_run(
     AgentRunRequest(
         agent_name="log_reader",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         system_prompt="Inspect logs and report the relevant findings.",
         user_prompt="Review the latest logs.",
         context_offload={"max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800},
@@ -60,7 +60,7 @@ const response = client.agentRun(
     tombstone_observations: true,
     tombstone_threshold: 150,
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(response.content);
 client.close();
@@ -92,15 +92,15 @@ let response = client.agent_run(
     AgentHandlers::default(),
     None,
 )?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-provider := ish.ModelConfigProviderOpenaiChat
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider := ish.ProviderKindOpenaiChat
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    new("log_reader"),
 	Model:        &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
 	SystemPrompt: new("Inspect logs and report the relevant findings."),
@@ -115,11 +115,11 @@ response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
 	VirtualizeThreshold:   new(int64(600)),
 	TombstoneObservations: new(true),
 	TombstoneThreshold:    new(int64(150)),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
   </TabItem>
@@ -153,7 +153,7 @@ import io.github.ishharness.*;
 
 var response = client.agentRun(new AgentRunRequest()
     .withAgentName("log_reader")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withSystemPrompt("Inspect logs and report the relevant findings.")
     .withUserPrompt("Review the latest logs.")
     .withContextOffload(new ObjectMapper().createObjectNode()
@@ -164,7 +164,7 @@ var response = client.agentRun(new AgentRunRequest()
     .withVirtualizeThreshold(600L)
     .withTombstoneObservations(true)
     .withTombstoneThreshold(150L), new AgentHandlers(), null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>

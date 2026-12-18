@@ -16,14 +16,14 @@ The integration layer connects agents to external models, tools, sandboxes, dura
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore, WalMode, ProviderKind
 from ish import Sandbox, SandboxCreateRequest, SandboxToolsRequest
 
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.db", mode="DiskSync"))
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.db", mode=WalMode(WalMode.DISK_SYNC)))
 request = AgentRunRequest(
     agent_name="workspace_assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Inspect workspace files and summarize changes.",
     user_prompt="List files in the workspace.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
@@ -40,7 +40,7 @@ sandbox.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { PersistenceStore, Sandbox } from "ish-harness";
+import { AgentHandlers, PersistenceStore, Sandbox } from "ish-harness";
 
 const sandbox = Sandbox.create(
   client,
@@ -50,7 +50,7 @@ const store = PersistenceStore.create(
   client,
   { path: "./data/traces.db", mode: "DiskSync" },
 );
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = new AgentHandlers();
 const response = client.agentRun({
   agent_name: "workspace_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -84,13 +84,13 @@ let request = AgentRunRequest {
     model: Some(ModelConfig { provider: Some("openai_chat".into()), name: Some("gpt-4o-mini".into()), ..Default::default() }),
     instructions: Some("Inspect workspace files and summarize changes.".into()),
     user_prompt: Some("List files in the workspace.".into()),
-    tools: Some(serde_json::from_value(serde_json::to_value(tools)?)?),
+    tools,
     persistence_handle: Some(store.handle_id()?.to_string()),
     max_turns: Some(4),
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 store.close()?;
 sandbox.close()?;
 ```
@@ -100,21 +100,19 @@ sandbox.close()?;
 
 ```go
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
+sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 if err != nil {
 	panic(err)
 }
 defer sandbox.Close()
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/traces.db"),
-	Mode: new(ish.PersistenceCreateRequestModeDiskSync),
+	Mode: new(ish.WalModeDiskSync),
 })
 if err != nil {
 	panic(err)
@@ -125,31 +123,24 @@ listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
-raw, err := json.Marshal(listed.Tools)
-if err != nil {
-	panic(err)
-}
-var tools []ish.ToolDescriptor
-if err := json.Unmarshal(raw, &tools); err != nil {
-	panic(err)
-}
+tools := listed.Tools
 handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:         new("workspace_assistant"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	Instructions:      new("Inspect workspace files and summarize changes."),
 	UserPrompt:        new("List files in the workspace."),
 	Tools:             tools,
 	PersistenceHandle: &handle,
 	MaxTurns:          new(int64(4)),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -162,7 +153,7 @@ using Ish.Harness;
 using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./workspace" });
 using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/traces.db", Mode = "DiskSync" });
 var listed = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
-var tools = JsonSerializer.Deserialize<List<ToolDescriptor>>(JsonSerializer.Serialize(listed))!;
+var tools = listed;
 var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "workspace_assistant",
@@ -186,19 +177,17 @@ import java.util.List;
 try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"));
      var store = PersistenceStore.create(client, new PersistenceCreateRequest()
          .withPath("./data/traces.db")
-         .withMode(PersistenceCreateRequestMode.DISK_SYNC))) {
-  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).tools().stream()
-      .map(tool -> new ToolDescriptor().withExtra(tool))
-      .toList();
+         .withMode(WalMode.DISK_SYNC))) {
+  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).getTools();
   var request = new AgentRunRequest()
       .withAgentName("workspace_assistant")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withInstructions("Inspect workspace files and summarize changes.")
       .withUserPrompt("List files in the workspace.")
       .withTools(tools)
       .withPersistenceHandle(store.handleId())
       .withMaxTurns(4L);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }
 ```
 

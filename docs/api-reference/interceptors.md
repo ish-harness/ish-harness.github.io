@@ -22,7 +22,7 @@ language sets one `LifecycleHandler` as the `lifecycle` member of the
 | Python | `AgentHandlers(lifecycle=LifecycleHandler.blocking(fn))` (or `.asynchronous(fn)`) |
 | TypeScript | `lifecycle: LifecycleHandler.blocking(fn)` in the handlers object (or `.asynchronous(fn)`) |
 | Rust | `AgentHandlers { lifecycle: Some(LifecycleHandler::blocking(fn)), .. }` (or `::asynchronous(fn)`) |
-| Go | `ish.AgentHandlers{Lifecycle: &handler}` with `ish.BlockingLifecycleHandler(fn)` (or `ish.AsynchronousLifecycleHandler(fn)`) |
+| Go | `ish.AgentHandlers{Lifecycle: &handler}` with `ish.LifecycleHandler{}.Blocking(fn)` (or `.Asynchronous(fn)`) |
 | C# | `new AgentHandlers { Lifecycle = LifecycleHandler.Blocking(fn) }` (or `.Asynchronous(fn)`) |
 | Java | `new AgentHandlers().withLifecycle(LifecycleHandler.blocking(fn))` (or `.asynchronous(fn)`) |
 
@@ -35,7 +35,7 @@ context members to replace.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, LifecycleHandler, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, LifecycleHandler, ModelConfig, ProviderKind
 
 
 def audit_tools(request, cancellation):
@@ -46,7 +46,7 @@ def audit_tools(request, cancellation):
 
 request = AgentRunRequest(
     agent_name="audited_agent",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     user_prompt="Run diagnostics.",
 )
 handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(audit_tools))
@@ -71,7 +71,7 @@ const response = client.agentRun(
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     user_prompt: "Run diagnostics.",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {}, lifecycle: auditTools },
+  { lifecycle: auditTools },
 );
 console.log(response.content);
 ```
@@ -80,15 +80,13 @@ console.log(response.content);
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, Json, LifecycleHandler, ModelConfig};
+use ish_harness::{AgentHandlers, AgentRunRequest, LifecycleEvent, LifecycleHandler, ModelConfig};
 
 let audit_tools = LifecycleHandler::blocking(|request, _cancel| {
-    if request.event.as_ref().map(|e| e.as_str()) == Some("before_tool") {
-        if let Some(context) = &request.context {
-            println!("Calling {:?}", context.entity_name);
-        }
+    if request.event == Some(LifecycleEvent::BEFORE_TOOL) {
+        println!("Calling {:?}", request.context.and_then(|c| c.entity_name));
     }
-    Ok(Json::Null)
+    Ok(serde_json::Value::Null)
 });
 let request = AgentRunRequest {
     agent_name: Some("audited_agent".into()),
@@ -101,28 +99,30 @@ let request = AgentRunRequest {
     ..Default::default()
 };
 let handlers = AgentHandlers { lifecycle: Some(audit_tools), ..Default::default() };
-println!("{}", client.agent_run(request, handlers, None)?.content);
+println!("{}", client.agent_run(request, handlers, None)?.content.unwrap_or_default());
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-auditTools := ish.BlockingLifecycleHandler(func(ctx context.Context, request ish.LifecycleRequest) (any, error) {
-	if request.Event != nil && *request.Event == "before_tool" && request.Context != nil {
+auditTools := ish.LifecycleHandler{}.Blocking(func(request ish.LifecycleRequest, cancellation *ish.Cancellation) (any, error) {
+	if request.Event != nil && *request.Event == ish.LifecycleEventBeforeTool && request.Context != nil && request.Context.EntityName != nil {
 		fmt.Println("Calling", *request.Context.EntityName)
 	}
 	return nil, nil
 })
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:  new("audited_agent"),
-	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:      &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt: new("Run diagnostics."),
-}, ish.AgentHandlers{Lifecycle: &auditTools})
+}, ish.AgentHandlers{Lifecycle: &auditTools}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+if response.Content != nil {
+	fmt.Println(*response.Content)
+}
 ```
 
 </TabItem>
@@ -155,16 +155,16 @@ Console.WriteLine(response.Content);
 import io.github.ishharness.*;
 
 var auditTools = LifecycleHandler.blocking((request, cancel) -> {
-  if (LifecycleEvent.BEFORE_TOOL.equals(request.event().orElse(null))) {
-    System.out.println("Calling " + request.context().orElseThrow().entityName().orElse(""));
+  if (LifecycleEvent.BEFORE_TOOL.equals(request.getEvent())) {
+    System.out.println("Calling " + request.getContext().getEntityName());
   }
   return null;
 });
 var request = new AgentRunRequest()
     .withAgentName("audited_agent")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withUserPrompt("Run diagnostics.");
-System.out.println(client.agentRun(request, new AgentHandlers().withLifecycle(auditTools), null).content());
+System.out.println(client.agentRun(request, new AgentHandlers().withLifecycle(auditTools), null).getContent());
 ```
 
 </TabItem>

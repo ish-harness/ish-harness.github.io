@@ -19,7 +19,7 @@ A stdio server starts with a cleared environment that keeps only `PATH`, tempora
 
 `McpClient.create(client, request)` opens a stdio (`command`) or HTTP (`url`) transport. It has `list_tools`, `call_tool`, `list_resources`, `read_resource`, `list_prompts`, `get_prompt`, `request`, and `notify` methods (`listTools`, `callTool`, and so on in TypeScript and Java; `ListTools`, `CallTool`, and so on in Go and C#), and `agent_tools` returns the server's tools as agent tool descriptors that Rust calls itself, with no host callback. `McpToolSet` starts the same transport and lists the same tools through `tools`; `McpToolSet.borrow(client, handle)` wraps a transport that an `McpClient` owns. Keep the client or tool set open for the whole run.
 
-In Python the tool descriptors go straight into the `tools` member of the agent request, and in TypeScript a spread copies them into plain objects. In Rust, Go, and C#, convert them to the request's `ToolDescriptor` type with a JSON round trip, and in Java copy their members with the `with` methods, as the examples do.
+In every SDK the discovered descriptors are `ToolDescriptor` values, so they go straight into the `tools` member of the agent request.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
@@ -27,6 +27,7 @@ In Python the tool descriptors go straight into the `tools` member of the agent 
 {/* ish:no-run: starts the mcp_server.py MCP server process, which is a separate program */}
 ```python
 from ish import (
+    ProviderKind,
     AgentHandlers,
     AgentRunRequest,
     McpToolSet,
@@ -40,7 +41,7 @@ with McpToolSet.create(client, start) as tool_set:
     tools = tool_set.tools(McpTransportAgentToolsRequest()).tools  # Rust calls the MCP server itself
     request = AgentRunRequest(
         agent_name="mcp_user",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         system_prompt="Use connected MCP tools when needed.",
         user_prompt="Add 40 and 2 using the MCP tool.",
         tools=tools,
@@ -61,8 +62,7 @@ const toolSet = McpToolSet.create(
   { command: ["python3", "mcp_server.py"] },
 );
 try {
-  const tools = toolSet.tools({}).tools.map((tool) => ({ ...tool })); // Rust calls the MCP server itself
-  const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+  const tools = toolSet.tools({}).tools; // Rust calls the MCP server itself
   const response = client.agentRun(
     {
       agent_name: "mcp_user",
@@ -72,7 +72,7 @@ try {
       tools,
       max_turns: 4,
     },
-    handlers,
+    {},
   );
   console.log(response.content);
 } finally {
@@ -85,7 +85,7 @@ try {
 
 {/* ish:no-run: starts the mcp_server.py MCP server process, which is a separate program */}
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, McpToolSet, McpTransportAgentToolsRequest, McpTransportStartRequest, ModelConfig, ModelConfigProvider, ToolDescriptor};
+use ish_harness::{AgentHandlers, AgentRunRequest, McpToolSet, McpTransportAgentToolsRequest, McpTransportStartRequest, ModelConfig, ProviderKind};
 
 let tool_set = McpToolSet::create(
     &client,
@@ -94,25 +94,24 @@ let tool_set = McpToolSet::create(
         ..Default::default()
     },
 )?;
-// Rust calls the MCP server itself; the descriptors are converted to the request's type with a JSON round trip.
-let listed = tool_set.tools(McpTransportAgentToolsRequest::default())?;
-let tools: Vec<ToolDescriptor> = serde_json::from_value(serde_json::to_value(listed.tools)?)?;
+// Rust calls the MCP server itself.
+let listed = tool_set.tools(McpTransportAgentToolsRequest::default(), None)?;
 
 let request = AgentRunRequest {
     agent_name: Some("mcp_user".into()),
     model: Some(ModelConfig {
-        provider: Some(ModelConfigProvider::OPENAI_CHAT),
+        provider: Some(ProviderKind::OPENAI_CHAT),
         name: Some("gpt-4o-mini".into()),
         ..Default::default()
     }),
     system_prompt: Some("Use connected MCP tools when needed.".into()),
     user_prompt: Some("Add 40 and 2 using the MCP tool.".into()),
-    tools: Some(tools),
+    tools: listed.tools,
     max_turns: Some(4),
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 tool_set.close()?;
 ```
 
@@ -121,7 +120,7 @@ tool_set.close()?;
 
 {/* ish:no-run: starts the mcp_server.py MCP server process, which is a separate program */}
 ```go
-toolSet, err := ish.CreateMcpToolSet(client, ish.McpTransportStartRequest{
+toolSet, err := ish.McpToolSet{}.Create(client, ish.McpTransportStartRequest{
 	Command: []string{"python3", "mcp_server.py"},
 })
 if err != nil {
@@ -129,32 +128,25 @@ if err != nil {
 }
 defer toolSet.Close()
 
-// Rust calls the MCP server itself; the descriptors are converted to the request's type with a JSON round trip.
-listed, err := toolSet.Tools(ish.McpTransportAgentToolsRequest{})
+// Rust calls the MCP server itself.
+listed, err := toolSet.Tools(ish.McpTransportAgentToolsRequest{}, nil)
 if err != nil {
 	panic(err)
 }
-encoded, err := json.Marshal(listed.Tools)
-if err != nil {
-	panic(err)
-}
-var tools []ish.ToolDescriptor
-if err := json.Unmarshal(encoded, &tools); err != nil {
-	panic(err)
-}
+tools := listed.Tools
 
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    new("mcp_user"),
-	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt: new("Use connected MCP tools when needed."),
 	UserPrompt:   new("Add 40 and 2 using the MCP tool."),
 	Tools:        tools,
 	MaxTurns:     new(int64(4)),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -169,9 +161,9 @@ using Ish.Harness;
 
 using var toolSet = McpToolSet.Create(client, new McpTransportStartRequest { Command = ["python3", "mcp_server.py"] });
 
-// Rust calls the MCP server itself; the descriptors are converted to the request's type with a JSON round trip.
+// Rust calls the MCP server itself.
 var listed = toolSet.Tools(new McpTransportAgentToolsRequest());
-var tools = JsonSerializer.Deserialize<List<ToolDescriptor>>(JsonSerializer.Serialize(listed.Tools))!;
+var tools = listed.Tools;
 
 var response = client.AgentRun(new AgentRunRequest
 {
@@ -196,30 +188,23 @@ import io.github.ishharness.McpToolSet;
 import io.github.ishharness.McpTransportAgentToolsRequest;
 import io.github.ishharness.McpTransportStartRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.ToolDescriptor;
 import java.util.List;
 
 try (var toolSet = McpToolSet.create(client, new McpTransportStartRequest().withCommand(List.of("python3", "mcp_server.py")))) {
-  // Rust calls the MCP server itself; copy each descriptor into the request's ToolDescriptor type.
+  // Rust calls the MCP server itself.
   var listed = toolSet.tools(new McpTransportAgentToolsRequest());
-  List<ToolDescriptor> tools = listed.tools().stream().map(tool -> new ToolDescriptor()
-      .withName(tool.name())
-      .withDescription(tool.description())
-      .withParameters(tool.parameters())
-      .withOperation(tool.operation())
-      .withBasePayload(tool.basePayload())
-      .withArgumentsField(tool.argumentsField())
-      .withResultTextField(tool.resultTextField())).toList();
+  List<ToolDescriptor> tools = listed.getTools();
 
   var request = new AgentRunRequest()
       .withAgentName("mcp_user")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Use connected MCP tools when needed.")
       .withUserPrompt("Add 40 and 2 using the MCP tool.")
       .withTools(tools)
       .withMaxTurns(4L);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }
 ```
 
@@ -249,9 +234,9 @@ start = McpTransportStartRequest(
     headers={"Authorization": "Bearer token"},
 )
 with McpClient.create(client, start) as mcp:
-    resources = mcp.list_resources(McpTransportListResourcesRequest()).resources
+    resources = mcp.list_resources(McpTransportListResourcesRequest()).resources or []
     doc = mcp.read_resource(McpTransportReadResourceRequest(uri=resources[0]["uri"]))
-    prompts = mcp.list_prompts(McpTransportListPromptsRequest()).prompts
+    prompts = mcp.list_prompts(McpTransportListPromptsRequest()).prompts or []
     rendered = mcp.get_prompt(McpTransportGetPromptRequest(name=prompts[0]["name"], arguments={"topic": "sandboxes"}))
     print(doc.resource, rendered.prompt)
 ```
@@ -268,10 +253,10 @@ const mcp = McpClient.create(
   { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer token" } },
 );
 try {
-  const resources = mcp.listResources({}).resources;
-  const doc = mcp.readResource({ uri: String(resources[0].uri) });
-  const prompts = mcp.listPrompts({}).prompts;
-  const rendered = mcp.getPrompt({ name: String(prompts[0].name), arguments: { topic: "sandboxes" } });
+  const resources = (mcp.listResources({}).resources ?? []) as { uri: string }[];
+  const doc = mcp.readResource({ uri: resources[0].uri });
+  const prompts = (mcp.listPrompts({}).prompts ?? []) as { name: string }[];
+  const rendered = mcp.getPrompt({ name: prompts[0].name, arguments: { topic: "sandboxes" } });
   console.log(doc.resource, rendered.prompt);
 } finally {
   mcp.close();
@@ -296,18 +281,18 @@ let mcp = McpClient::create(
     },
 )?;
 
-let resources = mcp.list_resources(McpTransportListResourcesRequest::default())?.resources;
+let resources = mcp.list_resources(McpTransportListResourcesRequest::default())?.resources.unwrap_or_default();
 let uri = resources[0]["uri"].as_str().map(String::from);
 let doc = mcp.read_resource(McpTransportReadResourceRequest { uri, ..Default::default() })?;
 
-let prompts = mcp.list_prompts(McpTransportListPromptsRequest::default())?.prompts;
+let prompts = mcp.list_prompts(McpTransportListPromptsRequest::default())?.prompts.unwrap_or_default();
 let name = prompts[0]["name"].as_str().map(String::from);
 let rendered = mcp.get_prompt(McpTransportGetPromptRequest {
     name,
     arguments: Some(BTreeMap::from([("topic".to_string(), "sandboxes".to_string())])),
     ..Default::default()
 })?;
-println!("{} {}", doc.resource, rendered.prompt);
+println!("{:?} {:?}", doc.resource, rendered.prompt);
 mcp.close()?;
 ```
 
@@ -316,7 +301,7 @@ mcp.close()?;
 
 {/* ish:no-run: connects to a remote MCP server over HTTP (mcp.example.com), which does not exist offline */}
 ```go
-mcp, err := ish.CreateMcpClient(client, ish.McpTransportStartRequest{
+mcp, err := ish.McpClient{}.Create(client, ish.McpTransportStartRequest{
 	Url:     new("https://mcp.example.com/mcp"),
 	Headers: map[string]string{"Authorization": "Bearer token"},
 })
@@ -329,7 +314,7 @@ resources, err := mcp.ListResources(ish.McpTransportListResourcesRequest{})
 if err != nil {
 	panic(err)
 }
-uri := resources.Resources[0]["uri"].(string)
+uri := resources.Resources[0].(map[string]any)["uri"].(string)
 doc, err := mcp.ReadResource(ish.McpTransportReadResourceRequest{Uri: &uri})
 if err != nil {
 	panic(err)
@@ -339,7 +324,7 @@ prompts, err := mcp.ListPrompts(ish.McpTransportListPromptsRequest{})
 if err != nil {
 	panic(err)
 }
-name := prompts.Prompts[0]["name"].(string)
+name := prompts.Prompts[0].(map[string]any)["name"].(string)
 rendered, err := mcp.GetPrompt(ish.McpTransportGetPromptRequest{
 	Name:      &name,
 	Arguments: map[string]string{"topic": "sandboxes"},
@@ -365,13 +350,13 @@ using var mcp = McpClient.Create(client, new McpTransportStartRequest
     Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" },
 });
 
-var resources = mcp.ListResources(new McpTransportListResourcesRequest()).Resources;
-var doc = mcp.ReadResource(new McpTransportReadResourceRequest { Uri = resources[0]["uri"].GetString() });
+var resources = mcp.ListResources(new McpTransportListResourcesRequest()).Resources!;
+var doc = mcp.ReadResource(new McpTransportReadResourceRequest { Uri = resources[0].GetProperty("uri").GetString() });
 
-var prompts = mcp.ListPrompts(new McpTransportListPromptsRequest()).Prompts;
+var prompts = mcp.ListPrompts(new McpTransportListPromptsRequest()).Prompts!;
 var rendered = mcp.GetPrompt(new McpTransportGetPromptRequest
 {
-    Name = prompts[0]["name"].GetString(),
+    Name = prompts[0].GetProperty("name").GetString(),
     Arguments = new Dictionary<string, string> { ["topic"] = "sandboxes" },
 });
 Console.WriteLine($"{doc.Resource}\n{rendered.Prompt}");
@@ -394,14 +379,14 @@ var start = new McpTransportStartRequest()
     .withUrl("https://mcp.example.com/mcp")
     .withHeaders(Map.of("Authorization", "Bearer token"));
 try (var mcp = McpClient.create(client, start)) {
-  var resources = mcp.listResources(new McpTransportListResourcesRequest()).resources();
+  var resources = mcp.listResources(new McpTransportListResourcesRequest()).getResources();
   var doc = mcp.readResource(new McpTransportReadResourceRequest().withUri(resources.get(0).get("uri").asText()));
 
-  var prompts = mcp.listPrompts(new McpTransportListPromptsRequest()).prompts();
+  var prompts = mcp.listPrompts(new McpTransportListPromptsRequest()).getPrompts();
   var rendered = mcp.getPrompt(new McpTransportGetPromptRequest()
       .withName(prompts.get(0).get("name").asText())
       .withArguments(Map.of("topic", "sandboxes")));
-  System.out.println(doc.resource() + "\n" + rendered.prompt());
+  System.out.println(doc.getResource() + "\n" + rendered.getPrompt());
 }
 ```
 
@@ -419,7 +404,7 @@ Expose custom tools, read-only resources, and prompt definitions over stdio, or 
 | `serve_stdio(request, handlers)` | Reads JSON-RPC from stdin and writes responses to stdout until the input closes. |
 | `handle(request, handlers)` | Answers one JSON-RPC request in process, for example from your own HTTP server. |
 
-A tool, template, or prompt handler receives the call's arguments object; a resource handler receives `{"uri"}`. Go decodes JSON numbers in those arguments as `json.Number`; convert them with `Int64()` or `Float64()`.
+A tool, template, or prompt handler receives the call's arguments object; a resource handler receives `{"uri"}`. Go decodes a whole number in those arguments as `int64` and a number with a fraction as `float64`.
 
 The first example is the `mcp_server.py` program that the client examples above start:
 
@@ -487,7 +472,7 @@ const handlers: Record<string, ToolHandler> = {};
 
 function register(kind: string, descriptor: object, run: (args: any) => unknown): void {
   const registered = server.register({ kind, descriptor, has_handler: true });
-  handlers[registered.handler] = ToolHandler.blocking((_name, args) => run(args));
+  handlers[registered.handler!] = ToolHandler.blocking((_name, args) => run(args));
 }
 
 register(
@@ -528,7 +513,7 @@ server.serveStdio({}, handlers); // reads JSON-RPC from stdin and writes respons
 ```rust
 use std::collections::BTreeMap;
 
-use ish_harness::{Json, McpServer, McpServerCreateRequest, McpServerRegisterRequest, McpServerServeStdioRequest, ToolHandler};
+use ish_harness::{McpServer, McpServerCreateRequest, McpServerRegisterRequest, McpServerServeStdioRequest, ToolHandler};
 use serde_json::json;
 
 let server = McpServer::create(
@@ -556,7 +541,7 @@ let tool = server.register(McpServerRegisterRequest {
     ..Default::default()
 })?;
 handlers.insert(
-    tool.handler,
+    tool.handler.ok_or("no handler name")?,
     ToolHandler::blocking(|_name, arguments, _cancel| Ok(json!(arguments["a"].as_i64().unwrap_or(0) + arguments["b"].as_i64().unwrap_or(0)))),
 );
 
@@ -567,7 +552,7 @@ let resource = server.register(McpServerRegisterRequest {
     ..Default::default()
 })?;
 handlers.insert(
-    resource.handler,
+    resource.handler.ok_or("no handler name")?,
     ToolHandler::blocking(|_name, arguments, _cancel| {
         Ok(json!({ "contents": [{ "uri": arguments["uri"], "text": "Use MCP tools and resources safely." }] }))
     }),
@@ -584,7 +569,7 @@ let prompt = server.register(McpServerRegisterRequest {
     ..Default::default()
 })?;
 handlers.insert(
-    prompt.handler,
+    prompt.handler.ok_or("no handler name")?,
     ToolHandler::blocking(|_name, arguments, _cancel| {
         let text = format!("Review {}", arguments["topic"].as_str().unwrap_or_default());
         Ok(json!({ "messages": [{ "role": "user", "content": { "type": "text", "text": text } }] }))
@@ -599,7 +584,7 @@ server.serve_stdio(McpServerServeStdioRequest::default(), handlers, None)?; // r
 
 {/* ish:no-run: serve_stdio blocks reading JSON-RPC from standard input until the client closes it */}
 ```go
-server, err := ish.CreateMcpServer(client, ish.McpServerCreateRequest{
+server, err := ish.McpServer{}.Create(client, ish.McpServerCreateRequest{
 	ServerName:    new("example-mcp"),
 	ServerVersion: new("1.0.0"),
 })
@@ -618,7 +603,7 @@ register := func(kind string, descriptor map[string]any, run func(arguments map[
 	if err != nil {
 		panic(err)
 	}
-	handlers[registered.Handler] = ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+	handlers[*registered.Handler] = ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 		return run(arguments.(map[string]any)), nil
 	})
 }
@@ -635,8 +620,8 @@ register("tool", map[string]any{
 		"required": []string{"a", "b"},
 	},
 }, func(arguments map[string]any) any {
-	a, _ := arguments["a"].(json.Number).Int64()
-	b, _ := arguments["b"].(json.Number).Int64()
+	a, _ := arguments["a"].(int64)
+	b, _ := arguments["b"].(int64)
 	return a + b
 })
 register("resource", map[string]any{"uri": "docs://guide", "name": "guide", "mimeType": "text/plain"},
@@ -655,7 +640,7 @@ register("prompt", map[string]any{
 })
 
 // Reads JSON-RPC from stdin and writes responses to stdout.
-if _, err := server.ServeStdio(context.Background(), ish.McpServerServeStdioRequest{}, handlers); err != nil {
+if _, err := server.ServeStdio(ish.McpServerServeStdioRequest{}, handlers, nil); err != nil {
 	panic(err)
 }
 ```
@@ -681,7 +666,7 @@ void Register(string kind, object descriptor, Func<JsonElement, object> run)
         Descriptor = JsonSerializer.SerializeToElement(descriptor),
         HasHandler = true,
     });
-    handlers[registered.Handler] = ToolHandler.Blocking(
+    handlers[registered.Handler!] = ToolHandler.Blocking(
         (name, arguments, cancellationToken) => JsonSerializer.SerializeToElement(run(arguments)));
 }
 
@@ -758,14 +743,14 @@ try (var server = McpServer.create(client, new McpServerCreateRequest().withServ
               "type", "object",
               "properties", Map.of("a", Map.of("type", "integer"), "b", Map.of("type", "integer")),
               "required", List.of("a", "b"))))));
-  handlers.put(tool.handler(), ToolHandler.blocking((name, arguments, cancel) ->
+  handlers.put(tool.getHandler(), ToolHandler.blocking((name, arguments, cancel) ->
       mapper.valueToTree(arguments.path("a").asLong() + arguments.path("b").asLong())));
 
   var resource = server.register(new McpServerRegisterRequest()
       .withKind("resource")
       .withHasHandler(true)
       .withDescriptor(mapper.valueToTree(Map.of("uri", "docs://guide", "name", "guide", "mimeType", "text/plain"))));
-  handlers.put(resource.handler(), ToolHandler.blocking((name, arguments, cancel) ->
+  handlers.put(resource.getHandler(), ToolHandler.blocking((name, arguments, cancel) ->
       mapper.valueToTree(Map.of("contents", List.of(Map.of(
           "uri", arguments.path("uri").asText(),
           "text", "Use MCP tools and resources safely."))))));
@@ -777,7 +762,7 @@ try (var server = McpServer.create(client, new McpServerCreateRequest().withServ
           "name", "review",
           "description", "Review a topic",
           "arguments", List.of(Map.of("name", "topic", "required", true))))));
-  handlers.put(prompt.handler(), ToolHandler.blocking((name, arguments, cancel) ->
+  handlers.put(prompt.getHandler(), ToolHandler.blocking((name, arguments, cancel) ->
       mapper.valueToTree(Map.of("messages", List.of(Map.of(
           "role", "user",
           "content", Map.of("type", "text", "text", "Review " + arguments.path("topic").asText())))))));
@@ -811,10 +796,11 @@ registered = server.register(McpServerRegisterRequest(
     },
     has_handler=True,
 ))
+assert registered.handler is not None
 handlers = {registered.handler: ToolHandler.blocking(lambda name, arguments, cancellation: arguments["a"] + arguments["b"])}
 
 request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 40, "b": 2}}}
-response = server.handle(McpServerHandleRequest(request=request), handlers).response
+response = server.handle(McpServerHandleRequest(request=request), handlers).response or {}
 print(response["result"]["content"][0]["text"])
 server.close()
 ```
@@ -843,7 +829,7 @@ const registered = server.register({
   has_handler: true,
 });
 const handlers = {
-  [registered.handler]: ToolHandler.blocking((_name, args) => {
+  [registered.handler!]: ToolHandler.blocking((_name, args) => {
     const { a, b } = args as { a: number; b: number };
     return a + b;
   }),
@@ -889,7 +875,7 @@ let registered = server.register(McpServerRegisterRequest {
 let add = ToolHandler::blocking(|_name, arguments, _cancel| {
     Ok(json!(arguments["a"].as_i64().unwrap_or(0) + arguments["b"].as_i64().unwrap_or(0)))
 });
-let handlers = BTreeMap::from([(registered.handler, add)]);
+let handlers = BTreeMap::from([(registered.handler.ok_or("no handler name")?, add)]);
 
 let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "add", "arguments": { "a": 40, "b": 2 } } });
 let response = server.handle(McpServerHandleRequest { request: Some(request), ..Default::default() }, handlers, None)?;
@@ -901,7 +887,7 @@ server.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-server, err := ish.CreateMcpServer(client, ish.McpServerCreateRequest{
+server, err := ish.McpServer{}.Create(client, ish.McpServerCreateRequest{
 	ServerName:    new("example-mcp"),
 	ServerVersion: new("1.0.0"),
 })
@@ -930,32 +916,26 @@ if err != nil {
 	panic(err)
 }
 handlers := map[string]ish.ToolHandler{
-	registered.Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+	*registered.Handler: ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 		values := arguments.(map[string]any)
-		a, err := values["a"].(json.Number).Int64()
-		if err != nil {
-			return nil, err
-		}
-		b, err := values["b"].(json.Number).Int64()
-		if err != nil {
-			return nil, err
-		}
+		a, _ := values["a"].(int64)
+		b, _ := values["b"].(int64)
 		return a + b, nil
 	}),
 }
 
-response, err := server.Handle(context.Background(), ish.McpServerHandleRequest{
+response, err := server.Handle(ish.McpServerHandleRequest{
 	Request: map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "tools/call",
 		"params":  map[string]any{"name": "add", "arguments": map[string]any{"a": 40, "b": 2}},
 	},
-}, handlers)
+}, handlers, nil)
 if err != nil {
 	panic(err)
 }
-result := (*response.Response)["result"].(map[string]any)
+result := response.Response.(map[string]any)["result"].(map[string]any)
 fmt.Println(result["content"].([]any)[0].(map[string]any)["text"])
 ```
 
@@ -987,7 +967,7 @@ var registered = server.Register(new McpServerRegisterRequest
 });
 var handlers = new Dictionary<string, ToolHandler>
 {
-    [registered.Handler] = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+    [registered.Handler!] = ToolHandler.Blocking((name, arguments, cancellationToken) =>
         JsonSerializer.SerializeToElement(arguments.GetProperty("a").GetInt64() + arguments.GetProperty("b").GetInt64())),
 };
 
@@ -1000,8 +980,8 @@ var response = server.Handle(new McpServerHandleRequest
         method = "tools/call",
         @params = new { name = "add", arguments = new { a = 40, b = 2 } },
     }),
-}, handlers).Response!;
-Console.WriteLine(response["result"].GetProperty("content")[0].GetProperty("text").GetString());
+}, handlers).Response!.Value;
+Console.WriteLine(response.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString());
 ```
 
 </TabItem>
@@ -1029,12 +1009,12 @@ try (var server = McpServer.create(client, new McpServerCreateRequest().withServ
               "type", "object",
               "properties", Map.of("a", Map.of("type", "integer"), "b", Map.of("type", "integer")),
               "required", List.of("a", "b"))))));
-  var handlers = Map.of(registered.handler(), ToolHandler.blocking((name, arguments, cancel) ->
+  var handlers = Map.of(registered.getHandler(), ToolHandler.blocking((name, arguments, cancel) ->
       mapper.valueToTree(arguments.path("a").asLong() + arguments.path("b").asLong())));
 
   var request = Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/call",
       "params", Map.of("name", "add", "arguments", Map.of("a", 40, "b", 2)));
-  var response = server.handle(new McpServerHandleRequest().withRequest(mapper.valueToTree(request)), handlers, null).response().get();
+  var response = server.handle(new McpServerHandleRequest().withRequest(mapper.valueToTree(request)), handlers, null).getResponse();
   System.out.println(response.get("result").get("content").get(0).get("text").asText());
 }
 ```

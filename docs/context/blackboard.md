@@ -21,7 +21,7 @@ read, so a newer change is not silently overwritten. Values are limited to
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, ModelConfig, ProviderKind
 
 with ContextStore.create(client, ContextCreateRequest()) as context:
     rev = context.set(ContextSetRequest(key="case_status", value="under_review", author="coordinator")).revision
@@ -35,7 +35,7 @@ with ContextStore.create(client, ContextCreateRequest()) as context:
     response = client.agent_run(
         AgentRunRequest(
             agent_name="reviewer",
-            model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+            model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
             system_prompt="Use the context tools to check the case status and invoice total.",
             user_prompt="Summarize the current case information.",
             context_handle=context.handle_id(),
@@ -67,7 +67,7 @@ const response = client.agentRun(
     user_prompt: "Summarize the current case information.",
     context_handle: context.handleId(),
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(response.content);
 context.close();
@@ -78,18 +78,19 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, Json, ModelConfig};
+use serde_json::json;
+use ish_harness::{AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, ModelConfig};
 
 let context = ContextStore::create(&client, ContextCreateRequest::default())?;
 let first = context.set(ContextSetRequest {
     key: Some("case_status".into()),
-    value: Some(Json::String("under_review".into())),
+    value: Some(json!("under_review")),
     author: Some("coordinator".into()),
     ..Default::default()
 })?;
 context.set(ContextSetRequest {
     key: Some("invoice_total".into()),
-    value: Some(Json::from(1250.0)),
+    value: Some(json!(1250.0)),
     author: Some("coordinator".into()),
     ..Default::default()
 })?;
@@ -97,9 +98,9 @@ context.set(ContextSetRequest {
 // Only update if the value has not changed since it was read.
 context.set(ContextSetRequest {
     key: Some("case_status".into()),
-    value: Some(Json::String("ready_for_audit".into())),
+    value: Some(json!("ready_for_audit")),
     author: Some("coordinator".into()),
-    expected_rev: Some(first.revision),
+    expected_rev: first.revision,
     ..Default::default()
 })?;
 
@@ -119,7 +120,7 @@ let response = client.agent_run(
     AgentHandlers::default(),
     None,
 )?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 context.close()?;
 ```
 
@@ -127,7 +128,7 @@ context.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -143,7 +144,7 @@ if _, err := store.Set(ish.ContextSetRequest{Key: new("invoice_total"), Value: 1
 }
 
 // Only update if the value has not changed since it was read.
-if _, err := store.Set(ish.ContextSetRequest{Key: &key, Value: "ready_for_audit", Author: &author, ExpectedRev: &first.Revision}); err != nil {
+if _, err := store.Set(ish.ContextSetRequest{Key: &key, Value: "ready_for_audit", Author: &author, ExpectedRev: first.Revision}); err != nil {
 	panic(err)
 }
 
@@ -151,18 +152,18 @@ handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-provider := ish.ModelConfigProviderOpenaiChat
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider := ish.ProviderKindOpenaiChat
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:     new("reviewer"),
 	Model:         &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
 	SystemPrompt:  new("Use the context tools to check the case status and invoice total."),
 	UserPrompt:    new("Summarize the current case information."),
 	ContextHandle: &handle,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
   </TabItem>
@@ -213,15 +214,15 @@ try (var context = ContextStore.create(client, new ContextCreateRequest())) {
       .withKey("case_status")
       .withValue(TextNode.valueOf("ready_for_audit"))
       .withAuthor("coordinator")
-      .withExpectedRev(first.revision()));
+      .withExpectedRev(first.getRevision()));
 
   var response = client.agentRun(new AgentRunRequest()
       .withAgentName("reviewer")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Use the context tools to check the case status and invoice total.")
       .withUserPrompt("Summarize the current case information.")
       .withContextHandle(context.handleId()), new AgentHandlers(), null);
-  System.out.println(response.content());
+  System.out.println(response.getContent());
 }
 ```
 
@@ -270,7 +271,9 @@ adopts a handle you already hold) and released with `close()`. Every operation
 takes one typed request object and returns one typed response, with a blocking
 form and an async form (`set` / `set_async`, `set` / `setAsync`, `Set` /
 `SetAsync`). The store fills in its own `handle`, so a request only names the
-key and value members.
+key and value members. Only casing and the
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
+(async model, error wrappers, cleanup syntax) differ between SDKs.
 
 To attach a store to an agent run, pass its handle as the `context_handle` request
 member (`ContextHandle` in Go and C#, `withContextHandle` in Java). The agent
@@ -309,7 +312,7 @@ operation options and limits.
 from ish import (
     ContextCreateRequest,
     ContextDocumentCompareRequest,
-    ContextDocumentCompareRequestQueriesItem,
+    DocumentQuery,
     ContextDocumentInspectRequest,
     ContextDocumentReadRequest,
     ContextDocumentSearchRequest,
@@ -317,7 +320,6 @@ from ish import (
     ContextStore,
     DocumentIndex,
     DocumentIndexCompareRequest,
-    DocumentIndexCompareRequestQueriesItem,
     DocumentIndexCreateRequest,
     DocumentIndexInspectRequest,
     DocumentIndexReadRequest,
@@ -331,8 +333,8 @@ with DocumentIndex.create(client, DocumentIndexCreateRequest(source=source)) as 
     print(index.inspect(DocumentIndexInspectRequest()).output)
     print(index.search(DocumentIndexSearchRequest(query="ledger retry", limit=4)).output)
     queries = [
-        DocumentIndexCompareRequestQueriesItem(label="service", query="ledger"),
-        DocumentIndexCompareRequestQueriesItem(label="errors", query="503"),
+        DocumentQuery(label="service", query="ledger"),
+        DocumentQuery(label="errors", query="503"),
     ]
     print(index.compare(DocumentIndexCompareRequest(queries=queries, limit_each=1)).output)
     print(index.read(DocumentIndexReadRequest(path="$.service.retries")).output)
@@ -343,8 +345,8 @@ with ContextStore.create(client, ContextCreateRequest()) as context:
     print(context.inspect_document(ContextDocumentInspectRequest(key="config")).output)
     print(context.search_document(ContextDocumentSearchRequest(key="config", query="ledger retry", limit=4)).output)
     queries = [
-        ContextDocumentCompareRequestQueriesItem(label="service", query="ledger"),
-        ContextDocumentCompareRequestQueriesItem(label="errors", query="503"),
+        DocumentQuery(label="service", query="ledger"),
+        DocumentQuery(label="errors", query="503"),
     ]
     print(context.compare_document(ContextDocumentCompareRequest(key="config", queries=queries)).output)
     print(context.read_document(ContextDocumentReadRequest(key="config", path="$.service.retries")).output)
@@ -385,9 +387,10 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ContextCreateRequest, ContextDocumentCompareRequest, ContextDocumentCompareRequestQueriesItem, ContextDocumentInspectRequest, ContextDocumentReadRequest};
-use ish_harness::{ContextDocumentSearchRequest, ContextSetRequest, ContextStore, DocumentIndex, DocumentIndexCompareRequest, DocumentIndexCompareRequestQueriesItem};
-use ish_harness::{DocumentIndexCreateRequest, DocumentIndexInspectRequest, DocumentIndexReadRequest, DocumentIndexSearchRequest, DocumentIndexStatsRequest, Json};
+use serde_json::json;
+use ish_harness::{ContextCreateRequest, ContextDocumentCompareRequest, ContextDocumentInspectRequest, ContextDocumentReadRequest};
+use ish_harness::{ContextDocumentSearchRequest, ContextSetRequest, ContextStore, DocumentIndex, DocumentIndexCompareRequest, DocumentQuery};
+use ish_harness::{DocumentIndexCreateRequest, DocumentIndexInspectRequest, DocumentIndexReadRequest, DocumentIndexSearchRequest, DocumentIndexStatsRequest};
 
 let source = r#"{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}"#;
 
@@ -395,22 +398,22 @@ let index = DocumentIndex::create(
     &client,
     DocumentIndexCreateRequest { source: Some(source.into()), ..Default::default() },
 )?;
-println!("{}", index.inspect(DocumentIndexInspectRequest::default())?.output);
+println!("{}", index.inspect(DocumentIndexInspectRequest::default())?.output.unwrap_or_default());
 println!(
     "{}",
-    index.search(DocumentIndexSearchRequest { query: Some("ledger retry".into()), limit: Some(4), ..Default::default() })?.output
+    index.search(DocumentIndexSearchRequest { query: Some("ledger retry".into()), limit: Some(4), ..Default::default() })?.output.unwrap_or_default()
 );
 let queries = vec![
-    DocumentIndexCompareRequestQueriesItem { label: Some("service".into()), query: Some("ledger".into()) },
-    DocumentIndexCompareRequestQueriesItem { label: Some("errors".into()), query: Some("503".into()) },
+    DocumentQuery { label: Some("service".into()), query: Some("ledger".into()) },
+    DocumentQuery { label: Some("errors".into()), query: Some("503".into()) },
 ];
 println!(
     "{}",
-    index.compare(DocumentIndexCompareRequest { queries: Some(queries), limit_each: Some(1), ..Default::default() })?.output
+    index.compare(DocumentIndexCompareRequest { queries: Some(queries), limit_each: Some(1), ..Default::default() })?.output.unwrap_or_default()
 );
 println!(
     "{}",
-    index.read(DocumentIndexReadRequest { path: Some("$.service.retries".into()), ..Default::default() })?.output
+    index.read(DocumentIndexReadRequest { path: Some("$.service.retries".into()), ..Default::default() })?.output.unwrap_or_default()
 );
 println!("{:?}", index.stats(DocumentIndexStatsRequest::default())?);
 index.close()?;
@@ -418,12 +421,12 @@ index.close()?;
 let context = ContextStore::create(&client, ContextCreateRequest::default())?;
 context.set(ContextSetRequest {
     key: Some("config".into()),
-    value: Some(Json::String(source.into())),
+    value: Some(json!(source)),
     ..Default::default()
 })?;
 println!(
     "{}",
-    context.inspect_document(ContextDocumentInspectRequest { key: Some("config".into()), ..Default::default() })?.output
+    context.inspect_document(ContextDocumentInspectRequest { key: Some("config".into()), ..Default::default() })?.output.unwrap_or_default()
 );
 println!(
     "{}",
@@ -432,11 +435,11 @@ println!(
         query: Some("ledger retry".into()),
         limit: Some(4),
         ..Default::default()
-    })?.output
+    })?.output.unwrap_or_default()
 );
 let queries = vec![
-    ContextDocumentCompareRequestQueriesItem { label: Some("service".into()), query: Some("ledger".into()) },
-    ContextDocumentCompareRequestQueriesItem { label: Some("errors".into()), query: Some("503".into()) },
+    DocumentQuery { label: Some("service".into()), query: Some("ledger".into()) },
+    DocumentQuery { label: Some("errors".into()), query: Some("503".into()) },
 ];
 println!(
     "{}",
@@ -444,7 +447,7 @@ println!(
         key: Some("config".into()),
         queries: Some(queries),
         ..Default::default()
-    })?.output
+    })?.output.unwrap_or_default()
 );
 println!(
     "{}",
@@ -452,7 +455,7 @@ println!(
         key: Some("config".into()),
         path: Some("$.service.retries".into()),
         ..Default::default()
-    })?.output
+    })?.output.unwrap_or_default()
 );
 context.close()?;
 ```
@@ -462,7 +465,7 @@ context.close()?;
 
 ```go
 source := `{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}`
-index, err := ish.CreateDocumentIndex(client, ish.DocumentIndexCreateRequest{Source: &source})
+index, err := ish.DocumentIndex{}.Create(client, ish.DocumentIndexCreateRequest{Source: &source})
 if err != nil {
 	panic(err)
 }
@@ -472,14 +475,14 @@ inspected, err := index.Inspect(ish.DocumentIndexInspectRequest{})
 if err != nil {
 	panic(err)
 }
-fmt.Println(inspected.Output)
+fmt.Println(*inspected.Output)
 searched, err := index.Search(ish.DocumentIndexSearchRequest{Query: new("ledger retry"), Limit: new(int64(4))})
 if err != nil {
 	panic(err)
 }
-fmt.Println(searched.Output)
+fmt.Println(*searched.Output)
 compared, err := index.Compare(ish.DocumentIndexCompareRequest{
-	Queries: []ish.DocumentIndexCompareRequestQueriesItem{
+	Queries: []ish.DocumentQuery{
 		{Label: new("service"), Query: new("ledger")},
 		{Label: new("errors"), Query: new("503")},
 	},
@@ -488,19 +491,19 @@ compared, err := index.Compare(ish.DocumentIndexCompareRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println(compared.Output)
+fmt.Println(*compared.Output)
 read, err := index.Read(ish.DocumentIndexReadRequest{Path: new("$.service.retries")})
 if err != nil {
 	panic(err)
 }
-fmt.Println(read.Output)
+fmt.Println(*read.Output)
 stats, err := index.Stats(ish.DocumentIndexStatsRequest{})
 if err != nil {
 	panic(err)
 }
 fmt.Println(stats)
 
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -512,15 +515,15 @@ document, err := store.InspectDocument(ish.ContextDocumentInspectRequest{Key: ne
 if err != nil {
 	panic(err)
 }
-fmt.Println(document.Output)
+fmt.Println(*document.Output)
 found, err := store.SearchDocument(ish.ContextDocumentSearchRequest{Key: new("config"), Query: new("ledger retry"), Limit: new(int64(4))})
 if err != nil {
 	panic(err)
 }
-fmt.Println(found.Output)
+fmt.Println(*found.Output)
 across, err := store.CompareDocument(ish.ContextDocumentCompareRequest{
 	Key: new("config"),
-	Queries: []ish.ContextDocumentCompareRequestQueriesItem{
+	Queries: []ish.DocumentQuery{
 		{Label: new("service"), Query: new("ledger")},
 		{Label: new("errors"), Query: new("503")},
 	},
@@ -528,12 +531,12 @@ across, err := store.CompareDocument(ish.ContextDocumentCompareRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println(across.Output)
+fmt.Println(*across.Output)
 retries, err := store.ReadDocument(ish.ContextDocumentReadRequest{Key: new("config"), Path: new("$.service.retries")})
 if err != nil {
 	panic(err)
 }
-fmt.Println(retries.Output)
+fmt.Println(*retries.Output)
 ```
 
   </TabItem>
@@ -553,8 +556,8 @@ using (var index = DocumentIndex.Create(client, new DocumentIndexCreateRequest {
     {
         Queries =
         [
-            new DocumentIndexCompareRequestQueriesItem { Label = "service", Query = "ledger" },
-            new DocumentIndexCompareRequestQueriesItem { Label = "errors", Query = "503" },
+            new DocumentQuery { Label = "service", Query = "ledger" },
+            new DocumentQuery { Label = "errors", Query = "503" },
         ],
         LimitEach = 1,
     }).Output);
@@ -571,8 +574,8 @@ Console.WriteLine(context.CompareDocument(new ContextDocumentCompareRequest
     Key = "config",
     Queries =
     [
-        new ContextDocumentCompareRequestQueriesItem { Label = "service", Query = "ledger" },
-        new ContextDocumentCompareRequestQueriesItem { Label = "errors", Query = "503" },
+        new DocumentQuery { Label = "service", Query = "ledger" },
+        new DocumentQuery { Label = "errors", Query = "503" },
     ],
 }).Output);
 Console.WriteLine(context.ReadDocument(new ContextDocumentReadRequest { Key = "config", Path = "$.service.retries" }).Output);
@@ -589,27 +592,27 @@ import java.util.List;
 String source = "{\"service\":{\"name\":\"ledger\",\"retries\":4},\"notes\":\"Retry on 503.\"}";
 
 try (var index = DocumentIndex.create(client, new DocumentIndexCreateRequest().withSource(source))) {
-  System.out.println(index.inspect(new DocumentIndexInspectRequest()).output());
-  System.out.println(index.search(new DocumentIndexSearchRequest().withQuery("ledger retry").withLimit(4L)).output());
+  System.out.println(index.inspect(new DocumentIndexInspectRequest()).getOutput());
+  System.out.println(index.search(new DocumentIndexSearchRequest().withQuery("ledger retry").withLimit(4L)).getOutput());
   System.out.println(index.compare(new DocumentIndexCompareRequest()
       .withQueries(List.of(
-          new DocumentIndexCompareRequestQueriesItem().withLabel("service").withQuery("ledger"),
-          new DocumentIndexCompareRequestQueriesItem().withLabel("errors").withQuery("503")))
-      .withLimitEach(1L)).output());
-  System.out.println(index.read(new DocumentIndexReadRequest().withPath("$.service.retries")).output());
+          new DocumentQuery().withLabel("service").withQuery("ledger"),
+          new DocumentQuery().withLabel("errors").withQuery("503")))
+      .withLimitEach(1L)).getOutput());
+  System.out.println(index.read(new DocumentIndexReadRequest().withPath("$.service.retries")).getOutput());
   System.out.println(index.stats(new DocumentIndexStatsRequest()));
 }
 
 try (var context = ContextStore.create(client, new ContextCreateRequest())) {
   context.set(new ContextSetRequest().withKey("config").withValue(TextNode.valueOf(source)));
-  System.out.println(context.inspectDocument(new ContextDocumentInspectRequest().withKey("config")).output());
-  System.out.println(context.searchDocument(new ContextDocumentSearchRequest().withKey("config").withQuery("ledger retry").withLimit(4L)).output());
+  System.out.println(context.inspectDocument(new ContextDocumentInspectRequest().withKey("config")).getOutput());
+  System.out.println(context.searchDocument(new ContextDocumentSearchRequest().withKey("config").withQuery("ledger retry").withLimit(4L)).getOutput());
   System.out.println(context.compareDocument(new ContextDocumentCompareRequest()
       .withKey("config")
       .withQueries(List.of(
-          new ContextDocumentCompareRequestQueriesItem().withLabel("service").withQuery("ledger"),
-          new ContextDocumentCompareRequestQueriesItem().withLabel("errors").withQuery("503")))).output());
-  System.out.println(context.readDocument(new ContextDocumentReadRequest().withKey("config").withPath("$.service.retries")).output());
+          new DocumentQuery().withLabel("service").withQuery("ledger"),
+          new DocumentQuery().withLabel("errors").withQuery("503")))).getOutput());
+  System.out.println(context.readDocument(new ContextDocumentReadRequest().withKey("config").withPath("$.service.retries")).getOutput());
 }
 ```
 

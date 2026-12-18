@@ -44,7 +44,7 @@ can mask secrets or PII in handled payloads:
 
 ```python
 from ish import AgentHandlers, AgentRunRequest, DataPlanePolicy, DataPolicyCheckRequest, DataPolicyCreateRequest
-from ish import ModelConfig, RegisterAccessRule
+from ish import ModelConfig, RegisterAccessRule, ProviderKind
 
 policy = DataPlanePolicy.create(
     client,
@@ -66,7 +66,7 @@ print("Allowed:", policy.check(check).allowed)
 
 request = AgentRunRequest(
     agent_name="reviewer",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     user_prompt="Review the latest logs.",
     data_policy_handle=policy.handle_id(),
 )
@@ -102,7 +102,7 @@ const response = client.agentRun(
     user_prompt: "Review the latest logs.",
     data_policy_handle: policy.handleId(),
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(response.content);
 policy.close();
@@ -136,7 +136,7 @@ let check = policy.check(DataPolicyCheckRequest {
     target_tool: Some("private_sink".into()),
     ..Default::default()
 })?;
-println!("Allowed: {}", check.allowed);
+println!("Allowed: {:?}", check.allowed);
 
 let request = AgentRunRequest {
     agent_name: Some("reviewer".into()),
@@ -149,7 +149,7 @@ let request = AgentRunRequest {
     data_policy_handle: Some(policy.handle_id()?.to_string()),
     ..Default::default()
 };
-println!("{}", client.agent_run(request, AgentHandlers::default(), None)?.content);
+println!("{}", client.agent_run(request, AgentHandlers::default(), None)?.content.unwrap_or_default());
 policy.close()?;
 ```
 
@@ -157,7 +157,7 @@ policy.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-policy, err := ish.CreateDataPlanePolicy(client, ish.DataPolicyCreateRequest{
+policy, err := ish.DataPlanePolicy{}.Create(client, ish.DataPolicyCreateRequest{
 	Rules: []ish.RegisterAccessRule{{
 		AgentPattern:      new("public_*"),
 		SourceToolPattern: new("*"),
@@ -179,22 +179,24 @@ check, err := policy.Check(ish.DataPolicyCheckRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println("Allowed:", check.Allowed)
+fmt.Println("Allowed:", *check.Allowed)
 
 handle, err := policy.HandleID()
 if err != nil {
 	panic(err)
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:        new("reviewer"),
-	Model:            &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:            &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt:       new("Review the latest logs."),
 	DataPolicyHandle: &handle,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+if response.Content != nil {
+	fmt.Println(*response.Content)
+}
 ```
 
 </TabItem>
@@ -255,14 +257,14 @@ try (var policy = DataPlanePolicy.create(client, new DataPolicyCreateRequest()
       .withAgentName("public_worker")
       .withSourceTool("read_logs")
       .withTargetTool("private_sink"));
-  System.out.println("Allowed: " + check.allowed());
+  System.out.println("Allowed: " + check.getAllowed());
 
   var request = new AgentRunRequest()
       .withAgentName("reviewer")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withUserPrompt("Review the latest logs.")
       .withDataPolicyHandle(policy.handleId());
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }
 ```
 
@@ -381,7 +383,7 @@ let masked = masker.mask(SecurityMaskerMaskRequest {
     provenance: Some("application".into()),
     ..Default::default()
 })?;
-println!("{} {} {}", domain.allowed, reference.reference, masked.text);
+println!("{:?} {:?} {:?}", domain.allowed, reference.reference, masked.text);
 masker.close()?;
 ```
 
@@ -398,7 +400,7 @@ if err != nil {
 	panic(err)
 }
 
-masker, err := ish.CreateSecretMasker(client, ish.SecurityMaskerCreateRequest{})
+masker, err := ish.SecretMasker{}.Create(client, ish.SecurityMaskerCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -411,7 +413,7 @@ masked, err := masker.Mask(ish.SecurityMaskerMaskRequest{Text: new("credential: 
 if err != nil {
 	panic(err)
 }
-fmt.Println(domain.Allowed, reference.Reference, masked.Text)
+fmt.Println(*domain.Allowed, *reference.Reference, *masked.Text)
 ```
 
 </TabItem>
@@ -451,7 +453,7 @@ try (var masker = SecretMasker.create(client, new SecurityMaskerCreateRequest())
   var masked = masker.mask(new SecurityMaskerMaskRequest()
       .withText("credential: example-secret")
       .withProvenance("application"));
-  System.out.println(domain.allowed() + " " + reference.reference() + " " + masked.text());
+  System.out.println(domain.getAllowed() + " " + reference.getReference() + " " + masked.getText());
 }
 ```
 

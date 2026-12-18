@@ -25,7 +25,7 @@ working context. ISH supports two styles:
 
 Use a declarative definition when the child should be configured the same way
 across SDKs. Each entry of the request's `subagents` list
-(`AgentRunRequestSubagentsItem`) names the child, describes it, gives it
+(`SubagentDefinition`) names the child, describes it, gives it
 instructions, and lists the parent tool names it may use. Child tool names refer
 to tools declared on the parent request.
 
@@ -36,9 +36,10 @@ to tools declared on the parent request.
 from ish import (
     AgentHandlers,
     AgentRunRequest,
-    AgentRunRequestSubagentsItem,
+    SubagentDefinition,
     HostTool,
     ModelConfig,
+    ProviderKind,
     ToolDescriptor,
     ToolHandler,
 )
@@ -63,10 +64,10 @@ status_tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="coordinator",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Delegate service checks when useful and summarize the result.",
     subagents=[
-        AgentRunRequestSubagentsItem(
+        SubagentDefinition(
             name="service_researcher",
             description="Check the current status of a service.",
             instructions="Check the service status using lookup_status and report concisely.",
@@ -100,7 +101,7 @@ const statusTool = {
   },
   handler: ToolHandler.blocking((_name, args) => `${(args as { service: string }).service}: operational`),
 };
-const handlers = { tools: [statusTool], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = { tools: [statusTool] };
 const request = {
   agent_name: "coordinator",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -126,26 +127,25 @@ console.log(response.content);
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, AgentRunRequestSubagentsItem, HostTool, Json, ModelConfig, ToolDescriptor, ToolHandler};
+use ish_harness::{AgentHandlers, AgentRunRequest, HostTool, ModelConfig, SubagentDefinition, ToolDescriptor, ToolHandler};
 use serde_json::json;
 
 let status_tool = HostTool {
-    descriptor: ToolDescriptor {
+    descriptor: Some(ToolDescriptor {
         name: Some("lookup_status".into()),
         description: Some("Return the current status for a service.".into()),
-        parameters: serde_json::from_value(json!({
+        parameters: Some(json!({
             "type": "object",
             "properties": { "service": { "type": "string" } },
             "required": ["service"]
-        }))
-        .ok(),
+        })),
         read_only: Some(true),
         ..Default::default()
-    },
-    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-        let service = arguments["service"].as_str().unwrap_or("unknown");
-        Ok(Json::String(format!("{service}: operational")))
     }),
+    handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+        let service = arguments["service"].as_str().unwrap_or("unknown");
+        Ok(json!(format!("{service}: operational")))
+    })),
 };
 let request = AgentRunRequest {
     agent_name: Some("coordinator".into()),
@@ -155,7 +155,7 @@ let request = AgentRunRequest {
         ..Default::default()
     }),
     instructions: Some("Delegate service checks when useful and summarize the result.".into()),
-    subagents: Some(vec![AgentRunRequestSubagentsItem {
+    subagents: Some(vec![SubagentDefinition {
         name: Some("service_researcher".into()),
         description: Some("Check the current status of a service.".into()),
         instructions: Some("Check the service status using lookup_status and report concisely.".into()),
@@ -169,7 +169,7 @@ let request = AgentRunRequest {
 };
 let handlers = AgentHandlers { tools: vec![status_tool], ..Default::default() };
 let response = client.agent_run(request, handlers, None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 ```
 
   </TabItem>
@@ -177,8 +177,12 @@ println!("{}", response.content);
 
 ```go
 name, description, readOnly := "lookup_status", "Return the current status for a service.", true
+lookupStatus := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	args, _ := arguments.(map[string]any)
+	return fmt.Sprintf("%v: operational", args["service"]), nil
+})
 statusTool := ish.HostTool{
-	Descriptor: ish.ToolDescriptor{
+	Descriptor: &ish.ToolDescriptor{
 		Name:        &name,
 		Description: &description,
 		ReadOnly:    &readOnly,
@@ -188,20 +192,17 @@ statusTool := ish.HostTool{
 			"required":   []string{"service"},
 		},
 	},
-	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-		args, _ := arguments.(map[string]any)
-		return fmt.Sprintf("%v: operational", args["service"]), nil
-	}),
+	Handler: &lookupStatus,
 }
 agentName, instructions, prompt := "coordinator", "Delegate service checks when useful and summarize the result.", "Check the status of billing-api."
-provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
+provider, model := ish.ProviderKindOpenaiChat, "gpt-4o-mini"
 childName, childDescription := "service_researcher", "Check the current status of a service."
 childInstructions, childMaxTurns, childReturnDirect := "Check the service status using lookup_status and report concisely.", int64(6), true
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    &agentName,
 	Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
 	Instructions: &instructions,
-	Subagents: []ish.AgentRunRequestSubagentsItem{{
+	Subagents: []ish.SubagentDefinition{{
 		Name:         &childName,
 		Description:  &childDescription,
 		Instructions: &childInstructions,
@@ -210,11 +211,11 @@ response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
 		ReturnDirect: &childReturnDirect,
 	}},
 	UserPrompt: &prompt,
-}, ish.AgentHandlers{Tools: []ish.HostTool{statusTool}})
+}, ish.AgentHandlers{Tools: []ish.HostTool{statusTool}}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
   </TabItem>
@@ -224,7 +225,7 @@ fmt.Println(response.Content)
 using System.Text.Json;
 using Ish.Harness;
 
-var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+var schema = JsonSerializer.Deserialize<JsonElement>(
     """{"type":"object","properties":{"service":{"type":"string"}},"required":["service"]}""");
 var statusTool = new HostTool
 {
@@ -245,7 +246,7 @@ var request = new AgentRunRequest
     Instructions = "Delegate service checks when useful and summarize the result.",
     Subagents =
     [
-        new AgentRunRequestSubagentsItem
+        new SubagentDefinition
         {
             Name = "service_researcher",
             Description = "Check the current status of a service.",
@@ -265,18 +266,16 @@ Console.WriteLine(response.Content);
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.AgentRunRequestSubagentsItem;
+import io.github.ishharness.SubagentDefinition;
 import io.github.ishharness.HostTool;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 import java.util.List;
-import java.util.Map;
 
 ObjectMapper mapper = new ObjectMapper();
 ToolHandler lookupStatus = ToolHandler.blocking((name, arguments, cancel) ->
@@ -284,16 +283,14 @@ ToolHandler lookupStatus = ToolHandler.blocking((name, arguments, cancel) ->
 ToolDescriptor descriptor = new ToolDescriptor()
     .withName("lookup_status")
     .withDescription("Return the current status for a service.")
-    .withReadOnly(true)
-    .withParameters(Map.<String, JsonNode>of(
-        "type", mapper.valueToTree("object"),
-        "properties", mapper.readTree("{\"service\":{\"type\":\"string\"}}"),
-        "required", mapper.valueToTree(List.of("service"))));
+    .withParameters(mapper.readTree(
+        "{\"type\":\"object\",\"properties\":{\"service\":{\"type\":\"string\"}},\"required\":[\"service\"]}"))
+    .withReadOnly(true);
 AgentRunRequest request = new AgentRunRequest()
     .withAgentName("coordinator")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Delegate service checks when useful and summarize the result.")
-    .withSubagents(List.of(new AgentRunRequestSubagentsItem()
+    .withSubagents(List.of(new SubagentDefinition()
         .withName("service_researcher")
         .withDescription("Check the current status of a service.")
         .withInstructions("Check the service status using lookup_status and report concisely.")
@@ -301,9 +298,10 @@ AgentRunRequest request = new AgentRunRequest()
         .withMaxTurns(6L)
         .withReturnDirect(true)))
     .withUserPrompt("Check the status of billing-api.");
-AgentHandlers handlers = new AgentHandlers().withTools(List.of(new HostTool(descriptor, lookupStatus)));
+AgentHandlers handlers = new AgentHandlers()
+    .withTools(List.of(new HostTool().withDescriptor(descriptor).withHandler(lookupStatus)));
 var response = client.agentRun(request, handlers, null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>
@@ -406,7 +404,7 @@ from ish import (
     AsyncFleetToolDefinitionsRequest,
     AsyncJobsOpenFleetRequest,
     ModelConfig,
-    ToolDescriptor,
+    ProviderKind,
     ToolHandler,
 )
 
@@ -420,20 +418,10 @@ fleet = client.open_async_fleet(
     {"service_researcher": ToolHandler.blocking(research)},
 )
 definitions = fleet.tool_definitions(AsyncFleetToolDefinitionsRequest())
-tools = [
-    ToolDescriptor(
-        name=tool.name,
-        description=tool.description,
-        parameters=tool.parameters,
-        operation=tool.operation,
-        base_payload=tool.base_payload,
-        result_text_field=tool.result_text_field,
-    )
-    for tool in definitions.tools
-]
+tools = definitions.tools
 request = AgentRunRequest(
     agent_name="fleet_coordinator",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Launch background checks and summarize results once completed.",
     tools=tools,
     user_prompt="Check billing-api and auth-api in the background.",
@@ -463,17 +451,10 @@ const request = {
   agent_name: "fleet_coordinator",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Launch background checks and summarize results once completed.",
-  tools: definitions.tools.map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.parameters,
-    operation: tool.operation,
-    base_payload: tool.base_payload,
-    result_text_field: tool.result_text_field,
-  })),
+  tools: definitions.tools,
   user_prompt: "Check billing-api and auth-api in the background.",
 };
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = {};
 
 const response = await client.agentRunAsync(request, handlers);
 console.log(response.content);
@@ -486,14 +467,16 @@ fleet.close();
 
 ```rust
 use std::collections::BTreeMap;
-use ish_harness::{AgentHandlers, AgentRunRequest, AsyncFleetDrainRequest, AsyncFleetToolDefinitionsRequest, AsyncJobsOpenFleetRequest, Json, ModelConfig, ToolDescriptor, ToolHandler};
+use ish_harness::{AgentHandlers, AgentRunRequest, AsyncFleetDrainRequest, AsyncFleetToolDefinitionsRequest};
+use ish_harness::{AsyncJobsOpenFleetRequest, ModelConfig, ToolHandler};
+use serde_json::json;
 
 let mut handlers = BTreeMap::new();
 handlers.insert(
     "service_researcher".to_string(),
     ToolHandler::blocking(|_name, arguments, _cancel| {
         let prompt = arguments["prompt"].as_str().unwrap_or("");
-        Ok(Json::String(format!("Checked: {prompt} -> operational")))
+        Ok(json!(format!("Checked: {prompt} -> operational")))
     }),
 );
 let fleet = client.open_async_fleet(
@@ -504,19 +487,6 @@ let fleet = client.open_async_fleet(
     handlers,
 )?;
 let definitions = fleet.tool_definitions(AsyncFleetToolDefinitionsRequest::default())?;
-let tools: Vec<ToolDescriptor> = definitions
-    .tools
-    .into_iter()
-    .map(|tool| ToolDescriptor {
-        name: Some(tool.name),
-        description: Some(tool.description),
-        parameters: Some(tool.parameters),
-        operation: Some(tool.operation),
-        base_payload: Some(tool.base_payload),
-        result_text_field: Some(tool.result_text_field),
-        ..Default::default()
-    })
-    .collect();
 let request = AgentRunRequest {
     agent_name: Some("fleet_coordinator".into()),
     model: Some(ModelConfig {
@@ -525,13 +495,13 @@ let request = AgentRunRequest {
         ..Default::default()
     }),
     instructions: Some("Launch background checks and summarize results once completed.".into()),
-    tools: Some(tools),
+    tools: definitions.tools,
     user_prompt: Some("Check billing-api and auth-api in the background.".into()),
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
-fleet.drain(AsyncFleetDrainRequest { timeout_seconds: Some(10.0.into()), ..Default::default() })?;
+println!("{}", response.content.unwrap_or_default());
+fleet.drain(AsyncFleetDrainRequest { timeout_seconds: Some(10.0), ..Default::default() })?;
 fleet.close()?;
 ```
 
@@ -539,7 +509,7 @@ fleet.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-handler := ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 	args, _ := arguments.(map[string]any)
 	return fmt.Sprintf("Checked: %v -> operational", args["prompt"]), nil
 })
@@ -554,31 +524,20 @@ definitions, err := fleet.ToolDefinitions(ish.AsyncFleetToolDefinitionsRequest{}
 if err != nil {
 	panic(err)
 }
-var tools []ish.ToolDescriptor
-for _, tool := range definitions.Tools {
-	name, description, operation, resultTextField := tool.Name, tool.Description, tool.Operation, tool.ResultTextField
-	tools = append(tools, ish.ToolDescriptor{
-		Name:            &name,
-		Description:     &description,
-		Parameters:      tool.Parameters,
-		Operation:       &operation,
-		BasePayload:     tool.BasePayload,
-		ResultTextField: &resultTextField,
-	})
-}
+tools := definitions.Tools
 agentName, instructions, prompt := "fleet_coordinator", "Launch background checks and summarize results once completed.", "Check billing-api and auth-api in the background."
-provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider, model := ish.ProviderKindOpenaiChat, "gpt-4o-mini"
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    &agentName,
 	Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
 	Instructions: &instructions,
 	Tools:        tools,
 	UserPrompt:   &prompt,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 timeout := 10.0
 if _, err := fleet.Drain(ish.AsyncFleetDrainRequest{TimeoutSeconds: &timeout}); err != nil {
 	panic(err)
@@ -604,15 +563,7 @@ var request = new AgentRunRequest
     AgentName = "fleet_coordinator",
     Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
     Instructions = "Launch background checks and summarize results once completed.",
-    Tools = definitions.Tools.Select(tool => new ToolDescriptor
-    {
-        Name = tool.Name,
-        Description = tool.Description,
-        Parameters = tool.Parameters,
-        Operation = tool.Operation,
-        BasePayload = tool.BasePayload,
-        ResultTextField = tool.ResultTextField,
-    }).ToList(),
+    Tools = definitions.Tools,
     UserPrompt = "Check billing-api and auth-api in the background.",
 };
 var response = client.AgentRun(request, new AgentHandlers());
@@ -631,8 +582,7 @@ import io.github.ishharness.AsyncFleetDrainRequest;
 import io.github.ishharness.AsyncFleetToolDefinitionsRequest;
 import io.github.ishharness.AsyncJobsOpenFleetRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
-import io.github.ishharness.ToolDescriptor;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.ToolHandler;
 import java.util.Map;
 
@@ -643,23 +593,15 @@ try (var fleet = client.openAsyncFleet(
         new AsyncJobsOpenFleetRequest().withDbPath("async-jobs.sqlite"),
         Map.of("service_researcher", research))) {
     var definitions = fleet.toolDefinitions(new AsyncFleetToolDefinitionsRequest());
-    var tools = definitions.tools().stream()
-        .map(tool -> new ToolDescriptor()
-            .withName(tool.name())
-            .withDescription(tool.description())
-            .withParameters(tool.parameters())
-            .withOperation(tool.operation())
-            .withBasePayload(tool.basePayload())
-            .withResultTextField(tool.resultTextField()))
-        .toList();
+    var tools = definitions.getTools();
     AgentRunRequest request = new AgentRunRequest()
         .withAgentName("fleet_coordinator")
-        .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+        .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
         .withInstructions("Launch background checks and summarize results once completed.")
         .withTools(tools)
         .withUserPrompt("Check billing-api and auth-api in the background.");
     var response = client.agentRun(request, new AgentHandlers(), null);
-    System.out.println(response.content());
+    System.out.println(response.getContent());
     fleet.drain(new AsyncFleetDrainRequest().withTimeoutSeconds(10.0));
 }
 ```

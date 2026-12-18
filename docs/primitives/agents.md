@@ -56,6 +56,7 @@ from ish import (
     HostTool,
     IshClient,
     ModelConfig,
+    ProviderKind,
     ToolDescriptor,
     ToolHandler,
 )
@@ -85,7 +86,7 @@ handlers = AgentHandlers(
 )
 request = AgentRunRequest(
     agent_name="order_assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Answer using the available order lookup tool when needed.",
     max_turns=6,
     user_prompt="Where is order A-104?",
@@ -118,7 +119,7 @@ const lookupOrder = {
     return `Order ${order_id} is being prepared.`;
   }),
 };
-const handlers = { tools: [lookupOrder], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = { tools: [lookupOrder] };
 const request = {
   agent_name: "order_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -137,7 +138,7 @@ client.close();
 
 ```rust
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelConfig,
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, ModelConfig,
     ToolDescriptor, ToolHandler,
 };
 use serde_json::json;
@@ -146,22 +147,21 @@ fn main() -> Result<(), Error> {
     let client = IshClient::open(ClientOptions::default())?;
     let handlers = AgentHandlers {
         tools: vec![HostTool {
-            descriptor: ToolDescriptor {
+            descriptor: Some(ToolDescriptor {
                 name: Some("lookup_order".into()),
                 description: Some("Return the current status of an order.".into()),
-                parameters: serde_json::from_value(json!({
+                parameters: Some(json!({
                     "type": "object",
                     "properties": { "order_id": { "type": "string" } },
                     "required": ["order_id"]
-                }))
-                .ok(),
+                })),
                 read_only: Some(true),
                 ..Default::default()
-            },
-            handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-                let order_id = arguments["order_id"].as_str().unwrap_or("unknown");
-                Ok(Json::String(format!("Order {order_id} is being prepared.")))
             }),
+            handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+                let order_id = arguments["order_id"].as_str().unwrap_or("unknown");
+                Ok(json!(format!("Order {order_id} is being prepared.")))
+            })),
         }],
         ..Default::default()
     };
@@ -178,7 +178,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -190,23 +190,26 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	name, description, readOnly := "lookup_order", "Return the current status of an order.", true
+	lookupOrder := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		args, _ := arguments.(map[string]any)
+		return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+	})
 	handlers := ish.AgentHandlers{
 		Tools: []ish.HostTool{{
-			Descriptor: ish.ToolDescriptor{
+			Descriptor: &ish.ToolDescriptor{
 				Name:        &name,
 				Description: &description,
 				ReadOnly:    &readOnly,
@@ -216,25 +219,22 @@ func main() {
 					"required":   []string{"order_id"},
 				},
 			},
-			Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-				args, _ := arguments.(map[string]any)
-				return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-			}),
+			Handler: &lookupOrder,
 		}},
 	}
 	agentName, instructions, prompt := "order_assistant", "Answer using the available order lookup tool when needed.", "Where is order A-104?"
-	provider, model, maxTurns := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini", int64(6)
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	provider, model, maxTurns := ish.ProviderKindOpenaiChat, "gpt-4o-mini", int64(6)
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:    &agentName,
 		Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
 		Instructions: &instructions,
 		MaxTurns:     &maxTurns,
 		UserPrompt:   &prompt,
-	}, handlers)
+	}, handlers, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -247,7 +247,7 @@ using Ish.Harness;
 
 using var client = IshClient.Open(new ClientOptions());
 
-var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+var schema = JsonSerializer.Deserialize<JsonElement>(
     """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
 var handlers = new AgentHandlers
 {
@@ -286,17 +286,15 @@ Console.WriteLine(response.Content);
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.HostTool;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 import java.util.List;
-import java.util.Map;
 
 ObjectMapper mapper = new ObjectMapper();
 ToolHandler lookupOrder = ToolHandler.blocking((name, arguments, cancel) ->
@@ -304,20 +302,19 @@ ToolHandler lookupOrder = ToolHandler.blocking((name, arguments, cancel) ->
 ToolDescriptor descriptor = new ToolDescriptor()
     .withName("lookup_order")
     .withDescription("Return the current status of an order.")
-    .withReadOnly(true)
-    .withParameters(Map.<String, JsonNode>of(
-        "type", mapper.valueToTree("object"),
-        "properties", mapper.readTree("{\"order_id\":{\"type\":\"string\"}}"),
-        "required", mapper.valueToTree(List.of("order_id"))));
-AgentHandlers handlers = new AgentHandlers().withTools(List.of(new HostTool(descriptor, lookupOrder)));
+    .withParameters(mapper.readTree(
+        "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}"))
+    .withReadOnly(true);
+AgentHandlers handlers = new AgentHandlers()
+    .withTools(List.of(new HostTool().withDescriptor(descriptor).withHandler(lookupOrder)));
 AgentRunRequest request = new AgentRunRequest()
     .withAgentName("order_assistant")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Answer using the available order lookup tool when needed.")
     .withMaxTurns(6L)
     .withUserPrompt("Where is order A-104?");
 var response = client.agentRun(request, handlers, null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>
@@ -385,18 +382,19 @@ The snippet below streams a run that has no tools and prints each event.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 request = AgentRunRequest(
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     user_prompt="Summarize order A-104.",
 )
 with client.agent_stream(request, AgentHandlers()) as stream:
     for event in stream:
-        if event["event_type"] == "token":
-            print(event["data"], end="", flush=True)
+        if event.event_type == "token":
+            print(event.data, end="", flush=True)
     print()
-    print("Final:", stream.result().content)
+    result = stream.result()
+    print("Final:", result.content if result else None)
 ```
 
   </TabItem>
@@ -407,7 +405,7 @@ const request = {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   user_prompt: "Summarize order A-104.",
 };
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = {};
 
 const stream = await client.agentStreamAsync(request, handlers);
 for await (const event of stream) {
@@ -437,10 +435,10 @@ let request = AgentRunRequest {
 };
 let stream = client.agent_stream(request, AgentHandlers::default(), None)?;
 while let Some(event) = stream.next()? {
-    println!("{:?}: {:?}", event.get("event_type"), event.get("data"));
+    println!("{:?}: {:?}", event.event_type, event.data);
 }
 if let Some(result) = stream.result()? {
-    println!("Final: {}", result.content);
+    println!("Final: {}", result.content.unwrap_or_default());
 }
 stream.close()?;
 ```
@@ -449,11 +447,11 @@ stream.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-prompt, provider, model := "Summarize order A-104.", ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
-stream, err := client.AgentStream(context.Background(), ish.AgentRunRequest{
+prompt, provider, model := "Summarize order A-104.", ish.ProviderKindOpenaiChat, "gpt-4o-mini"
+stream, err := client.AgentStream(ish.AgentRunRequest{
 	Model:      &ish.ModelConfig{Provider: &provider, Name: &model},
 	UserPrompt: &prompt,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
@@ -462,13 +460,13 @@ for event, err := range stream.Iter() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(event["event_type"], event["data"])
+	fmt.Println(event.EventType, event.Data)
 }
 result, err := stream.Result()
 if err != nil {
 	panic(err)
 }
-fmt.Println("Final:", result.Content)
+fmt.Println("Final:", *result.Content)
 ```
 
   </TabItem>
@@ -486,7 +484,7 @@ var request = new AgentRunRequest
 using var stream = client.AgentStream(request, new AgentHandlers());
 foreach (var item in stream)
 {
-    Console.WriteLine($"{item["event_type"]}: {item["data"]}");
+    Console.WriteLine($"{item.EventType}: {item.Data}");
 }
 Console.WriteLine($"Final: {stream.Result()?.Content}");
 ```
@@ -498,16 +496,16 @@ Console.WriteLine($"Final: {stream.Result()?.Content}");
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 AgentRunRequest request = new AgentRunRequest()
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withUserPrompt("Summarize order A-104.");
 try (var stream = client.agentStream(request, new AgentHandlers(), null)) {
     for (var event : stream) {
-        System.out.println(event.get("event_type") + ": " + event.get("data"));
+        System.out.println(event.getEventType() + ": " + event.getData());
     }
-    stream.result().ifPresent(result -> System.out.println("Final: " + result.content()));
+    stream.result().ifPresent(result -> System.out.println("Final: " + result.getContent()));
 }
 ```
 
@@ -518,11 +516,11 @@ try (var stream = client.agentStream(request, new AgentHandlers(), null)) {
 
 `AgentRunResponse` reports `trace_id`, `content`, `history`,
 `tool_calls_count`, `duration_ms`, `prompt_tokens`, `completion_tokens`,
-`total_tokens`, `total_cost_usd`, `cost_is_estimate`, `model_usages`, `data`,
-and `warnings`. The response is an open object: members the runtime adds
-(`reasoning_tokens`, `cost_estimate_complete`, and `verification`) are read from
-its `extra` members. `verification` has a `status` of `"passed"`,
-`"incomplete"`, or `"not_configured"`.
+`reasoning_tokens`, `total_tokens`, `total_cost_usd`, `cost_is_estimate`,
+`cost_estimate_complete`, `model_usages`, `data`, `warnings`, and
+`verification`. The response is an open object: members it does not declare
+are kept in its `extra` members. `verification` (a `RunVerification`) has a
+`status` of `"passed"`, `"incomplete"`, or `"not_configured"`.
 
 Durable runner checkpoints bind the saved run to a fingerprint of its tools,
 instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to
@@ -541,8 +539,9 @@ For language-specific names and signatures, consult the package guides:
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
 All six SDKs are generated from one description of the Rust core, so they expose
-the same operations, request and response types, and errors. Only casing, the
-asynchronous primitive, and the cancellation primitive differ. The shared
+the same operations, request and response types, and errors. Only casing and the
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
+(async model, error wrappers, cleanup syntax, and similar) differ. The shared
 conformance suite checks selected portable behavior across the six SDKs; it
 does not cover every possible input. See [SDK coverage](../getting-started/sdks)
 for its scope.
@@ -600,9 +599,9 @@ use ish_harness::RemoteAgentRunRequest;
 let response = client.remote_agent_run(RemoteAgentRunRequest {
     url: Some("http://127.0.0.1:8080/agent".into()),
     prompt: Some("Where is order A-104?".into()),
-    timeout: Some(30.0.into()),
+    timeout: Some(30.0),
     ..Default::default()
-})?;
+}, None)?;
 println!("{:?}", response.result);
 ```
 
@@ -612,7 +611,7 @@ println!("{:?}", response.result);
 {/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
 ```go
 url, prompt, timeout := "http://127.0.0.1:8080/agent", "Where is order A-104?", 30.0
-response, err := client.RemoteAgentRun(ish.RemoteAgentRunRequest{Url: &url, Prompt: &prompt, Timeout: &timeout})
+response, err := client.RemoteAgentRun(ish.RemoteAgentRunRequest{Url: &url, Prompt: &prompt, Timeout: &timeout}, nil)
 if err != nil {
 	panic(err)
 }
@@ -646,7 +645,7 @@ var response = client.remoteAgentRun(new RemoteAgentRunRequest()
     .withUrl("http://127.0.0.1:8080/agent")
     .withPrompt("Where is order A-104?")
     .withTimeout(30.0));
-System.out.println(response.result());
+System.out.println(response.getResult());
 ```
 
   </TabItem>

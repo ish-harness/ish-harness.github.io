@@ -27,12 +27,12 @@ export OPENAI_API_KEY="your-api-key"
 
 | Language | Requirement |
 | --- | --- |
-| Python | Python 3.11+ and `ish-harness` 0.1.6. The wheel bundles the native library; from a source checkout, set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
-| TypeScript | Node.js 22+ and `ish-harness` 0.1.6. The npm package bundles the native library; a source checkout needs `npm run build:native`. |
-| Rust | Rust 1.97+ and the `ish-harness` 0.1.6 crate. It links the Rust core directly; no shared library is needed. |
-| Go | Go 1.26+ with cgo, and `ISH_NATIVE_LIBRARY` pointing at a built `libish_core`. |
-| C# | .NET 10+ and the `Ish.Harness` 0.1.6 NuGet package, which bundles the native library for common platforms. |
-| Java | JDK 25+ and `io.github.ish-harness:ish-harness` 0.1.6, which bundles the native library for common platforms. |
+| Python | Python 3.11+ and `ish-harness` 0.1.7. The wheel bundles the native library; from a source checkout, run `python3 sdks/generator/generate.py`, then set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.1.7. The npm package bundles the native library; a source checkout needs `python3 sdks/generator/generate.py` and then `npm run build:native`. |
+| Rust | Rust 1.97+ and the `ish-harness` 0.1.7 crate. It links the Rust core directly; no shared library is needed. |
+| Go | Go 1.26+ with cgo and `github.com/ish-harness/ish-harness/sdks/go` 0.1.7. `go get` fetches the native library of your platform in a per-platform module; on other platforms, build `libish_core` and set `ISH_NATIVE_LIBRARY`. |
+| C# | .NET 10+ and the `Ish.Harness` 0.1.7 NuGet package, which bundles the native library for common platforms. |
+| Java | JDK 25+ and `io.github.ish-harness:ish-harness` 0.1.7, which bundles the native library for common platforms. |
 
 ## The explicit client
 
@@ -47,13 +47,18 @@ returns **one typed response**, and each has a blocking form and an async form
 | Python | `IshClient.open(ClientOptions())`, or `await IshClient.open_async(ClientOptions())` |
 | TypeScript | `IshClient.open({})` |
 | Rust | `IshClient::open(ClientOptions::default())?` |
-| Go | `ish.OpenIshClient(ish.ClientOptions{})` |
+| Go | `ish.NewIshClient(ish.ClientOptions{})` |
 | C# | `IshClient.Open(new ClientOptions())` |
 | Java | `IshClient.open(new ClientOptions())` |
 
-Java records have no builders: build one with the constructor of its required
-members and add optional members with `withX(...)`, for example
-`new AgentRunRequest().withUserPrompt("...")`. Snippets on the other pages of
+Requests are built the same way everywhere: every member is optional in the
+type, an unset member is not sent, and Rust answers `invalid_argument` when a
+required member is missing. Python uses keyword arguments, TypeScript object
+literals, Rust `Option` fields with `..Default::default()`, Go pointer fields,
+C# object initializers, and Java `new AgentRunRequest().withUserPrompt("...")`
+(read members with `getX()`). These spelling differences are the SDKs'
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences).
+Snippets on the other pages of
 this site are fragments that assume `client` is an open `IshClient`, as in the
 programs below.
 
@@ -66,12 +71,12 @@ short system instruction, runs one prompt, and prints the final text response.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind
 
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Answer clearly and briefly.",
     max_turns=8,
     user_prompt="What is the difference between a list and a tuple in Python?",
@@ -85,10 +90,10 @@ client.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient } from "ish-harness";
+import { AgentHandlers, IshClient } from "ish-harness";
 
 const client = IshClient.open({});
-const response = await client.agentRunAsync(
+const response = client.agentRun(
   {
     agent_name: "assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -96,7 +101,7 @@ const response = await client.agentRunAsync(
     max_turns: 8,
     user_prompt: "What is the difference between a list and a tuple in Python?",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  new AgentHandlers(),
 );
 console.log(response.content);
 client.close();
@@ -123,7 +128,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -135,33 +140,32 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName: new("assistant"),
 		Model: &ish.ModelConfig{
-			Provider: new(ish.ModelConfigProviderOpenaiChat),
+			Provider: new(ish.ProviderKindOpenaiChat),
 			Name:     new("gpt-4o-mini"),
 		},
 		Instructions: new("Answer clearly and briefly."),
 		MaxTurns:     new(int64(8)),
 		UserPrompt:   new("What is the difference between a list and a tuple in Python?"),
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -193,19 +197,19 @@ import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 public final class Quickstart {
   public static void main(String[] args) throws Exception {
     try (IshClient client = IshClient.open(new ClientOptions())) {
       AgentRunRequest request = new AgentRunRequest()
           .withAgentName("assistant")
-          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
           .withInstructions("Answer clearly and briefly.")
           .withMaxTurns(8L)
           .withUserPrompt("What is the difference between a list and a tuple in Python?");
       var response = client.agentRun(request, new AgentHandlers(), null);
-      System.out.println(response.content());
+      System.out.println(response.getContent());
     }
   }
 }
@@ -224,15 +228,19 @@ options, and credentials are described in
 Tools expose application operations to the model. A host tool is a
 `ToolDescriptor` (name, description, JSON Schema) paired with a `ToolHandler`
 that runs it. Pass the tools in the `AgentHandlers` you give to `agent_run`.
-Every SDK builds handlers the same way: `ToolHandler.blocking(...)` for a
-function that returns directly, `ToolHandler.asynchronous(...)` for an async
-function (with the async form of the call).
+Every SDK builds handlers the same way: a blocking factory for a function that
+returns directly and an asynchronous factory for an async function
+(`ToolHandler.blocking` / `ToolHandler.asynchronous` in Python, TypeScript, and
+Java, `ToolHandler::blocking` in Rust, `ish.ToolHandler{}.Blocking` in Go,
+`ToolHandler.Blocking` in C#). The handler receives the tool name, the
+arguments the model chose as plain JSON, and a cancellation, and returns any
+JSON value.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ModelConfig, ToolDescriptor, ToolHandler
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ModelConfig, ToolDescriptor, ToolHandler, ProviderKind
 
 
 def lookup_order(name, arguments, cancellation):
@@ -254,7 +262,7 @@ lookup_tool = HostTool(
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="order_assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Use the order lookup tool when relevant.",
     user_prompt="Where is order A-104?",
 )
@@ -282,14 +290,14 @@ const lookupTool = {
   },
   handler: ToolHandler.blocking((_name, args) => `Order ${(args as { order_id: string }).order_id} is being prepared.`),
 };
-const response = await client.agentRunAsync(
+const response = client.agentRun(
   {
     agent_name: "order_assistant",
     model: { provider: "openai_chat", name: "gpt-4o-mini" },
     instructions: "Use the order lookup tool when relevant.",
     user_prompt: "Where is order A-104?",
   },
-  { tools: [lookupTool], workflows: [], hostSubagents: [], hostPersistence: {} },
+  { tools: [lookupTool] },
 );
 console.log(response.content);
 client.close();
@@ -300,29 +308,28 @@ client.close();
 
 ```rust
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelConfig,
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, ModelConfig,
     ToolDescriptor, ToolHandler,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn main() -> Result<(), Error> {
     let client = IshClient::open(ClientOptions::default())?;
     let lookup_tool = HostTool {
-        descriptor: ToolDescriptor {
+        descriptor: Some(ToolDescriptor {
             name: Some("lookup_order".into()),
             description: Some("Look up the current status of an order.".into()),
-            parameters: serde_json::from_value(json!({
+            parameters: Some(json!({
                 "type": "object",
                 "properties": { "order_id": { "type": "string" } },
                 "required": ["order_id"]
-            }))
-            .ok(),
+            })),
             ..Default::default()
-        },
-        handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-            let order_id = arguments["order_id"].as_str().unwrap_or_default();
-            Ok(Json::String(format!("Order {order_id} is being prepared.")))
         }),
+        handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+            let order_id = arguments["order_id"].as_str().unwrap_or_default();
+            Ok(Value::String(format!("Order {order_id} is being prepared.")))
+        })),
     };
     let request = AgentRunRequest {
         agent_name: Some("order_assistant".into()),
@@ -337,7 +344,7 @@ fn main() -> Result<(), Error> {
     };
     let handlers = AgentHandlers { tools: vec![lookup_tool], ..Default::default() };
     let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -349,21 +356,24 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
+	lookup := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		args, _ := arguments.(map[string]any)
+		return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+	})
 	lookupTool := ish.HostTool{
-		Descriptor: ish.ToolDescriptor{
+		Descriptor: &ish.ToolDescriptor{
 			Name:        new("lookup_order"),
 			Description: new("Look up the current status of an order."),
 			Parameters: map[string]any{
@@ -372,24 +382,21 @@ func main() {
 				"required":   []string{"order_id"},
 			},
 		},
-		Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-			args, _ := arguments.(map[string]any)
-			return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-		}),
+		Handler: &lookup,
 	}
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName: new("order_assistant"),
 		Model: &ish.ModelConfig{
-			Provider: new(ish.ModelConfigProviderOpenaiChat),
+			Provider: new(ish.ProviderKindOpenaiChat),
 			Name:     new("gpt-4o-mini"),
 		},
 		Instructions: new("Use the order lookup tool when relevant."),
 		UserPrompt:   new("Where is order A-104?"),
-	}, ish.AgentHandlers{Tools: []ish.HostTool{lookupTool}})
+	}, ish.AgentHandlers{Tools: []ish.HostTool{lookupTool}}, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -401,17 +408,16 @@ using System.Text.Json;
 using Ish.Harness;
 
 using var client = IshClient.Open(new ClientOptions());
-var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
-    """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
 var lookupTool = new HostTool
 {
     Descriptor = new ToolDescriptor
     {
         Name = "lookup_order",
         Description = "Look up the current status of an order.",
-        Parameters = schema,
+        Parameters = JsonSerializer.Deserialize<JsonElement>(
+            """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}"""),
     },
-    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+    Handler = ToolHandler.Blocking((name, arguments, cancellation) =>
         JsonSerializer.SerializeToElement($"Order {arguments.GetProperty("order_id").GetString()} is being prepared.")),
 };
 var request = new AgentRunRequest
@@ -429,42 +435,39 @@ Console.WriteLine(response.Content);
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.HostTool;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 import java.util.List;
-import java.util.Map;
 
 public final class OrderAssistant {
   public static void main(String[] args) throws Exception {
-    ObjectMapper mapper = new ObjectMapper();
     ToolDescriptor descriptor = new ToolDescriptor()
         .withName("lookup_order")
         .withDescription("Look up the current status of an order.")
-        .withParameters(Map.<String, JsonNode>of(
-            "type", mapper.valueToTree("object"),
-            "properties", mapper.readTree("{\"order_id\":{\"type\":\"string\"}}"),
-            "required", mapper.valueToTree(List.of("order_id"))));
-    HostTool lookupTool = new HostTool(descriptor, ToolHandler.blocking(
-        (name, arguments, cancel) -> mapper.valueToTree(
-            "Order " + arguments.path("order_id").asText() + " is being prepared.")));
+        .withParameters(new ObjectMapper().readTree(
+            "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}"));
+    HostTool lookupTool = new HostTool()
+        .withDescriptor(descriptor)
+        .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
+            TextNode.valueOf("Order " + arguments.path("order_id").asText() + " is being prepared.")));
 
     try (IshClient client = IshClient.open(new ClientOptions())) {
       AgentRunRequest request = new AgentRunRequest()
           .withAgentName("order_assistant")
-          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
           .withInstructions("Use the order lookup tool when relevant.")
           .withUserPrompt("Where is order A-104?");
       var response = client.agentRun(request, new AgentHandlers().withTools(List.of(lookupTool)), null);
-      System.out.println(response.content());
+      System.out.println(response.getContent());
     }
   }
 }
@@ -474,7 +477,7 @@ public final class OrderAssistant {
 </Tabs>
 
 Every SDK can also build a tool schema from a function description with the
-`tool.schema_from_signature` operation, so the name, description, and required
+`tool.schema_from_signature` operation (`tool_schema_from_signature` on the client), so the name, description, and required
 parameters come from Rust. See [Tools](../primitives/tools) for schemas, return
 values, and execution controls.
 

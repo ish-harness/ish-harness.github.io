@@ -24,7 +24,7 @@ update a shared deployment record in `ContextStore`, then publish an event
 telling the reviewer agent to re-check it.
 
 Every SDK has the same three classes, created with `X.create(client, request)`
-(`ish.CreateX(client, request)` in Go) from an open `IshClient` and released
+(`ish.X{}.Create(client, request)` in Go) from an open `IshClient` and released
 with `close()`:
 
 | Class | Create request | Purpose |
@@ -89,7 +89,7 @@ bus.publish(EventsPublishRequest {
 let page = bus.poll(EventsPollRequest {
     subscription: sub.subscription.clone(),
     ..Default::default()
-})?;
+}, None)?;
 println!("{:?}", page.messages);
 bus.close()?;
 ```
@@ -98,7 +98,7 @@ bus.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.CreateEventBus(client, ish.EventsCreateRequest{})
+bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -115,7 +115,7 @@ if _, err := bus.Publish(ish.EventsPublishRequest{
 }); err != nil {
 	panic(err)
 }
-page, err := bus.Poll(ish.EventsPollRequest{Subscription: sub.Subscription})
+page, err := bus.Poll(ish.EventsPollRequest{Subscription: sub.Subscription}, nil)
 if err != nil {
 	panic(err)
 }
@@ -139,7 +139,7 @@ bus.Publish(new EventsPublishRequest
 });
 
 var page = bus.Poll(new EventsPollRequest { Subscription = sub.Subscription });
-Console.WriteLine(string.Join(", ", page.Messages));
+Console.WriteLine(string.Join(", ", page.Messages ?? []));
 ```
 
   </TabItem>
@@ -159,8 +159,8 @@ try (var bus = EventBus.create(client, new EventsCreateRequest())) {
       .withTopic("build.api")
       .withPayload(new ObjectMapper().createObjectNode().put("status", "complete"))
       .withSource("builder"));
-  var page = bus.poll(new EventsPollRequest().withSubscription(sub.subscription().orElseThrow()));
-  System.out.println(page.messages());
+  var page = bus.poll(new EventsPollRequest().withSubscription(sub.getSubscription()));
+  System.out.println(page.getMessages());
 }
 ```
 

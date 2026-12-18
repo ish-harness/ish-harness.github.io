@@ -30,6 +30,7 @@ from ish import (
     HostTool,
     IshClient,
     ModelConfig,
+    ProviderKind,
     ToolDescriptor,
     ToolHandler,
 )
@@ -58,7 +59,7 @@ handlers = AgentHandlers(
 )
 request = AgentRunRequest(
     agent_name="math_assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Use the supplied tool when computing values.",
     user_prompt="Double 21.",
 )
@@ -86,7 +87,7 @@ const double = {
   },
   handler: ToolHandler.blocking((_name, args) => (args as { value: number }).value * 2),
 };
-const handlers = { tools: [double], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = { tools: [double] };
 const request = {
   agent_name: "math_assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -104,31 +105,29 @@ client.close();
 
 ```rust
 use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, Json, ModelConfig,
+    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, ModelConfig,
     ToolDescriptor, ToolHandler,
 };
+use serde_json::json;
 
 fn main() -> Result<(), Error> {
     let client = IshClient::open(ClientOptions::default())?;
     let handlers = AgentHandlers {
         tools: vec![HostTool {
-            descriptor: ToolDescriptor {
+            descriptor: Some(ToolDescriptor {
                 name: Some("double".into()),
                 description: Some("Double an integer.".into()),
-                parameters: Some(
-                    serde_json::from_value(serde_json::json!({
-                        "type": "object",
-                        "properties": { "value": { "type": "integer" } },
-                        "required": ["value"]
-                    }))
-                    .unwrap(),
-                ),
+                parameters: Some(json!({
+                    "type": "object",
+                    "properties": { "value": { "type": "integer" } },
+                    "required": ["value"]
+                })),
                 ..Default::default()
-            },
-            handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-                let value = arguments["value"].as_i64().unwrap_or(0);
-                Ok(Json::from(value * 2))
             }),
+            handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+                let value = arguments["value"].as_i64().unwrap_or(0);
+                Ok(json!(value * 2))
+            })),
         }],
         ..Default::default()
     };
@@ -144,7 +143,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -156,24 +155,27 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	name, description := "double", "Double an integer."
+	double := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+		args, _ := arguments.(map[string]any)
+		value, _ := args["value"].(int64) // a whole number arrives as int64
+		return value * 2, nil
+	})
 	handlers := ish.AgentHandlers{
 		Tools: []ish.HostTool{{
-			Descriptor: ish.ToolDescriptor{
+			Descriptor: &ish.ToolDescriptor{
 				Name:        &name,
 				Description: &description,
 				Parameters: map[string]any{
@@ -182,29 +184,21 @@ func main() {
 					"required":   []string{"value"},
 				},
 			},
-			Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-				args, _ := arguments.(map[string]any)
-				number, _ := args["value"].(json.Number) // JSON numbers arrive as json.Number
-				value, err := number.Int64()
-				if err != nil {
-					return nil, err
-				}
-				return value * 2, nil
-			}),
+			Handler: &double,
 		}},
 	}
 	agentName, instructions, prompt := "math_assistant", "Use the supplied tool when computing values.", "Double 21."
-	provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	provider, model := ish.ProviderKindOpenaiChat, "gpt-4o-mini"
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:    &agentName,
 		Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
 		Instructions: &instructions,
 		UserPrompt:   &prompt,
-	}, handlers)
+	}, handlers, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	fmt.Println(*response.Content)
 }
 ```
 
@@ -217,7 +211,7 @@ using Ish.Harness;
 
 using var client = IshClient.Open(new ClientOptions());
 
-var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+var schema = JsonSerializer.Deserialize<JsonElement>(
     """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}""");
 var handlers = new AgentHandlers
 {
@@ -251,17 +245,15 @@ Console.WriteLine(response.Content);
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.HostTool;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 import java.util.List;
-import java.util.Map;
 
 ObjectMapper mapper = new ObjectMapper();
 ToolHandler doubler = ToolHandler.blocking(
@@ -269,28 +261,28 @@ ToolHandler doubler = ToolHandler.blocking(
 ToolDescriptor descriptor = new ToolDescriptor()
     .withName("double")
     .withDescription("Double an integer.")
-    .withParameters(Map.<String, JsonNode>of(
-        "type", mapper.valueToTree("object"),
-        "properties", mapper.readTree("{\"value\":{\"type\":\"integer\"}}"),
-        "required", mapper.valueToTree(List.of("value"))));
-AgentHandlers handlers = new AgentHandlers().withTools(List.of(new HostTool(descriptor, doubler)));
+    .withParameters(mapper.readTree(
+        "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}"));
+AgentHandlers handlers = new AgentHandlers()
+    .withTools(List.of(new HostTool().withDescriptor(descriptor).withHandler(doubler)));
 AgentRunRequest request = new AgentRunRequest()
     .withAgentName("math_assistant")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Use the supplied tool when computing values.")
     .withUserPrompt("Double 21.");
 var response = client.agentRun(request, handlers, null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>
 </Tabs>
 
-Agents and workflows both use shared Rust runtime operations for portable
-execution and state. SDKs also adapt user callbacks, language runtimes, and native or
-HTTP/MCP transports. Public APIs and adapter
-behavior can differ by language. Add tools, context, memory, permissions, and
-persistence as needed.
+Agents and workflows both run as Rust runtime operations. Every SDK is
+generated from the same description of the Rust core, so the six public APIs
+expose the same operations, types, and errors; only the
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
+(async model, error wrappers, cleanup syntax, and similar) differs by language.
+Add tools, context, memory, permissions, and persistence as needed.
 
 ## Shared execution model
 

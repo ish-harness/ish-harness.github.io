@@ -32,13 +32,14 @@ reproducible and inspectable while allowing model reasoning where it is useful.
 
 ```python
 from ish import (
+    CompareOperator,
     ConditionalBranch,
     ConditionalEdges,
     ConditionCompare,
     DurableWorkflow,
     DurableWorkflowOptions,
     GraphNode,
-    GraphNodeKind,
+    NodeKind,
     PersistenceCreateRequest,
     StateReducer,
     ToolHandler,
@@ -72,7 +73,7 @@ graph = WorkflowGraph(
         GraphNode(id="join", handler="join", join=True),
         GraphNode(
             id="items",
-            kind=GraphNodeKind.MAP_FAN_OUT,
+            kind=NodeKind(NodeKind.MAP_FAN_OUT),
             handler="inspect",
             items_path="items",
             output_key="reports",
@@ -85,11 +86,11 @@ graph = WorkflowGraph(
     edges={"left": ["join"], "right": ["join"], "join": ["items"], "items": ["draft"], "draft": ["verify"]},
     conditional_edges={
         "verify": ConditionalEdges(
-            branches=[ConditionalBranch(when=ConditionCompare(op="lt", path="score", value=0.8), to="draft")],
+            branches=[ConditionalBranch(when=ConditionCompare(op=CompareOperator(CompareOperator.LT), path="score", value=0.8), to="draft")],
             default="END",
         )
     },
-    reducers={"reports": StateReducer.APPEND, "score": StateReducer.MAX},
+    reducers={"reports": StateReducer(StateReducer.APPEND), "score": StateReducer(StateReducer.MAX)},
 )
 
 workflow = DurableWorkflow.create(
@@ -147,7 +148,7 @@ const graph: WorkflowGraph = {
 const workflow = DurableWorkflow.create(
   client,
   { path: "./data/review.db" },
-  { workflowId: "review-42" },
+  { workflow_id: "review-42" },
 );
 try {
   const result = await workflow.runGraphAsync({ graph, initial_state: {} }, handlers);
@@ -162,10 +163,10 @@ try {
 
 ```rust
 use std::collections::BTreeMap;
-use ish_harness::{ConditionCompare, Condition, ConditionalBranch, ConditionalEdges, DurableWorkflow, DurableWorkflowOptions, GraphNode, GraphNodeKind, Json, PersistenceCreateRequest, StateReducer, ToolHandler, WorkflowGraph, WorkflowGraphRunRequest};
-use serde_json::json;
+use ish_harness::{CompareOperator, ConditionCompare, Condition, ConditionalBranch, ConditionalEdges, DurableWorkflow, DurableWorkflowOptions, GraphNode, NodeKind, PersistenceCreateRequest, StateReducer, ToolHandler, WorkflowGraph, WorkflowGraphRunRequest};
+use serde_json::{json, Value};
 
-fn step(f: fn(Json) -> Json) -> ToolHandler {
+fn step(f: fn(Value) -> Value) -> ToolHandler {
     ToolHandler::blocking(move |_name, state, _cancel| Ok(f(state)))
 }
 
@@ -198,7 +199,7 @@ let graph = WorkflowGraph {
         node("right", "right"),
         GraphNode { join: Some(true), ..node("join", "join") },
         GraphNode {
-            kind: Some(GraphNodeKind::MAP_FAN_OUT),
+            kind: Some(NodeKind::MAP_FAN_OUT),
             items_path: Some("items".into()),
             output_key: Some("reports".into()),
             max_concurrency: Some(4),
@@ -219,8 +220,8 @@ let graph = WorkflowGraph {
         "verify".to_string(),
         ConditionalEdges {
             branches: Some(vec![ConditionalBranch {
-                when: Some(Condition::Compare(ConditionCompare {
-                    op: Some("lt".into()),
+                when: Some(Condition::ConditionCompare(ConditionCompare {
+                    op: Some(CompareOperator::LT),
                     path: Some("score".into()),
                     value: Some(json!(0.8)),
                 })),
@@ -256,7 +257,7 @@ let result = workflow.run_graph(
     None,
     None,
 )?;
-println!("{:?} {} {}", result.status, result.executed_steps, result.state);
+println!("{:?} {:?} {:?}", result.status, result.executed_steps, result.state);
 workflow.close()?;
 ```
 
@@ -264,13 +265,18 @@ workflow.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-// Numbers arrive as json.Number so that large integers stay exact.
+// A whole number arrives as int64 and a number with a fraction as float64.
 number := func(value any) float64 {
-	f, _ := value.(json.Number).Float64()
-	return f
+	switch n := value.(type) {
+	case int64:
+		return float64(n)
+	case float64:
+		return n
+	}
+	return 0
 }
 step := func(fn func(state any) any) ish.ToolHandler {
-	return ish.BlockingToolHandler(func(ctx context.Context, name string, state any) (any, error) {
+	return ish.ToolHandler{}.Blocking(func(name string, state any, cancellation *ish.Cancellation) (any, error) {
 		return fn(state), nil
 	})
 }
@@ -298,7 +304,7 @@ graph := ish.WorkflowGraph{
 		{Id: new("join"), Handler: new("join"), Join: new(true)},
 		{
 			Id:             new("items"),
-			Kind:           new(ish.GraphNodeKindMapFanOut),
+			Kind:           new(ish.NodeKindMapFanOut),
 			Handler:        new("inspect"),
 			ItemsPath:      new("items"),
 			OutputKey:      new("reports"),
@@ -314,7 +320,7 @@ graph := ish.WorkflowGraph{
 	ConditionalEdges: map[string]ish.ConditionalEdges{
 		"verify": {
 			Branches: []ish.ConditionalBranch{{
-				When: ish.ConditionCompare{Op: new(ish.ConditionCompareOpLt), Path: new("score"), Value: 0.8},
+				When: ish.ConditionCompare{Op: new(ish.CompareOperatorLt), Path: new("score"), Value: 0.8},
 				To:   new("draft"),
 			}},
 			Default: new("END"),
@@ -323,7 +329,7 @@ graph := ish.WorkflowGraph{
 	Reducers: map[string]ish.StateReducer{"reports": ish.StateReducerAppend, "score": ish.StateReducerMax},
 }
 
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
 	Path: new("./data/review.db"),
 }, ish.DurableWorkflowOptions{WorkflowId: new("review-42")})
 if err != nil {
@@ -331,14 +337,14 @@ if err != nil {
 }
 defer workflow.Close()
 
-result, err := workflow.RunGraph(context.Background(), ish.WorkflowGraphRunRequest{
+result, err := workflow.RunGraph(ish.WorkflowGraphRunRequest{
 	Graph:        &graph,
 	InitialState: map[string]any{},
-}, handlers, nil)
+}, handlers, nil, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(result.Status, result.ExecutedSteps, result.State)
+fmt.Println(*result.Status, *result.ExecutedSteps, result.State)
 ```
 
   </TabItem>
@@ -376,7 +382,7 @@ var graph = new WorkflowGraph
         new GraphNode
         {
             Id = "items",
-            Kind = GraphNodeKind.MapFanOut,
+            Kind = NodeKind.MapFanOut,
             Handler = "inspect",
             ItemsPath = "items",
             OutputKey = "reports",
@@ -400,7 +406,7 @@ var graph = new WorkflowGraph
                 {
                     When = new ConditionCompare
                     {
-                        Op = ConditionCompareOp.Lt,
+                        Op = CompareOperator.Lt,
                         Path = "score",
                         Value = JsonSerializer.SerializeToElement(0.8),
                     },
@@ -460,10 +466,8 @@ var graph = new WorkflowGraph()
         new GraphNode().withId("left").withHandler("left"),
         new GraphNode().withId("right").withHandler("right"),
         new GraphNode().withId("join").withHandler("join").withJoin(true),
-        new GraphNode()
-            .withId("items")
-            .withKind(GraphNodeKind.MAP_FAN_OUT)
-            .withHandler("inspect")
+        new GraphNode().withId("items").withHandler("inspect")
+            .withKind(NodeKind.MAP_FAN_OUT)
             .withItemsPath("items")
             .withOutputKey("reports")
             .withMaxConcurrency(4L),
@@ -479,11 +483,11 @@ var graph = new WorkflowGraph()
     .withConditionalEdges(Map.of("verify", new ConditionalEdges()
         .withBranches(List.of(new ConditionalBranch()
             .withWhen(new ConditionCompare()
-                .withOp(ConditionCompareOp.LT)
+                .withOp(CompareOperator.LT)
                 .withPath("score")
                 .withValue(mapper.valueToTree(0.8)))
             .withTo("draft")))
-        .withDefault("END")))
+        .withDefault_("END")))
     .withReducers(Map.of("reports", StateReducer.APPEND, "score", StateReducer.MAX));
 
 try (var workflow = DurableWorkflow.create(
@@ -492,9 +496,8 @@ try (var workflow = DurableWorkflow.create(
     new DurableWorkflowOptions().withWorkflowId("review-42"))) {
   var result = workflow.runGraph(
       new WorkflowGraphRunRequest().withGraph(graph).withInitialState(mapper.createObjectNode()),
-      handlers,
-      null);
-  System.out.println(result.status() + " " + result.executedSteps() + " " + result.state());
+      handlers);
+  System.out.println(result.getStatus() + " " + result.getExecutedSteps() + " " + result.getState());
 }
 ```
 
@@ -567,7 +570,7 @@ const store = PersistenceStore.create(
 const workflow = DurableWorkflow.borrow(
   client,
   store.handleId(),
-  { workflowId: "review-42" },
+  { workflow_id: "review-42" },
 );
 // Closing the workflow leaves the store open for other workflows.
 workflow.close();
@@ -603,7 +606,7 @@ store.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/review.db")})
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/review.db")})
 if err != nil {
 	panic(err)
 }
@@ -612,7 +615,7 @@ handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-workflow := ish.BorrowDurableWorkflow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("review-42")})
+workflow := ish.DurableWorkflow{}.Borrow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("review-42")})
 // Closing the workflow leaves the store open for other workflows.
 defer workflow.Close()
 ```
@@ -634,9 +637,10 @@ using var workflow = DurableWorkflow.Borrow(client, store.HandleId(), new Durabl
 ```java
 import io.github.ishharness.*;
 
-try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/review.db"));
-     var workflow = DurableWorkflow.borrow(client, store.handleId(), new DurableWorkflowOptions().withWorkflowId("review-42"))) {
+try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/review.db"))) {
+  var workflow = DurableWorkflow.borrow(client, store.handleId(), new DurableWorkflowOptions().withWorkflowId("review-42"));
   // Closing the workflow leaves the store open for other workflows.
+  workflow.close();
 }
 ```
 

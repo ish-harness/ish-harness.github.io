@@ -32,14 +32,14 @@ The examples below need a configured model provider (here OpenAI) for `/run` to 
 import json
 import urllib.request
 
-from ish import AgentHandlers, AgentRunRequest, HttpServerOpenRequest, HttpServerOptions, HttpServerStartRequest
-from ish import HttpServerStopRequest, ModelConfig, ToolHandler
+from ish import AgentHandlers, AgentRunRequest, HttpServerOpenRequest, HttpServerOptions, HttpServerStartRequest, ProviderKind
+from ish import HttpServerStopRequest, ModelConfig, ServerHandler, ToolHandler
 
 
 def run(name, arguments, cancellation):
     request = AgentRunRequest(
         agent_name="api_agent",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         system_prompt="Serve agent requests over HTTP.",
         user_prompt=arguments["prompt"],
     )
@@ -47,7 +47,7 @@ def run(name, arguments, cancellation):
 
 
 server = client.open_http_server(
-    HttpServerOpenRequest(handlers=["run"], options=HttpServerOptions(host="127.0.0.1", port=0, auth_token="dev-token")),
+    HttpServerOpenRequest(handlers=[ServerHandler(ServerHandler.RUN)], options=HttpServerOptions(host="127.0.0.1", port=0, auth_token="dev-token")),
     {"run": ToolHandler.blocking(run)},
 )
 started = server.start(HttpServerStartRequest())
@@ -68,9 +68,9 @@ server.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ToolHandler } from "ish-harness";
+import { AgentHandlers, ToolHandler } from "ish-harness";
 
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = new AgentHandlers();
 const run = ToolHandler.blocking((_name, args) => {
   const response = client.agentRun({
     agent_name: "api_agent",
@@ -160,7 +160,6 @@ server.close()?;
 
 ```go
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -169,14 +168,14 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-run := ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+run := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 	prompt, _ := arguments.(map[string]any)["prompt"].(string)
-	response, err := client.AgentRun(ctx, ish.AgentRunRequest{
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:    new("api_agent"),
-		Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+		Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Serve agent requests over HTTP."),
 		UserPrompt:   &prompt,
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +183,7 @@ run := ish.BlockingToolHandler(func(ctx context.Context, name string, arguments 
 })
 
 server, err := client.OpenHttpServer(ish.HttpServerOpenRequest{
-	Handlers: []ish.HttpServerOpenRequestHandlersItem{ish.HttpServerOpenRequestHandlersItemRun},
+	Handlers: []ish.ServerHandler{ish.ServerHandlerRun},
 	Options:  &ish.HttpServerOptions{Host: new("127.0.0.1"), Port: new(int64(0)), AuthToken: new("dev-token")},
 }, map[string]ish.ToolHandler{"run": run})
 if err != nil {
@@ -227,7 +226,7 @@ using System.Text;
 using System.Text.Json;
 using Ish.Harness;
 
-var run = ToolHandler.Blocking((name, arguments, cancellationToken) =>
+var run = ToolHandler.Blocking((name, arguments, cancellation) =>
 {
     var response = client.AgentRun(new AgentRunRequest
     {
@@ -274,21 +273,21 @@ var mapper = new ObjectMapper();
 ToolHandler run = ToolHandler.blocking((name, arguments, cancel) -> {
   var request = new AgentRunRequest()
       .withAgentName("api_agent")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Serve agent requests over HTTP.")
       .withUserPrompt(arguments.get("prompt").asText());
-  return mapper.valueToTree(Map.of("content", client.agentRun(request, new AgentHandlers(), null).content()));
+  return mapper.valueToTree(Map.of("content", client.agentRun(request, new AgentHandlers(), null).getContent()));
 });
 
 try (var server = client.openHttpServer(
     new HttpServerOpenRequest()
-        .withHandlers(List.of(HttpServerOpenRequestHandlersItem.RUN))
+        .withHandlers(List.of(ServerHandler.RUN))
         .withOptions(new HttpServerOptions().withHost("127.0.0.1").withPort(0L).withAuthToken("dev-token")),
     Map.of("run", run))) {
   var started = server.start(new HttpServerStartRequest());
-  System.out.println("HTTP server listening at " + started.url().orElse(""));
+  System.out.println("HTTP server listening at " + started.getUrl());
 
-  var call = HttpRequest.newBuilder(URI.create(started.url().orElseThrow() + "/run"))
+  var call = HttpRequest.newBuilder(URI.create(started.getUrl() + "/run"))
       .header("Authorization", "Bearer dev-token")
       .header("Content-Type", "application/json")
       .POST(HttpRequest.BodyPublishers.ofString("{\"prompt\":\"Check the build\"}"))
@@ -368,7 +367,7 @@ let bind = client.server_validate_bind(ServerValidateBindRequest {
     has_auth_token: Some(true),
     ..Default::default()
 })?;
-println!("Bind: {} {}", bind.host, bind.port);
+println!("Bind: {:?} {:?}", bind.host, bind.port);
 let check = client.server_validate_request(ServerValidateRequestRequest {
     authorization: Some("Bearer dev-token".into()),
     auth_token: Some("dev-token".into()),
@@ -377,7 +376,7 @@ let check = client.server_validate_request(ServerValidateRequestRequest {
     max_body_bytes: Some(1 << 20),
     ..Default::default()
 })?;
-println!("Request allowed: {} {}", check.allowed, check.status);
+println!("Request allowed: {:?} {:?}", check.allowed, check.status);
 let route = client.server_route(ServerRouteRequest {
     method: Some("POST".into()),
     target: Some("/run".into()),
@@ -396,7 +395,7 @@ bind, err := client.ServerValidateBind(ish.ServerValidateBindRequest{Host: new("
 if err != nil {
 	panic(err)
 }
-fmt.Println("Bind:", bind.Host, bind.Port)
+fmt.Println("Bind:", *bind.Host, *bind.Port)
 check, err := client.ServerValidateRequest(ish.ServerValidateRequestRequest{
 	Authorization:    new("Bearer dev-token"),
 	AuthToken:        new("dev-token"),
@@ -407,7 +406,7 @@ check, err := client.ServerValidateRequest(ish.ServerValidateRequestRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println("Request allowed:", check.Allowed, check.Status)
+fmt.Println("Request allowed:", *check.Allowed, *check.Status)
 route, err := client.ServerRoute(ish.ServerRouteRequest{
 	Method: new("POST"),
 	Target: new("/run"),
@@ -417,7 +416,7 @@ route, err := client.ServerRoute(ish.ServerRouteRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println("Route:", route.Action, *route.Prompt)
+fmt.Println("Route:", *route.Action, *route.Prompt)
 ```
 
 </TabItem>
@@ -454,20 +453,20 @@ Console.WriteLine($"Route: {route.Action} {route.Prompt}");
 import io.github.ishharness.*;
 
 var bind = client.serverValidateBind(new ServerValidateBindRequest().withHost("127.0.0.1").withPort(8000L).withHasAuthToken(true));
-System.out.println("Bind: " + bind.host() + " " + bind.port());
+System.out.println("Bind: " + bind.getHost() + " " + bind.getPort());
 var check = client.serverValidateRequest(new ServerValidateRequestRequest()
     .withAuthorization("Bearer dev-token")
     .withAuthToken("dev-token")
     .withHasContentLength(true)
     .withContentLength(28L)
     .withMaxBodyBytes(1L << 20));
-System.out.println("Request allowed: " + check.allowed() + " " + check.status());
+System.out.println("Request allowed: " + check.getAllowed() + " " + check.getStatus());
 var route = client.serverRoute(new ServerRouteRequest()
     .withMethod("POST")
     .withTarget("/run")
     .withBody("{\"prompt\":\"Check the build\"}")
     .withAccept("application/json"));
-System.out.println("Route: " + route.action() + " " + route.prompt().orElse(""));
+System.out.println("Route: " + route.getAction() + " " + route.getPrompt());
 ```
 
 </TabItem>

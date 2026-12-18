@@ -20,7 +20,7 @@ Every SDK is generated from the same description of the Rust operations, so
 `ContextStore` has the same operations everywhere. Each operation takes one typed
 request object and returns one typed response, with a blocking form and an async
 form (`set` / `set_async`, `set` / `setAsync`, `Set` / `SetAsync`). The store is
-created with `ContextStore.create(client, ContextCreateRequest)` (`CreateContextStore`
+created with `ContextStore.create(client, ContextCreateRequest)` (`ish.ContextStore{}.Create(client, request)`
 in Go, `ContextStore::create(&client, request)` in Rust), adopts an existing handle
 with `ContextStore.attach(client, handle)`, and is released with `close()`. The
 same operations are also available directly on `IshClient` as `context_set`,
@@ -42,7 +42,7 @@ from ish import ContextCreateRequest, ContextGetRequest, ContextSetRequest, Cont
 with ContextStore.create(client, ContextCreateRequest()) as context:
     stored = context.set(ContextSetRequest(key="case_status", value="under_review", author="coordinator"))
     entry = context.get(ContextGetRequest(key="case_status")).entry
-    print(stored.revision, entry.value)
+    print(stored.revision, entry.value if entry else None)
 ```
 
   </TabItem>
@@ -65,17 +65,17 @@ client.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore, Json};
+use ish_harness::{ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore};
 
 let context = ContextStore::create(&client, ContextCreateRequest::default())?;
 let stored = context.set(ContextSetRequest {
     key: Some("case_status".into()),
-    value: Some(Json::String("under_review".into())),
+    value: Some(serde_json::json!("under_review")),
     author: Some("coordinator".into()),
     ..Default::default()
 })?;
 let entry = context.get(ContextGetRequest { key: Some("case_status".into()), ..Default::default() })?.entry;
-println!("{} {:?}", stored.revision, entry.map(|e| e.value));
+println!("{:?} {:?}", stored.revision, entry.map(|e| e.value));
 context.close()?;
 ```
 
@@ -83,7 +83,7 @@ context.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -98,7 +98,7 @@ got, err := store.Get(ish.ContextGetRequest{Key: &key})
 if err != nil {
 	panic(err)
 }
-fmt.Println(stored.Revision, got.Entry.Value)
+fmt.Println(*stored.Revision, got.Entry.Value)
 ```
 
   </TabItem>
@@ -123,8 +123,8 @@ import io.github.ishharness.*;
 
 try (var context = ContextStore.create(client, new ContextCreateRequest())) {
   var stored = context.set(new ContextSetRequest().withKey("case_status").withValue(TextNode.valueOf("under_review")).withAuthor("coordinator"));
-  var entry = context.get(new ContextGetRequest().withKey("case_status")).entry();
-  System.out.println(stored.revision() + " " + entry.get().value());
+  var entry = context.get(new ContextGetRequest().withKey("case_status")).getEntry();
+  System.out.println(stored.getRevision() + " " + entry.getValue());
 }
 ```
 
@@ -145,8 +145,8 @@ flowchart LR
 `nil`, `Option::None`, or an empty `Optional`) when the key is absent. This is
 the same in every SDK; only the casing of the names follows the language.
 
-Each SDK finds the bundled or configured native library on its own; set
-`ISH_NATIVE_LIBRARY` to override it, as described in the
+The Python, TypeScript, Go, C#, and Java packages bundle the native library and
+load it on their own; the Rust crate runs the core in process. See the
 [SDK overview](../getting-started/sdks).
 
 ## Common operations
@@ -178,12 +178,12 @@ held by Rust. For other kinds of state, use the dedicated stores:
 
 - **Large or binary payloads.** [`BlobTable`](../context/scratchpad-and-storage)
   stores content-addressed bytes referenced by `$BLOB:<sha256>` handles. It is
-  `BlobTable` in every SDK (`ish.CreateBlobTable` in Go).
+  `BlobTable` in every SDK (`ish.BlobTable{}.Create` in Go).
 - **Opaque byte objects by reference.** The Rust-backed `ObjectTable` is
-  available in every SDK (`ish.CreateObjectTable` in Go).
+  available in every SDK (`ish.ObjectTable{}.Create` in Go).
 - **Multi-writer state.** Use a last-writer-wins scratchpad when independent
   writers need `(timestamp, node_id)` convergence instead of strict revision
-  checks: `Scratchpad` in every SDK (`ish.CreateScratchpad` in Go).
+  checks: `Scratchpad` in every SDK (`ish.Scratchpad{}.Create` in Go).
 
 See [context architecture](../context), [Blackboard and progressive retrieval](../context/blackboard),
 [scratchpad and storage](../context/scratchpad-and-storage), and

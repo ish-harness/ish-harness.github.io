@@ -30,7 +30,7 @@ flowchart LR
 ## Isolation options
 
 - **`Sandbox`**: Canonicalizes paths against the root directory to block `..` traversal. It exposes read, write, edit, delete, list, glob, grep, and bounded process methods. The process-sandbox mode defaults to 15 CPU seconds and 512 MiB unless overridden.
-- **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. In every SDK it is the `Sandbox` process call (`execute_process` / `executeProcess` / `ExecuteProcess`) with the `kernel_isolation` request member set to true. `Sandbox.kernel_isolation_backend` names the backend the host provides, if any.
+- **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. In every SDK it is the `Sandbox` process call (`execute_process` / `executeProcess` / `ExecuteProcess`) with the `kernel_isolation` request member set to true. `Sandbox.kernel_isolation_backend()` names the backend the host provides, if any.
 - **WASI execution**: Runs WASI Preview 1 modules (WAT text or compiled `.wasm` bytes) inside Wasmtime with capability profiles (`Sandbox.assess_profile` / `assessProfile`, or `client.sandbox_assess`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
 - **`PermissionsManager`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
 
@@ -152,7 +152,7 @@ let assessment = sandbox.assess_profile(SandboxAssessRequest {
     profile: Some(serde_json::from_value(json!({ "read_roots": [workspace], "write_roots": [], "required_isolation": "runtime" }))?),
     capabilities: Some(serde_json::from_value(json!({ "isolation_level": "runtime", "read_roots": true, "write_roots": true, "deny_network": true }))?),
 })?;
-println!("Assessment: {} {}", assessment.accepted, assessment.isolation_level);
+println!("Assessment: {:?} {:?}", assessment.accepted, assessment.isolation_level);
 
 let listing = sandbox.execute_process(SandboxProcessExecuteRequest {
     command: Some("ls -la".into()),
@@ -161,7 +161,7 @@ let listing = sandbox.execute_process(SandboxProcessExecuteRequest {
     network: Some(false),
     ..Default::default()
 })?;
-println!("{}", listing.stdout);
+println!("{}", listing.stdout.unwrap_or_default());
 
 // Run a WASI Preview 1 module (WAT text or compiled .wasm bytes, base64-encoded).
 // This is the base64 of the WAT text `(module (func (export "_start")))`.
@@ -194,7 +194,7 @@ workspace, err := filepath.Abs("./workspace") // profile roots must be absolute 
 if err != nil {
 	panic(err)
 }
-sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: &workspace})
+sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: &workspace})
 if err != nil {
 	panic(err)
 }
@@ -207,7 +207,7 @@ assessment, err := sandbox.AssessProfile(ish.SandboxAssessRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println("Assessment:", assessment.Accepted, assessment.IsolationLevel)
+fmt.Println("Assessment:", *assessment.Accepted, *assessment.IsolationLevel)
 
 listing, err := sandbox.ExecuteProcess(ish.SandboxProcessExecuteRequest{
 	Command:         new("ls -la"),
@@ -218,7 +218,7 @@ listing, err := sandbox.ExecuteProcess(ish.SandboxProcessExecuteRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println(listing.Stdout)
+fmt.Println(*listing.Stdout)
 
 // Run a WASI Preview 1 module (WAT text or compiled .wasm bytes, base64-encoded).
 wat := base64.StdEncoding.EncodeToString([]byte(`(module (func (export "_start")))`))
@@ -244,10 +244,8 @@ using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = 
 
 var assessment = sandbox.AssessProfile(new SandboxAssessRequest
 {
-    Profile = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
-        JsonSerializer.Serialize(new { read_roots = new[] { workspace }, write_roots = Array.Empty<string>(), required_isolation = "runtime" })),
-    Capabilities = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
-        JsonSerializer.Serialize(new { isolation_level = "runtime", read_roots = true, write_roots = true, deny_network = true })),
+    Profile = JsonSerializer.SerializeToElement(new { read_roots = new[] { workspace }, write_roots = Array.Empty<string>(), required_isolation = "runtime" }),
+    Capabilities = JsonSerializer.SerializeToElement(new { isolation_level = "runtime", read_roots = true, write_roots = true, deny_network = true }),
 });
 Console.WriteLine($"Assessment: {assessment.Accepted} {assessment.IsolationLevel}");
 
@@ -273,7 +271,6 @@ Console.WriteLine($"WASI exit code: {wasi.ExitCode}");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.*;
 import java.nio.charset.StandardCharsets;
@@ -288,30 +285,30 @@ String workspace = directory.toString(); // profile roots must be absolute paths
 var mapper = new ObjectMapper();
 try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir(workspace))) {
   var assessment = sandbox.assessProfile(new SandboxAssessRequest()
-      .withProfile(Map.<String, JsonNode>of(
-          "read_roots", mapper.valueToTree(List.of(workspace)),
-          "write_roots", mapper.valueToTree(List.of()),
-          "required_isolation", mapper.valueToTree("runtime")))
-      .withCapabilities(Map.<String, JsonNode>of(
-          "isolation_level", mapper.valueToTree("runtime"),
-          "read_roots", mapper.valueToTree(true),
-          "write_roots", mapper.valueToTree(true),
-          "deny_network", mapper.valueToTree(true))));
-  System.out.println("Assessment: " + assessment.accepted() + " " + assessment.isolationLevel());
+      .withProfile(mapper.valueToTree(Map.of(
+          "read_roots", List.of(workspace),
+          "write_roots", List.of(),
+          "required_isolation", "runtime")))
+      .withCapabilities(mapper.valueToTree(Map.of(
+          "isolation_level", "runtime",
+          "read_roots", true,
+          "write_roots", true,
+          "deny_network", true))));
+  System.out.println("Assessment: " + assessment.getAccepted() + " " + assessment.getIsolationLevel());
 
   var listing = sandbox.executeProcess(new SandboxProcessExecuteRequest()
       .withCommand("ls -la")
       .withTimeoutMs(5000L)
       .withKernelIsolation(true)
       .withNetwork(false));
-  System.out.println(listing.stdout());
+  System.out.println(listing.getStdout());
 
   // Run a WASI Preview 1 module (WAT text or compiled .wasm bytes, base64-encoded).
   byte[] wat = "(module (func (export \"_start\")))".getBytes(StandardCharsets.UTF_8);
   var wasi = sandbox.runWasiModule(new SandboxWasmExecuteRequest()
       .withModuleB64(Base64.getEncoder().encodeToString(wat))
       .withFuelLimit(100_000L));
-  System.out.println("WASI exit code: " + wasi.exitCode());
+  System.out.println("WASI exit code: " + wasi.getExitCode());
 }
 ```
 
@@ -324,17 +321,15 @@ A sandbox created with `kernel_isolation` set to true also runs its `execute` co
 
 Use `Sandbox` to keep file reads, writes, edits, globs, and searches pinned inside a workspace directory. In every SDK, `sandbox.agent_tools(SandboxToolsRequest())` returns the shared Rust tool descriptors bound to that sandbox's handle, and an agent run takes them in `AgentRunRequest.tools`. Rust runs each tool's operation against the sandbox.
 
-- **Python and TypeScript**: pass the response's `tools` list as it is.
-- **Rust, Go, and C#**: convert the list to `ToolDescriptor` values with a JSON round trip (`serde_json`, `encoding/json`, `System.Text.Json`).
-- **Java**: wrap each returned map with `new ToolDescriptor().withExtra(tool)`, which keeps the descriptor's members as Rust sent them.
+In every SDK the response's `tools` are `ToolDescriptor` values: pass the list as it is.
 
-Every call also has an async form: Python `write_file_async`, TypeScript `writeFileAsync`, Rust `write_file_async`, Go `WriteFileAsync` (returning `*ish.Future[T]`), C# `WriteFileAsync`, and Java `writeFileAsync`.
+Every call also has an async form: Python `write_file_async`, TypeScript `writeFileAsync`, Rust `write_file_async`, Go `WriteFileAsync` (returning `*ish.Future[T]`), C# `WriteFileAsync`, and Java `writeFileAsync`. How each SDK spells and awaits the async form is part of the [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest, ProviderKind
 from ish import SandboxEditFileRequest, SandboxReadFileRequest, SandboxToolsRequest, SandboxWriteFileRequest
 
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
@@ -345,7 +340,7 @@ print(sandbox.read_file(SandboxReadFileRequest(path="notes/todo.txt", offset=1, 
 # The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
 request = AgentRunRequest(
     agent_name="coder",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     system_prompt="Use the workspace tools to inspect the requested files.",
     user_prompt="Read notes/todo.txt and summarize it.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
@@ -360,7 +355,7 @@ sandbox.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Sandbox } from "ish-harness";
+import { AgentHandlers, Sandbox } from "ish-harness";
 
 const sandbox = Sandbox.create(
   client,
@@ -371,7 +366,7 @@ sandbox.editFile({ path: "notes/todo.txt", target: "Add tests", replacement: "Wr
 console.log(sandbox.readFile({ path: "notes/todo.txt", offset: 1, limit: 50 }).output);
 
 // The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
+const handlers = new AgentHandlers();
 const response = client.agentRun({
   agent_name: "coder",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
@@ -409,7 +404,7 @@ let read = sandbox.read_file(SandboxReadFileRequest {
     limit: Some(50),
     ..Default::default()
 })?;
-println!("{}", read.output);
+println!("{}", read.output.unwrap_or_default());
 
 // The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
 let tools = sandbox.agent_tools(SandboxToolsRequest::default())?.tools;
@@ -418,12 +413,12 @@ let request = AgentRunRequest {
     model: Some(ModelConfig { provider: Some("openai_chat".into()), name: Some("gpt-4o-mini".into()), ..Default::default() }),
     system_prompt: Some("Use the workspace tools to inspect the requested files.".into()),
     user_prompt: Some("Read notes/todo.txt and summarize it.".into()),
-    tools: Some(serde_json::from_value(serde_json::to_value(tools)?)?),
+    tools,
     max_turns: Some(4),
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 sandbox.close()?;
 ```
 
@@ -432,14 +427,12 @@ sandbox.close()?;
 
 ```go
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
+sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 if err != nil {
 	panic(err)
 }
@@ -455,33 +448,26 @@ read, err := sandbox.ReadFile(ish.SandboxReadFileRequest{Path: new("notes/todo.t
 if err != nil {
 	panic(err)
 }
-fmt.Println(read.Output)
+fmt.Println(*read.Output)
 
 // The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
 listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
-raw, err := json.Marshal(listed.Tools)
-if err != nil {
-	panic(err)
-}
-var tools []ish.ToolDescriptor
-if err := json.Unmarshal(raw, &tools); err != nil {
-	panic(err)
-}
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+tools := listed.Tools
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    new("coder"),
-	Model:        &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	SystemPrompt: new("Use the workspace tools to inspect the requested files."),
 	UserPrompt:   new("Read notes/todo.txt and summarize it."),
 	Tools:        tools,
 	MaxTurns:     new(int64(4)),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+fmt.Println(*response.Content)
 ```
 
 </TabItem>
@@ -498,7 +484,7 @@ Console.WriteLine(sandbox.ReadFile(new SandboxReadFileRequest { Path = "notes/to
 
 // The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
 var listed = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
-var tools = JsonSerializer.Deserialize<List<ToolDescriptor>>(JsonSerializer.Serialize(listed))!;
+var tools = listed;
 var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "coder",
@@ -521,20 +507,18 @@ import java.util.List;
 try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"))) {
   sandbox.writeFile(new SandboxWriteFileRequest().withPath("notes/todo.txt").withContent("Add tests for sandbox.\n"));
   sandbox.editFile(new SandboxEditFileRequest().withPath("notes/todo.txt").withTarget("Add tests").withReplacement("Write integration tests"));
-  System.out.println(sandbox.readFile(new SandboxReadFileRequest().withPath("notes/todo.txt").withOffset(1L).withLimit(50L)).output());
+  System.out.println(sandbox.readFile(new SandboxReadFileRequest().withPath("notes/todo.txt").withOffset(1L).withLimit(50L)).getOutput());
 
   // The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
-  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).tools().stream()
-      .map(tool -> new ToolDescriptor().withExtra(tool))
-      .toList();
+  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).getTools();
   var request = new AgentRunRequest()
       .withAgentName("coder")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Use the workspace tools to inspect the requested files.")
       .withUserPrompt("Read notes/todo.txt and summarize it.")
       .withTools(tools)
       .withMaxTurns(4L);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }
 ```
 
@@ -620,8 +604,8 @@ let decision = permissions.explain(PermissionsCheckRequest {
     path: Some("secrets/prod.env".into()),
     ..Default::default()
 })?;
-println!("Read secrets/prod.env allowed: {}", decision.allowed);
-println!("Reason: {}", decision.reason);
+println!("Read secrets/prod.env allowed: {:?}", decision.allowed);
+println!("Reason: {:?}", decision.reason);
 let tool = permissions.check_file_tool(PermissionsCheckFileToolRequest {
     tool_name: Some("read_file".into()),
     path: Some("secrets/prod.env".into()),
@@ -635,7 +619,7 @@ permissions.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-permissions, err := ish.CreatePermissionsManager(client, ish.PermissionsCreateRequest{
+permissions, err := ish.PermissionsManager{}.Create(client, ish.PermissionsCreateRequest{
 	Rules: []ish.PermissionRule{
 		{Paths: []string{"secrets/**", "*.env"}, Operations: []string{"read", "write"}, Mode: new("deny")},
 		{Paths: []string{"src/**"}, Operations: []string{"read"}, Mode: new("allow")},
@@ -651,8 +635,10 @@ decision, err := permissions.Explain(ish.PermissionsCheckRequest{Operation: new(
 if err != nil {
 	panic(err)
 }
-fmt.Println("Read secrets/prod.env allowed:", decision.Allowed)
-fmt.Println("Reason:", decision.Reason)
+fmt.Println("Read secrets/prod.env allowed:", *decision.Allowed)
+if decision.Reason != nil {
+	fmt.Println("Reason:", *decision.Reason)
+}
 tool, err := permissions.CheckFileTool(ish.PermissionsCheckFileToolRequest{ToolName: new("read_file"), Path: new("secrets/prod.env")})
 if err != nil {
 	panic(err)
@@ -696,10 +682,10 @@ try (var permissions = PermissionsManager.create(client, new PermissionsCreateRe
         new PermissionRule().withPaths(List.of("src/**")).withOperations(List.of("read")).withMode("allow")))
     .withDefaultMode("allow"))) {
   var decision = permissions.explain(new PermissionsCheckRequest().withOperation("read").withPath("secrets/prod.env"));
-  System.out.println("Read secrets/prod.env allowed: " + decision.allowed());
-  System.out.println("Reason: " + decision.reason());
+  System.out.println("Read secrets/prod.env allowed: " + decision.getAllowed());
+  System.out.println("Reason: " + decision.getReason());
   var tool = permissions.checkFileTool(new PermissionsCheckFileToolRequest().withToolName("read_file").withPath("secrets/prod.env"));
-  System.out.println("Tool check: " + tool.allowed());
+  System.out.println("Tool check: " + tool.getAllowed());
 }
 ```
 

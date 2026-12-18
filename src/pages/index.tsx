@@ -12,12 +12,12 @@ import CodeBlock from '@theme/CodeBlock';
 
 import styles from './index.module.css';
 
-const PYTHON_QUICKSTART = `from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
+const PYTHON_QUICKSTART = `from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind
 
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Answer clearly and briefly.",
     user_prompt="Explain a Rust ownership rule in one sentence.",
 )
@@ -25,18 +25,18 @@ response = client.agent_run(request, AgentHandlers())
 print(response.content)
 client.close()`;
 
-const TYPESCRIPT_QUICKSTART = `import { IshClient } from "ish-harness";
+const TYPESCRIPT_QUICKSTART = `import { AgentHandlers, IshClient } from "ish-harness";
 
 const client = IshClient.open({});
 try {
-  const response = await client.agentRunAsync(
+  const response = client.agentRun(
     {
       agent_name: "assistant",
       model: { provider: "openai_chat", name: "gpt-4o-mini" },
       instructions: "Answer clearly and briefly.",
       user_prompt: "Explain a Rust ownership rule in one sentence.",
     },
-    { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+    new AgentHandlers(),
   );
   console.log(response.content);
 } finally {
@@ -59,36 +59,39 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }`;
 
 const GO_QUICKSTART = `package main
 
 import (
-    "context"
-    "fmt"
-    "log"
+	"fmt"
+	"log"
 
-    "github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-    client, err := ish.OpenIshClient(ish.ClientOptions{})
-    if err != nil { log.Fatal(err) }
-    defer client.Close()
+	client, err := ish.NewIshClient(ish.ClientOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
 
-    response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
-        AgentName: new("assistant"),
-        Model: &ish.ModelConfig{
-            Provider: new(ish.ModelConfigProviderOpenaiChat),
-            Name:     new("gpt-4o-mini"),
-        },
-        Instructions: new("Answer clearly and briefly."),
-        UserPrompt:   new("Explain a Rust ownership rule in one sentence."),
-    }, ish.AgentHandlers{})
-    if err != nil { log.Fatal(err) }
-    fmt.Println(response.Content)
+	response, err := client.AgentRun(ish.AgentRunRequest{
+		AgentName: new("assistant"),
+		Model: &ish.ModelConfig{
+			Provider: new(ish.ProviderKindOpenaiChat),
+			Name:     new("gpt-4o-mini"),
+		},
+		Instructions: new("Answer clearly and briefly."),
+		UserPrompt:   new("Explain a Rust ownership rule in one sentence."),
+	}, ish.AgentHandlers{}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(*response.Content)
 }`;
 
 const CSHARP_QUICKSTART = `using Ish.Harness;
@@ -108,15 +111,15 @@ import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.IshClient;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 try (IshClient client = IshClient.open(new ClientOptions())) {
   var request = new AgentRunRequest()
       .withAgentName("assistant")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withInstructions("Answer clearly and briefly.")
       .withUserPrompt("Explain a Rust ownership rule in one sentence.");
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }`;
 
 function HomepageHeader() {

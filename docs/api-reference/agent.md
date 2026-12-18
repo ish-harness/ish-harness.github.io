@@ -17,21 +17,22 @@ policy handlers your application serves) and returns one typed
 `AgentRunResponse` in every SDK. `agent_stream` takes the same arguments and
 returns an `AgentStream`.
 
-Names are cased per language and optional members follow each language's
-convention (keyword arguments in Python, object members in TypeScript, `Option`
-values in Rust, pointers in Go, object initializers in C#, and `withX` methods
-in Java). See the [SDK references](./overview) for complete package details.
+Member names are snake_case in Python, TypeScript, and Rust, and PascalCase or
+`withX`/`getX` in Go, C#, and Java. Optional members follow each language's
+construction syntax (keyword arguments in Python, object members in TypeScript,
+`Option` values in Rust, pointers in Go, object initializers in C#, and `withX`
+methods in Java); an unset member is absent on the wire. See the [SDK references](./overview) for complete package details.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig
+from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind
 
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="assistant",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     instructions="Answer clearly and briefly.",
     max_turns=8,
     user_prompt="Summarize the request.",
@@ -55,9 +56,7 @@ const request = {
   max_turns: 8,
   user_prompt: "Summarize the request.",
 };
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
-
-const response = await client.agentRunAsync(request, handlers);
+const response = await client.agentRunAsync(request, {});
 console.log(response.content);
 client.close();
 ```
@@ -83,7 +82,7 @@ fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
@@ -95,32 +94,33 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
 	agentName, instructions, prompt := "assistant", "Answer clearly and briefly.", "Summarize the request."
-	provider, model, maxTurns := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini", int64(8)
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	provider, model, maxTurns := ish.ProviderKindOpenaiChat, "gpt-4o-mini", int64(8)
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName:    &agentName,
 		Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
 		Instructions: &instructions,
 		MaxTurns:     &maxTurns,
 		UserPrompt:   &prompt,
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.Content)
+	if response.Content != nil {
+		fmt.Println(*response.Content)
+	}
 }
 ```
 
@@ -150,16 +150,16 @@ Console.WriteLine(response.Content);
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 AgentRunRequest request = new AgentRunRequest()
     .withAgentName("assistant")
-    .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
     .withInstructions("Answer clearly and briefly.")
     .withMaxTurns(8L)
     .withUserPrompt("Summarize the request.");
 var response = client.agentRun(request, new AgentHandlers(), null);
-System.out.println(response.content());
+System.out.println(response.getContent());
 ```
 
   </TabItem>
@@ -195,15 +195,18 @@ There is no agent class: every SDK runs agents with explicit operations of the
 | --- | --- | --- | --- |
 | Python | `client.agent_run(request, handlers)` / `agent_run_async` | `client.agent_stream(request, handlers)` / `agent_stream_async` | `client.remote_agent_run(request)` / `remote_agent_run_async` |
 | TypeScript | `client.agentRun(request, handlers)` / `agentRunAsync` | `client.agentStream(request, handlers)` / `agentStreamAsync` | `client.remoteAgentRun(request)` / `remoteAgentRunAsync` |
-| Rust | `client.agent_run(request, handlers, None)` / `agent_run_async` | `client.agent_stream(request, handlers, None)` / `agent_stream_async` | `client.remote_agent_run(request)` / `remote_agent_run_async` |
-| Go | `client.AgentRun(ctx, request, handlers)` / `AgentRunAsync` | `client.AgentStream(ctx, request, handlers)` / `AgentStreamAsync` | `client.RemoteAgentRun(request)` / `RemoteAgentRunAsync` |
+| Rust | `client.agent_run(request, handlers, None)` / `agent_run_async` | `client.agent_stream(request, handlers, None)` / `agent_stream_async` | `client.remote_agent_run(request, None)` / `remote_agent_run_async` |
+| Go | `client.AgentRun(request, handlers, nil)` / `AgentRunAsync` | `client.AgentStream(request, handlers, nil)` / `AgentStreamAsync` | `client.RemoteAgentRun(request, nil)` / `RemoteAgentRunAsync` |
 | C# | `client.AgentRun(request, handlers)` / `AgentRunAsync` | `client.AgentStream(request, handlers)` / `AgentStreamAsync` | `client.RemoteAgentRun(request)` / `RemoteAgentRunAsync` |
 | Java | `client.agentRun(request, handlers, null)` / `agentRunAsync` | `client.agentStream(request, handlers, null)` / `agentStreamAsync` | `client.remoteAgentRun(request)` / `remoteAgentRunAsync` |
 
 The asynchronous form returns a future in Go (`*ish.Future[T]`), a `Task` in C#,
 a `CompletableFuture` in Java, a promise in TypeScript, and an awaitable in
 Python and Rust. A run can be cancelled with the language's cancellation
-primitive (the optional last argument, or the `context.Context` in Go). Every
+primitive: the optional last `Cancellation` argument in every SDK. These
+async and cancellation forms are part of the
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences):
+they change how a call is written, never what Rust does. Every
 SDK also exposes the shared `remote_agent_run` operation through its typed
 method and a generated `RemoteAgent` class that holds the remote endpoint's
 options.

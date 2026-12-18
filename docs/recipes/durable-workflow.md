@@ -116,7 +116,7 @@ async function main(): Promise<void> {
     const results = [];
     for (let run = 0; run < 2; run++) {
       // A restarted process reopens the same store and workflow_id and replays saved steps.
-      const workflow = DurableWorkflow.borrow(client, store.handleId(), { workflowId: "run-123" });
+      const workflow = DurableWorkflow.borrow(client, store.handleId(), { workflow_id: "run-123" });
       results.push(await workflow.runGraphAsync(request, handlers));
     }
     console.log("First run:", results[0].state);
@@ -193,8 +193,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         results.push(workflow.run_graph(request.clone(), handlers, None, None)?);
     }
-    println!("First run: {}", results[0].state);
-    println!("Replayed run: {}", results[1].state);
+    println!("First run: {:?}", results[0].state);
+    println!("Replayed run: {:?}", results[1].state);
     println!("load_record executed {} time(s)", calls.load(Ordering::SeqCst));
 
     store.close()?;
@@ -210,7 +210,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"os"
@@ -223,12 +222,12 @@ func main() {
 	if err := os.MkdirAll("./data", 0o755); err != nil {
 		log.Fatal(err)
 	}
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{Path: new("./data/workflow.db")})
+	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/workflow.db")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -247,7 +246,7 @@ func main() {
 
 	var calls atomic.Int64
 	handlers := map[string]ish.ToolHandler{
-		"load_record": ish.BlockingToolHandler(func(ctx context.Context, name string, state any) (any, error) {
+		"load_record": ish.ToolHandler{}.Blocking(func(name string, state any, cancellation *ish.Cancellation) (any, error) {
 			// Runs once per workflow_id; on replay the saved output is returned instead.
 			calls.Add(1)
 			record := state.(map[string]any)["record_id"]
@@ -258,8 +257,8 @@ func main() {
 	var results []ish.WorkflowGraphRunResponse
 	for range 2 {
 		// A restarted process reopens the same store and workflow_id and replays saved steps.
-		workflow := ish.BorrowDurableWorkflow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("run-123")})
-		result, err := workflow.RunGraph(context.Background(), request, handlers, nil)
+		workflow := ish.DurableWorkflow{}.Borrow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("run-123")})
+		result, err := workflow.RunGraph(request, handlers, nil, nil)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -353,11 +352,11 @@ try (var client = IshClient.open(new ClientOptions());
   for (int run = 0; run < 2; run++) {
     // A restarted process reopens the same store and workflow_id and replays saved steps.
     try (var workflow = DurableWorkflow.borrow(client, store.handleId(), new DurableWorkflowOptions().withWorkflowId("run-123"))) {
-      results.add(workflow.runGraph(request, handlers, null));
+      results.add(workflow.runGraph(request, handlers));
     }
   }
-  System.out.println("First run: " + results.get(0).state());
-  System.out.println("Replayed run: " + results.get(1).state());
+  System.out.println("First run: " + results.get(0).getState());
+  System.out.println("Replayed run: " + results.get(1).getState());
   System.out.println("load_record executed " + calls.get() + " time(s)");
 }
 ```

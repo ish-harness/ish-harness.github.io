@@ -15,7 +15,7 @@ Rather than inventing a proprietary rule format, ISH implements the open
 [`https://agents.md`](https://agents.md) convention through `AgentsMdMemory`,
 a generated class that every SDK has. Create it with
 `AgentsMdMemory.create(client, AgentsMdCreateRequest(path="AGENTS.md"))`
-(`ish.CreateAgentsMdMemory` in Go) and close it when you are done.
+(`ish.AgentsMdMemory{}.Create` in Go) and close it when you are done.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
@@ -28,6 +28,7 @@ from ish import (
     AgentsMdLoadRequest,
     AgentsMdMemory,
     ModelConfig,
+    ProviderKind,
 )
 
 repo_mem = AgentsMdMemory.create(client, AgentsMdCreateRequest(path="AGENTS.md"))
@@ -36,7 +37,7 @@ rules = repo_mem.load(AgentsMdLoadRequest()).content
 result = client.agent_run(
     AgentRunRequest(
         agent_name="developer",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         instructions=rules,
         user_prompt="Review the diff for rule compliance.",
     ),
@@ -63,7 +64,7 @@ const result = client.agentRun(
     instructions: rules,
     user_prompt: "Review the diff for rule compliance.",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 console.log(result.content);
 repoMem.close();
@@ -94,14 +95,14 @@ let result = client.agent_run(
             name: Some("gpt-4o-mini".into()),
             ..Default::default()
         }),
-        instructions: Some(rules),
+        instructions: rules,
         user_prompt: Some("Review the diff for rule compliance.".into()),
         ..Default::default()
     },
     AgentHandlers::default(),
     None,
 )?;
-println!("{}", result.content);
+println!("{}", result.content.unwrap_or_default());
 repo_mem.close()?;
 ```
 
@@ -110,7 +111,7 @@ repo_mem.close()?;
 
 ```go
 path := "AGENTS.md"
-repoMem, err := ish.CreateAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: &path})
+repoMem, err := ish.AgentsMdMemory{}.Create(client, ish.AgentsMdCreateRequest{Path: &path})
 if err != nil {
 	panic(err)
 }
@@ -122,17 +123,17 @@ if err != nil {
 }
 
 name, prompt := "developer", "Review the diff for rule compliance."
-provider, model := ish.ModelConfigProviderOpenaiChat, "gpt-4o-mini"
-result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+provider, model := ish.ProviderKindOpenaiChat, "gpt-4o-mini"
+result, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:    &name,
 	Model:        &ish.ModelConfig{Provider: &provider, Name: &model},
-	Instructions: &rules.Content,
+	Instructions: rules.Content,
 	UserPrompt:   &prompt,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(result.Content)
+fmt.Println(*result.Content)
 ```
 
   </TabItem>
@@ -166,20 +167,20 @@ import io.github.ishharness.AgentsMdCreateRequest;
 import io.github.ishharness.AgentsMdLoadRequest;
 import io.github.ishharness.AgentsMdMemory;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 
 try (var repoMem = AgentsMdMemory.create(client, new AgentsMdCreateRequest().withPath("AGENTS.md"))) {
-  var rules = repoMem.load(new AgentsMdLoadRequest()).content();
+  var rules = repoMem.load(new AgentsMdLoadRequest()).getContent();
 
   var result = client.agentRun(
       new AgentRunRequest()
           .withAgentName("developer")
-          .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
           .withInstructions(rules)
           .withUserPrompt("Review the diff for rule compliance."),
       new AgentHandlers(),
       null);
-  System.out.println(result.content());
+  System.out.println(result.getContent());
 }
 ```
 
@@ -240,7 +241,7 @@ versioned Markdown.
 ## Loading `AGENTS.md` into an Agent
 
 `load` takes an `AgentsMdLoadRequest` and answers an `AgentsMdLoadResponse`; its
-`content` (`Content` in Go and C#, `content()` in Java) is the text to pass as
+`content` (`Content` in Go and C#, `getContent()` in Java) is the text to pass as
 the agent's `instructions` or `system_prompt`. When the file does not exist yet,
 the content is empty.
 
@@ -320,7 +321,7 @@ repo_mem.append_pitfall(AgentsMdAppendPitfallRequest {
     context: Some("runtime".into()),
     ..Default::default()
 })?;
-println!("{}", repo_mem.load(AgentsMdLoadRequest::default())?.content);
+println!("{}", repo_mem.load(AgentsMdLoadRequest::default())?.content.unwrap_or_default());
 repo_mem.close()?;
 ```
 
@@ -329,7 +330,7 @@ repo_mem.close()?;
 
 ```go
 path := "AGENTS.md"
-repoMem, err := ish.CreateAgentsMdMemory(client, ish.AgentsMdCreateRequest{Path: &path})
+repoMem, err := ish.AgentsMdMemory{}.Create(client, ish.AgentsMdCreateRequest{Path: &path})
 if err != nil {
 	panic(err)
 }
@@ -347,7 +348,7 @@ loaded, err := repoMem.Load(ish.AgentsMdLoadRequest{})
 if err != nil {
 	panic(err)
 }
-fmt.Println(loaded.Content)
+fmt.Println(*loaded.Content)
 ```
 
   </TabItem>
@@ -381,7 +382,7 @@ try (var repoMem = AgentsMdMemory.create(client, new AgentsMdCreateRequest().wit
   repoMem.appendPitfall(new AgentsMdAppendPitfallRequest()
       .withPitfall("Close native handles in try-with-resources.")
       .withContext("runtime"));
-  System.out.println(repoMem.load(new AgentsMdLoadRequest()).content());
+  System.out.println(repoMem.load(new AgentsMdLoadRequest()).getContent());
 }
 ```
 

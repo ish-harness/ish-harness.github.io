@@ -26,7 +26,7 @@ crate. The async methods run on a Tokio runtime; the blocking methods need
 none.
 
 ```bash
-cargo add ish-harness@0.1.6
+cargo add ish-harness@0.1.7
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -49,14 +49,17 @@ fn main() -> Result<(), Error> {
         text: Some("hello".into()),
         ..Default::default()
     })?;
-    println!("{}", digest.sha256);
+    println!("{}", digest.sha256.unwrap_or_default());
     client.close()
 }
 ```
 
-Optional request members are `Option` values. Enums are open string-backed
-types: Rust validates the value. Every failure is an `Error` that carries
-Rust's message and its stable code.
+Every request and response member is an `Option`; an unset member is not
+sent, and Rust answers `invalid_argument` when a required one is missing.
+Enums are open string-backed types: Rust validates the value. Every failure is
+an `Error` that carries Rust's message and its stable code. The crate links the
+runtime, so it loads no native library: a `native_library` path in
+`ClientOptions` is refused, and `ISH_NATIVE_LIBRARY` is not read.
 
 ## Run an agent
 
@@ -85,13 +88,13 @@ async fn main() -> Result<(), Error> {
         ..Default::default()
     };
     let response = client.agent_run_async(request, AgentHandlers::default(), None).await?;
-    println!("{}", response.content);
+    println!("{}", response.content.unwrap_or_default());
     client.close()
 }
 ```
 
-The call ends with the handlers and an optional `CancellationToken`; cancelling
-the token cancels the Rust call.
+The call ends with the handlers and an optional `&Cancellation`; cancelling it
+cancels the Rust call.
 
 To run the checked-in `ish-core` examples from a source checkout of the runtime
 repository:
@@ -145,7 +148,7 @@ The separate `ish-cli` crate installs the `ish` command for one-shot tasks. It
 is distinct from the SDK crate and from `ish-server`, which runs the Control
 Plane service.
 
-Install it with `cargo install ish-cli --version 0.1.6`, or run it from a
+Install it with `cargo install ish-cli --version 0.1.7`, or run it from a
 source checkout with `OPENAI_API_KEY` set:
 
 ```bash

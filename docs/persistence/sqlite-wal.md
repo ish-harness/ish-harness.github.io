@@ -24,14 +24,15 @@ optional standalone `ish-server` binary also accepts a database path through
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import PersistenceCreateRequest, PersistenceFlushRequest, PersistenceSpanLogRequest, PersistenceStore
+from ish import PersistenceCreateRequest, PersistenceFlushRequest, PersistenceSpanLogRequest, PersistenceStore, WalMode
+from ish import WalOverflowPolicy
 from ish import PersistenceTraceFinishRequest, PersistenceTraceStartRequest
 
 store = PersistenceStore.create(client, PersistenceCreateRequest(
     path="./traces.db",
-    mode="DiskSync",
+    mode=WalMode(WalMode.DISK_SYNC),
     capacity=1024,
-    overflow_policy="Block",
+    overflow_policy=WalOverflowPolicy(WalOverflowPolicy.BLOCK),
 ))
 
 store.start_trace(PersistenceTraceStartRequest(trace_id="tr_example", agent_name="planner", input_prompt="Audit repo"))
@@ -101,7 +102,7 @@ store.log_span(PersistenceSpanLogRequest {
     name: Some("list_files".into()),
     entity_type: Some("tool".into()),
     output: Some(json!({"count": 4})),
-    duration_ms: Some(12.4.into()),
+    duration_ms: Some(12.4),
     ..Default::default()
 })?;
 store.finish_trace(PersistenceTraceFinishRequest {
@@ -117,11 +118,11 @@ store.close()?;
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.CreatePersistenceStore(client, ish.PersistenceCreateRequest{
+store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{
 	Path:           new("./traces.db"),
-	Mode:           new(ish.PersistenceCreateRequestModeDiskSync),
+	Mode:           new(ish.WalModeDiskSync),
 	Capacity:       new(int64(1024)),
-	OverflowPolicy: new(ish.PersistenceCreateRequestOverflowPolicyBlock),
+	OverflowPolicy: new(ish.WalOverflowPolicyBlock),
 })
 if err != nil {
 	panic(err)
@@ -161,9 +162,9 @@ using Ish.Harness;
 using var store = PersistenceStore.Create(client, new PersistenceCreateRequest
 {
     Path = "./traces.db",
-    Mode = PersistenceCreateRequestMode.DiskSync,
+    Mode = WalMode.DiskSync,
     Capacity = 1024,
-    OverflowPolicy = PersistenceCreateRequestOverflowPolicy.Block,
+    OverflowPolicy = WalOverflowPolicy.Block,
 });
 
 store.StartTrace(new PersistenceTraceStartRequest { TraceId = "tr_example", AgentName = "planner", InputPrompt = "Audit repo" });
@@ -186,8 +187,8 @@ store.Flush(new PersistenceFlushRequest());
 ```java
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceCreateRequestMode;
-import io.github.ishharness.PersistenceCreateRequestOverflowPolicy;
+import io.github.ishharness.WalMode;
+import io.github.ishharness.WalOverflowPolicy;
 import io.github.ishharness.PersistenceFlushRequest;
 import io.github.ishharness.PersistenceSpanLogRequest;
 import io.github.ishharness.PersistenceStore;
@@ -196,9 +197,9 @@ import io.github.ishharness.PersistenceTraceStartRequest;
 
 try (var store = PersistenceStore.create(client, new PersistenceCreateRequest()
     .withPath("./traces.db")
-    .withMode(PersistenceCreateRequestMode.DISK_SYNC)
+    .withMode(WalMode.DISK_SYNC)
     .withCapacity(1024L)
-    .withOverflowPolicy(PersistenceCreateRequestOverflowPolicy.BLOCK))) {
+    .withOverflowPolicy(WalOverflowPolicy.BLOCK))) {
   store.startTrace(new PersistenceTraceStartRequest()
       .withTraceId("tr_example").withAgentName("planner").withInputPrompt("Audit repo"));
   store.logSpan(new PersistenceSpanLogRequest()
@@ -328,7 +329,7 @@ Pass the store's handle to agent runs with the `persistence_handle` member of
 | Python | `AgentRunRequest(persistence_handle=store.handle_id())` |
 | TypeScript | `persistence_handle: store.handleId()` |
 | Rust | `persistence_handle: Some(store.handle_id()?.to_string())` |
-| Go | `AgentRunRequest.PersistenceHandle: &handle` with `handle, err := store.HandleID()` (a `*string`) |
+| Go | `PersistenceHandle: &handle` (the member is a `*string`) with `handle, err := store.HandleID()` |
 | C# | `PersistenceHandle = store.HandleId()` |
 | Java | `.withPersistenceHandle(store.handleId())` |
 

@@ -118,7 +118,7 @@ let activation = catalog.activate(SkillsActivateRequest {
     ..Default::default()
 })?;
 println!("{:?} {:?}", matches.skills, activation.active_skills);
-println!("{}", prompt.prompt);
+println!("{}", prompt.prompt.unwrap_or_default());
 catalog.close()?;
 ```
 
@@ -126,7 +126,7 @@ catalog.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-catalog, err := ish.CreateSkillCatalog(client, ish.SkillsCreateRequest{})
+catalog, err := ish.SkillCatalog{}.Create(client, ish.SkillsCreateRequest{})
 if err != nil {
 	panic(err)
 }
@@ -162,7 +162,7 @@ if err != nil {
 	panic(err)
 }
 fmt.Println(matches.Skills, activation.ActiveSkills)
-fmt.Println(prompt.Prompt)
+fmt.Println(*prompt.Prompt)
 ```
 
 </TabItem>
@@ -173,8 +173,8 @@ using Ish.Harness;
 
 using var catalog = SkillCatalog.Create(client, new SkillsCreateRequest());
 var result = catalog.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./skills" });
-Console.WriteLine($"Loaded: {result.Loaded.Count}");
-Console.WriteLine($"Diagnostics: {result.Diagnostics.Count}");
+Console.WriteLine($"Loaded: {result.Loaded?.Count}");
+Console.WriteLine($"Diagnostics: {result.Diagnostics?.Count}");
 
 // A skill can also be registered from code, without a folder.
 catalog.Register(new SkillsRegisterRequest
@@ -187,7 +187,7 @@ catalog.Register(new SkillsRegisterRequest
 var matches = catalog.Search(new SkillsSearchRequest { Query = "financial", Limit = 5 });
 var prompt = catalog.GetCatalogPrompt(new SkillsPromptRequest { MaxItems = 10 });
 var activation = catalog.Activate(new SkillsActivateRequest { Name = "pdf-financial-extractor", MaxActive = 5 });
-Console.WriteLine($"{string.Join(", ", matches.Skills)} {string.Join(", ", activation.ActiveSkills)}");
+Console.WriteLine($"{string.Join(", ", matches.Skills ?? [])} {string.Join(", ", activation.ActiveSkills ?? [])}");
 Console.WriteLine(prompt.Prompt);
 ```
 
@@ -205,8 +205,8 @@ import io.github.ishharness.SkillsSearchRequest;
 
 try (var catalog = SkillCatalog.create(client, new SkillsCreateRequest())) {
   var result = catalog.addSearchPath(new SkillsAddSearchPathRequest().withPath("./skills"));
-  System.out.println("Loaded: " + result.loaded());
-  System.out.println("Diagnostics: " + result.diagnostics());
+  System.out.println("Loaded: " + result.getLoaded());
+  System.out.println("Diagnostics: " + result.getDiagnostics());
 
   // A skill can also be registered from code, without a folder.
   catalog.register(new SkillsRegisterRequest()
@@ -217,8 +217,8 @@ try (var catalog = SkillCatalog.create(client, new SkillsCreateRequest())) {
   var matches = catalog.search(new SkillsSearchRequest().withQuery("financial").withLimit(5L));
   var prompt = catalog.getCatalogPrompt(new SkillsPromptRequest().withMaxItems(10L));
   var activation = catalog.activate(new SkillsActivateRequest().withName("pdf-financial-extractor").withMaxActive(5L));
-  System.out.println(matches.skills() + " " + activation.activeSkills());
-  System.out.println(prompt.prompt());
+  System.out.println(matches.getSkills() + " " + activation.getActiveSkills());
+  System.out.println(prompt.getPrompt());
 }
 ```
 

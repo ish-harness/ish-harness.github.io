@@ -26,7 +26,7 @@ Choosing an **AI agent harness** or orchestration framework comes down to where 
 ## Architectural Differences
 
 ### 1. One Rust Core Across Six Languages
-Many multi-language frameworks (including **Google ADK**) maintain separate runtime implementations per language, which can lead to subtle differences in tool dispatch, retries, or telemetry. `ish-harness` keeps the model loop, tool dispatch, provider cascades (`ModelConfig.providers`), policy/guardrail interceptors, and persistence in a single **Rust** core (`ish-core`) exposed over a versioned C ABI to **Python, TypeScript, Rust, Go, C#, and Java**.
+Many multi-language frameworks (including **Google ADK**) maintain separate runtime implementations per language, which can lead to subtle differences in tool dispatch, retries, or telemetry. `ish-harness` keeps the model loop, tool dispatch, provider cascades (`ModelConfig.providers`), policy/guardrail interceptors, and persistence in a single **Rust** core (`ish-core`), linked directly by the Rust SDK and exposed over a versioned C ABI to **Python, TypeScript, Go, C#, and Java**. All six SDKs are generated from the core's own description, so they share one public API.
 
 ### 2. Agents Are Not Forced Into Workflow Graphs
 - **LangGraph** models agent execution as explicit state graphs. That is great for rigid pipelines, but adds graph boilerplate when an agent just needs to reason, call tools, and delegate.

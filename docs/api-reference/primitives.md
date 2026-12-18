@@ -18,12 +18,12 @@ operations with language-cased names:
 | --- | --- | --- |
 | Python | `HostTool(descriptor=ToolDescriptor(...), handler=ToolHandler.blocking(fn))` | `DurableWorkflow.create(client, ...)`, then `run_host_step(request, handler)` |
 | TypeScript | `{ descriptor, handler: ToolHandler.blocking(fn) }` | `DurableWorkflow.create(client, ...)`, then `runHostStep` / `runHostStepAsync` |
-| Rust | `HostTool { descriptor, handler: ToolHandler::blocking(f) }` | `DurableWorkflow::create(&client, ...)`, then `run_host_step` / `run_host_step_async` |
-| Go | `ish.HostTool{Descriptor, Handler: ish.BlockingToolHandler(fn)}` | `ish.CreateDurableWorkflow(client, ...)`, then `RunHostStep` / `RunHostStepAsync` |
+| Rust | `HostTool { descriptor: Some(descriptor), handler: Some(ToolHandler::blocking(f)) }` | `DurableWorkflow::create(&client, ...)`, then `run_host_step` / `run_host_step_async` |
+| Go | `ish.HostTool{Descriptor: &descriptor, Handler: &handler}` with `handler := ish.ToolHandler{}.Blocking(fn)` | `ish.DurableWorkflow{}.Create(client, ...)`, then `RunHostStep` / `RunHostStepAsync` |
 | C# | `new HostTool { Descriptor, Handler = ToolHandler.Blocking(fn) }` | `DurableWorkflow.Create(client, ...)`, then `RunHostStep` / `RunHostStepAsync` |
-| Java | `new HostTool(descriptor, ToolHandler.blocking(fn))` | `DurableWorkflow.create(client, ...)`, then `runHostStep` / `runHostStepAsync` |
+| Java | `new HostTool().withDescriptor(descriptor).withHandler(ToolHandler.blocking(fn))` | `DurableWorkflow.create(client, ...)`, then `runHostStep` / `runHostStepAsync` |
 
-A handler can also be built with `asynchronous(...)` (`Asynchronous...` in Go).
+A handler can also be built with `asynchronous(...)` (`Asynchronous(...)` in Go and C#).
 Blocking calls need blocking handlers; use the asynchronous form of the call for
 asynchronous handlers.
 
@@ -44,29 +44,27 @@ def update_account(name, arguments, cancellation):
     return {"account_id": arguments["account_id"], "status": arguments["status"]}
 
 
-update_account_tool = HostTool(
-    descriptor=ToolDescriptor(
-        name="update_account",
-        description="Update an account status after approval.",
-        parameters={
-            "type": "object",
-            "properties": {"account_id": {"type": "string"}, "status": {"type": "string"}},
-            "required": ["account_id", "status"],
-        },
-        requires_approval=True,
-        read_only=False,
-    ),
-    handler=ToolHandler.blocking(update_account),
+descriptor = ToolDescriptor(
+    name="update_account",
+    description="Update an account status after approval.",
+    parameters={
+        "type": "object",
+        "properties": {"account_id": {"type": "string"}, "status": {"type": "string"}},
+        "required": ["account_id", "status"],
+    },
+    requires_approval=True,
+    read_only=False,
 )
+update_account_tool = HostTool(descriptor=descriptor, handler=ToolHandler.blocking(update_account))
 handlers = AgentHandlers(tools=[update_account_tool])
-print(handlers.tools[0].descriptor.name, handlers.tools[0].descriptor.requires_approval)
+print(descriptor.name, descriptor.requires_approval)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ToolHandler } from "ish-harness";
+import { type AgentHandlers, ToolHandler } from "ish-harness";
 
 const updateAccountTool = {
   descriptor: {
@@ -85,40 +83,39 @@ const updateAccountTool = {
     return { account_id, status };
   }),
 };
-const handlers = { tools: [updateAccountTool], workflows: [], hostSubagents: [], hostPersistence: {} };
-console.log(handlers.tools[0].descriptor.name, handlers.tools[0].descriptor.requires_approval);
+const handlers: AgentHandlers = { tools: [updateAccountTool] };
+console.log(updateAccountTool.descriptor.name, updateAccountTool.descriptor.requires_approval);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, HostTool, Json, ToolDescriptor, ToolHandler};
+use ish_harness::{AgentHandlers, HostTool, ToolDescriptor, ToolHandler};
 use serde_json::json;
 
 let update_account_tool = HostTool {
-    descriptor: ToolDescriptor {
+    descriptor: Some(ToolDescriptor {
         name: Some("update_account".into()),
         description: Some("Update an account status after approval.".into()),
-        parameters: serde_json::from_value(json!({
+        parameters: Some(json!({
             "type": "object",
             "properties": { "account_id": { "type": "string" }, "status": { "type": "string" } },
             "required": ["account_id", "status"]
-        }))
-        .ok(),
+        })),
         requires_approval: Some(true),
         read_only: Some(false),
         ..Default::default()
-    },
-    handler: ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(Json::from(json!({
+    }),
+    handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
+        Ok(json!({
             "account_id": arguments["account_id"],
             "status": arguments["status"]
-        })))
-    }),
+        }))
+    })),
 };
 let handlers = AgentHandlers { tools: vec![update_account_tool], ..Default::default() };
-let descriptor = &handlers.tools[0].descriptor;
+let descriptor = handlers.tools[0].descriptor.as_ref().unwrap();
 println!("{:?} {:?}", descriptor.name, descriptor.requires_approval);
 ```
 
@@ -127,8 +124,12 @@ println!("{:?} {:?}", descriptor.name, descriptor.requires_approval);
 
 ```go
 name, description, requiresApproval, readOnly := "update_account", "Update an account status after approval.", true, false
+handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	args, _ := arguments.(map[string]any)
+	return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
+})
 updateAccountTool := ish.HostTool{
-	Descriptor: ish.ToolDescriptor{
+	Descriptor: &ish.ToolDescriptor{
 		Name:             &name,
 		Description:      &description,
 		RequiresApproval: &requiresApproval,
@@ -142,10 +143,7 @@ updateAccountTool := ish.HostTool{
 			"required": []string{"account_id", "status"},
 		},
 	},
-	Handler: ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
-		args, _ := arguments.(map[string]any)
-		return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
-	}),
+	Handler: &handler,
 }
 handlers := ish.AgentHandlers{Tools: []ish.HostTool{updateAccountTool}}
 descriptor := handlers.Tools[0].Descriptor
@@ -159,7 +157,7 @@ fmt.Println(*descriptor.Name, *descriptor.RequiresApproval)
 using System.Text.Json;
 using Ish.Harness;
 
-var schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+var schema = JsonSerializer.Deserialize<JsonElement>(
     """{"type":"object","properties":{"account_id":{"type":"string"},"status":{"type":"string"}},"required":["account_id","status"]}""");
 var updateAccountTool = new HostTool
 {
@@ -178,15 +176,15 @@ var updateAccountTool = new HostTool
     })),
 };
 var handlers = new AgentHandlers { Tools = [updateAccountTool] };
-Console.WriteLine($"{handlers.Tools[0].Descriptor.Name} {handlers.Tools[0].Descriptor.RequiresApproval}");
+Console.WriteLine($"{updateAccountTool.Descriptor.Name} {updateAccountTool.Descriptor.RequiresApproval}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.HostTool;
 import io.github.ishharness.ToolDescriptor;
@@ -198,18 +196,17 @@ ObjectMapper mapper = new ObjectMapper();
 ToolDescriptor descriptor = new ToolDescriptor()
     .withName("update_account")
     .withDescription("Update an account status after approval.")
+    .withParameters(mapper.readTree(
+        "{\"type\":\"object\",\"properties\":{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"account_id\",\"status\"]}"))
     .withRequiresApproval(true)
-    .withReadOnly(false)
-    .withParameters(Map.<String, JsonNode>of(
-        "type", mapper.valueToTree("object"),
-        "properties", mapper.readTree("{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}}"),
-        "required", mapper.valueToTree(List.of("account_id", "status"))));
-HostTool updateAccountTool = new HostTool(descriptor, ToolHandler.blocking((name, arguments, cancel) ->
-    mapper.valueToTree(Map.of(
-        "account_id", arguments.path("account_id").asText(),
-        "status", arguments.path("status").asText()))));
+    .withReadOnly(false);
+HostTool updateAccountTool = new HostTool()
+    .withDescriptor(descriptor)
+    .withHandler(ToolHandler.blocking((name, arguments, cancel) -> JsonNodeFactory.instance.objectNode()
+        .put("account_id", arguments.path("account_id").asText())
+        .put("status", arguments.path("status").asText())));
 AgentHandlers handlers = new AgentHandlers().withTools(List.of(updateAccountTool));
-System.out.println(handlers.tools().get(0).descriptor().name() + " " + handlers.tools().get(0).descriptor().requiresApproval());
+System.out.println(updateAccountTool.getDescriptor().getName() + " " + updateAccountTool.getDescriptor().getRequiresApproval());
 ```
 
   </TabItem>
@@ -285,7 +282,7 @@ import { DurableWorkflow, ToolHandler } from "ish-harness";
 const workflow = DurableWorkflow.create(
   client,
   { path: "record-check.db" },
-  { workflowId: "record_check" },
+  { workflow_id: "record_check" },
 );
 const result = workflow.runHostStep(
   {
@@ -305,7 +302,7 @@ workflow.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{DurableWorkflow, DurableWorkflowOptions, Json, PersistenceCreateRequest, ToolHandler, WorkflowCallbackStepRunRequest};
+use ish_harness::{DurableWorkflow, DurableWorkflowOptions, PersistenceCreateRequest, ToolHandler, WorkflowCallbackStepRunRequest};
 use serde_json::json;
 
 let workflow = DurableWorkflow::create(
@@ -324,15 +321,15 @@ let result = workflow.run_host_step(
         step_key: Some("validate-rec-1".into()),
         input: Some(json!({ "record_id": "rec-1" })),
         retries: Some(2),
-        backoff_seconds: Some(0.5.into()),
+        backoff_seconds: Some(0.5),
         ..Default::default()
     },
     ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(Json::from(json!({ "record_id": arguments["record_id"], "status": "valid" })))
+        Ok(json!({ "record_id": arguments["record_id"], "status": "valid" }))
     }),
     None,
 )?;
-println!("{} {:?}", result.status, result.output); // completed Some(...)
+println!("{:?} {:?}", result.status, result.output); // Some("completed") Some(Object {...})
 workflow.close()?;
 ```
 
@@ -341,27 +338,27 @@ workflow.close()?;
 
 ```go
 path, workflowID := "record-check.db", "record_check"
-workflow, err := ish.CreateDurableWorkflow(client, ish.PersistenceCreateRequest{Path: &path}, ish.DurableWorkflowOptions{WorkflowId: &workflowID})
+workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{Path: &path}, ish.DurableWorkflowOptions{WorkflowId: &workflowID})
 if err != nil {
 	panic(err)
 }
 defer workflow.Close()
 
 stepName, stepKey, retries, backoff := "validate_record", "validate-rec-1", int64(2), 0.5
-result, err := workflow.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{
+result, err := workflow.RunHostStep(ish.WorkflowCallbackStepRunRequest{
 	StepName:       &stepName,
 	StepKey:        &stepKey,
 	Input:          map[string]any{"record_id": "rec-1"},
 	Retries:        &retries,
 	BackoffSeconds: &backoff,
-}, ish.BlockingToolHandler(func(ctx context.Context, name string, arguments any) (any, error) {
+}, ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
 	args, _ := arguments.(map[string]any)
 	return map[string]any{"record_id": args["record_id"], "status": "valid"}, nil
-}))
+}), nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(result.Status, result.Output) // completed map[record_id:rec-1 status:valid]
+fmt.Println(*result.Status, result.Output) // completed map[record_id:rec-1 status:valid]
 ```
 
   </TabItem>
@@ -420,7 +417,7 @@ try (var workflow = DurableWorkflow.create(
             "record_id", arguments.path("record_id").asText(),
             "status", "valid"))),
         null);
-    System.out.println(result.status() + " " + result.output()); // completed {"record_id":"rec-1","status":"valid"}
+    System.out.println(result.getStatus() + " " + result.getOutput()); // completed {"record_id":"rec-1","status":"valid"}
 }
 ```
 

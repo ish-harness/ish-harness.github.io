@@ -24,7 +24,7 @@ requests from its database. Rust sends each request with an `op` member
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest, PersistenceOpenConnectorRequest, StorageHandler
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest, PersistenceOpenConnectorRequest, ProviderKind, StorageHandler, WalMode
 
 records = {}
 
@@ -50,13 +50,13 @@ def handle(request, cancellation):
 
 
 store = client.open_persistence_connector(
-    PersistenceOpenConnectorRequest(mode="DiskSync", scan_mode=True),
+    PersistenceOpenConnectorRequest(mode=WalMode(WalMode.DISK_SYNC), scan_mode=True),
     StorageHandler.blocking(handle),
 )
 response = client.agent_run(
     AgentRunRequest(
         agent_name="audited_assistant",
-        model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         user_prompt="Summarize today's deployment checklist.",
     ),
@@ -106,7 +106,7 @@ const response = client.agentRun(
     persistence_handle: store.handleId(),
     user_prompt: "Summarize today's deployment checklist.",
   },
-  { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+  {},
 );
 store.flush({});
 console.log(response.content, records.size);
@@ -119,44 +119,48 @@ store.close();
 ```rust
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use ish_harness::{AgentHandlers, AgentRunRequest, Json, ModelConfig, PersistenceFlushRequest};
+use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest};
 use ish_harness::{PersistenceOpenConnectorRequest, StorageHandler, StorageRequest};
-use serde_json::json;
+use serde_json::{json, Value};
 
-let records: Arc<Mutex<BTreeMap<(String, String), Json>>> = Arc::default();
+let records: Arc<Mutex<BTreeMap<(String, String), Value>>> = Arc::default();
 let shared = records.clone();
+let slot = |collection: Option<String>, key: Option<String>| (collection.unwrap_or_default(), key.unwrap_or_default());
 let handler = StorageHandler::blocking(move |request, _cancel| {
     let mut records = shared.lock().unwrap();
     Ok(match request {
         StorageRequest::StorageGet(r) => records
-            .get(&(r.collection.unwrap_or_default(), r.key.unwrap_or_default()))
+            .get(&slot(r.collection, r.key))
             .cloned()
-            .unwrap_or(Json::Null),
+            .unwrap_or(Value::Null),
         StorageRequest::StoragePut(r) => {
-            records.insert((r.collection.unwrap_or_default(), r.key.unwrap_or_default()), json!(r.record));
-            Json::Null
+            records.insert(slot(r.collection, r.key), json!(r.record));
+            Value::Null
         }
         StorageRequest::StoragePutIf(r) => {
-            let slot = (r.collection.unwrap_or_default(), r.key.unwrap_or_default());
+            let slot = slot(r.collection, r.key);
             let current = records.get(&slot).and_then(|record| record["revision"].as_i64());
             if records.contains_key(&slot) != r.expected_revision.is_some() || current != r.expected_revision {
-                Json::Bool(false)
+                Value::Bool(false)
             } else {
                 records.insert(slot, json!(r.record));
-                Json::Bool(true)
+                Value::Bool(true)
             }
         }
-        StorageRequest::StorageScan(r) => Json::Array(
-            records
-                .iter()
-                .filter(|((collection, _), _)| Some(collection) == r.collection.as_ref())
-                .map(|(_, record)| record.clone())
-                .collect(),
-        ),
-        StorageRequest::StorageDelete(r) => {
-            Json::Bool(records.remove(&(r.collection.unwrap_or_default(), r.key.unwrap_or_default())).is_some())
+        StorageRequest::StorageScan(r) => {
+            let collection = r.collection.unwrap_or_default();
+            Value::Array(
+                records
+                    .iter()
+                    .filter(|((c, _), _)| *c == collection)
+                    .map(|(_, record)| record.clone())
+                    .collect(),
+            )
         }
-        _ => Json::Null,
+        StorageRequest::StorageDelete(r) => {
+            Value::Bool(records.remove(&slot(r.collection, r.key)).is_some())
+        }
+        _ => Value::Null,
     })
 });
 
@@ -185,7 +189,7 @@ let response = client.agent_run(
     None,
 )?;
 store.flush(PersistenceFlushRequest::default())?;
-println!("{} {}", response.content, records.lock().unwrap().len());
+println!("{} {}", response.content.unwrap_or_default(), records.lock().unwrap().len());
 store.close()?;
 ```
 
@@ -194,10 +198,16 @@ store.close()?;
 
 ```go
 var mu sync.Mutex
-records := map[string]map[string]any{}
-slot := func(collection, key *string) string { return *collection + "/" + *key }
+records := map[string]*ish.StorageRecord{}
+text := func(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+slot := func(collection, key *string) string { return text(collection) + "/" + text(key) }
 
-handler := ish.BlockingStorageHandler(func(ctx context.Context, request ish.StorageRequest) (any, error) {
+handler := ish.StorageHandler{}.Blocking(func(request ish.StorageRequest, cancellation *ish.Cancellation) (any, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	switch r := request.(type) {
@@ -214,7 +224,7 @@ handler := ish.BlockingStorageHandler(func(ctx context.Context, request ish.Stor
 		if r.ExpectedRevision == nil && exists {
 			return false, nil
 		}
-		if r.ExpectedRevision != nil && (!exists || current["revision"] != float64(*r.ExpectedRevision)) {
+		if r.ExpectedRevision != nil && (!exists || current.Revision == nil || *current.Revision != *r.ExpectedRevision) {
 			return false, nil
 		}
 		records[slot(r.Collection, r.Key)] = r.Record
@@ -222,7 +232,7 @@ handler := ish.BlockingStorageHandler(func(ctx context.Context, request ish.Stor
 	case ish.StorageScan:
 		matches := []any{}
 		for key, record := range records {
-			if strings.HasPrefix(key, *r.Collection+"/") {
+			if strings.HasPrefix(key, text(r.Collection)+"/") {
 				matches = append(matches, record)
 			}
 		}
@@ -236,7 +246,7 @@ handler := ish.BlockingStorageHandler(func(ctx context.Context, request ish.Stor
 })
 
 store, err := client.OpenPersistenceConnector(ish.PersistenceOpenConnectorRequest{
-	Mode:     new(ish.PersistenceOpenConnectorRequestModeDiskSync),
+	Mode:     new(ish.WalModeDiskSync),
 	ScanMode: new(true),
 }, handler, nil)
 if err != nil {
@@ -247,19 +257,19 @@ handle, err := store.HandleID()
 if err != nil {
 	panic(err)
 }
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:         new("audited_assistant"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	PersistenceHandle: &handle,
 	UserPrompt:        new("Summarize today's deployment checklist."),
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
 if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
 	panic(err)
 }
-fmt.Println(response.Content, len(records))
+fmt.Println(*response.Content, len(records))
 ```
 
   </TabItem>
@@ -269,7 +279,7 @@ fmt.Println(response.Content, len(records))
 using System.Text.Json;
 using Ish.Harness;
 
-var records = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>();
+var records = new Dictionary<string, StorageRecord?>();
 var gate = new object();
 
 var handler = StorageHandler.Blocking((request, cancellationToken) =>
@@ -281,7 +291,7 @@ var handler = StorageHandler.Blocking((request, cancellationToken) =>
             case StorageGet get:
                 return JsonSerializer.SerializeToElement(records.GetValueOrDefault($"{get.Collection}/{get.Key}"));
             case StoragePut put:
-                records[$"{put.Collection}/{put.Key}"] = put.Record!;
+                records[$"{put.Collection}/{put.Key}"] = put.Record;
                 return JsonSerializer.SerializeToElement<object?>(null);
             case StoragePutIf putIf:
             {
@@ -289,8 +299,8 @@ var handler = StorageHandler.Blocking((request, cancellationToken) =>
                 var exists = records.TryGetValue(slot, out var current);
                 var stale = putIf.ExpectedRevision is null
                     ? exists
-                    : !exists || current!["revision"].GetInt64() != putIf.ExpectedRevision;
-                if (!stale) records[slot] = putIf.Record!;
+                    : !exists || current!.Revision != putIf.ExpectedRevision;
+                if (!stale) records[slot] = putIf.Record;
                 return JsonSerializer.SerializeToElement(!stale);
             }
             case StorageScan scan:
@@ -306,12 +316,12 @@ var handler = StorageHandler.Blocking((request, cancellationToken) =>
 });
 
 using var store = client.OpenPersistenceConnector(
-    new PersistenceOpenConnectorRequest { Mode = PersistenceOpenConnectorRequestMode.DiskSync, ScanMode = true },
+    new PersistenceOpenConnectorRequest { Mode = WalMode.DiskSync, ScanMode = true },
     handler);
 var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "audited_assistant",
-    Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "gpt-4o-mini" },
+    Model = new ModelConfig { Provider = ProviderKind.OpenaiChat, Name = "gpt-4o-mini" },
     PersistenceHandle = store.HandleId(),
     UserPrompt = "Summarize today's deployment checklist.",
 }, new AgentHandlers());
@@ -323,73 +333,75 @@ Console.WriteLine($"{response.Content} {records.Count}");
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ModelConfigProvider;
+import io.github.ishharness.ProviderKind;
 import io.github.ishharness.PersistenceFlushRequest;
 import io.github.ishharness.PersistenceOpenConnectorRequest;
-import io.github.ishharness.PersistenceOpenConnectorRequestMode;
+import io.github.ishharness.WalMode;
 import io.github.ishharness.StorageDelete;
 import io.github.ishharness.StorageGet;
 import io.github.ishharness.StorageHandler;
 import io.github.ishharness.StoragePut;
 import io.github.ishharness.StoragePutIf;
 import io.github.ishharness.StorageScan;
+import io.github.ishharness.StorageRecord;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.TreeMap;
 
 var mapper = new ObjectMapper();
-Map<String, Map<String, JsonNode>> records = new TreeMap<>();
+Map<String, StorageRecord> records = new TreeMap<>();
 
 var handler = StorageHandler.blocking((request, cancel) -> {
   synchronized (records) {
     if (request instanceof StorageGet get) {
-      return mapper.valueToTree(records.get(get.collection().get() + "/" + get.key().get()));
+      var record = records.get(get.getCollection() + "/" + get.getKey());
+      return record == null ? mapper.nullNode() : mapper.valueToTree(record);
     }
     if (request instanceof StoragePut put) {
-      records.put(put.collection().get() + "/" + put.key().get(), put.record().get());
+      records.put(put.getCollection() + "/" + put.getKey(), put.getRecord());
       return mapper.nullNode();
     }
     if (request instanceof StoragePutIf putIf) {
-      var slot = putIf.collection().get() + "/" + putIf.key().get();
+      var slot = putIf.getCollection() + "/" + putIf.getKey();
       var current = records.get(slot);
-      boolean stale = putIf.expectedRevision().isEmpty()
+      boolean stale = putIf.getExpectedRevision() == null
           ? current != null
-          : current == null || current.get("revision").asLong() != putIf.expectedRevision().get();
+          : current == null || !putIf.getExpectedRevision().equals(current.getRevision());
       if (!stale) {
-        records.put(slot, putIf.record().get());
+        records.put(slot, putIf.getRecord());
       }
-      return mapper.getNodeFactory().booleanNode(!stale);
+      return mapper.valueToTree(!stale);
     }
     if (request instanceof StorageScan scan) {
-      var matches = mapper.createArrayNode();
+      var matches = new ArrayList<StorageRecord>();
       records.forEach((slot, record) -> {
-        if (slot.startsWith(scan.collection().get() + "/")) {
-          matches.add(mapper.valueToTree(record));
+        if (slot.startsWith(scan.getCollection() + "/")) {
+          matches.add(record);
         }
       });
-      return matches;
+      return mapper.valueToTree(matches);
     }
     if (request instanceof StorageDelete delete) {
-      return mapper.getNodeFactory().booleanNode(records.remove(delete.collection().get() + "/" + delete.key().get()) != null);
+      return mapper.valueToTree(records.remove(delete.getCollection() + "/" + delete.getKey()) != null);
     }
     return mapper.nullNode();
   }
 });
 
 try (var store = client.openPersistenceConnector(
-    new PersistenceOpenConnectorRequest().withMode(PersistenceOpenConnectorRequestMode.DISK_SYNC).withScanMode(true),
+    new PersistenceOpenConnectorRequest().withMode(WalMode.DISK_SYNC).withScanMode(true),
     handler)) {
   var response = client.agentRun(new AgentRunRequest()
       .withAgentName("audited_assistant")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withPersistenceHandle(store.handleId())
       .withUserPrompt("Summarize today's deployment checklist."), new AgentHandlers(), null);
   store.flush(new PersistenceFlushRequest());
-  System.out.println(response.content() + " " + records.size());
+  System.out.println(response.getContent() + " " + records.size());
 }
 ```
 
@@ -434,7 +446,7 @@ Use a transaction or the database's compare-and-set primitive. Do not implement 
 `open_persistence_connector(request, storage_handler, close_handler)`
 (`openPersistenceConnector`, `OpenPersistenceConnector`) takes a
 `PersistenceOpenConnectorRequest` (`mode`, `capacity`, `overflow_policy`,
-`scan_mode`, `connector_methods`), your storage handler, and an optional
+`scan_mode`, `connector_methods`, `workflow_adapter`), your storage handler, and an optional
 `StorageCloseHandler`. It returns a `PersistenceStore`, whose handle agents,
 durable workflows, approval snapshots, and saved run progress use through the
 same persistence rules as SQLite.
@@ -555,27 +567,30 @@ Use a primary key on `(collection, record_key)`. An insert-if-absent can use a s
 using System.Data.Common;
 
 // With an open connection (for example Microsoft.Data.SqlClient's SqlConnection) and transaction.
-static async Task<bool> PutIfAsync(DbConnection connection, DbTransaction transaction, string collection, string key,
-    string json, long expectedRevision, long nextRevision)
+static class SqlServerRecords
 {
-    using var command = connection.CreateCommand();
-    command.Transaction = transaction;
-    command.CommandText = "UPDATE IshRecords SET Revision=@next, RecordJson=@json " +
-                          "WHERE Collection=@collection AND RecordKey=@key AND Revision=@expected";
-    void Bind(string name, object value)
+    public static async Task<bool> PutIfAsync(DbConnection connection, DbTransaction transaction, string collection, string key,
+        string json, long expectedRevision, long nextRevision)
     {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value;
-        command.Parameters.Add(parameter);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE IshRecords SET Revision=@next, RecordJson=@json " +
+                              "WHERE Collection=@collection AND RecordKey=@key AND Revision=@expected";
+        void Bind(string name, object value)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+        Bind("@next", nextRevision);
+        Bind("@json", json);
+        Bind("@collection", collection);
+        Bind("@key", key);
+        Bind("@expected", expectedRevision);
+        var updated = await command.ExecuteNonQueryAsync();
+        return updated == 1; // false means stale/missing revision
     }
-    Bind("@next", nextRevision);
-    Bind("@json", json);
-    Bind("@collection", collection);
-    Bind("@key", key);
-    Bind("@expected", expectedRevision);
-    var updated = await command.ExecuteNonQueryAsync();
-    return updated == 1; // false means stale/missing revision
 }
 ```
 

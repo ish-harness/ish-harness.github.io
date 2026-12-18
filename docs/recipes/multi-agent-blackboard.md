@@ -33,6 +33,7 @@ flowchart TB
 
 ```python
 from ish import (
+    ProviderKind,
     AgentHandlers,
     AgentRunRequest,
     ClientOptions,
@@ -70,7 +71,7 @@ def main() -> None:
             response = client.agent_run(
                 AgentRunRequest(
                     agent_name="audit-reviewer",
-                    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+                    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
                     system_prompt=(
                         "Use the Blackboard context tools to inspect case_status, "
                         "invoice_total, and search incident_log for the root cause. "
@@ -86,7 +87,8 @@ def main() -> None:
             context.set(ContextSetRequest(key="audit_summary", value=response.content, author="audit-reviewer"))
 
             print("Final case_status rev:", rev)
-            print("Stored audit_summary:", context.get(ContextGetRequest(key="audit_summary")).entry.value)
+            stored = context.get(ContextGetRequest(key="audit_summary")).entry
+            print("Stored audit_summary:", stored and stored.value)
     finally:
         client.close()
 
@@ -136,7 +138,7 @@ function main(): void {
           context_handle: context.handleId(),
           max_turns: 6,
         },
-        { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} },
+        {},
       );
       console.log("Audit Summary:\n", response.content);
       context.set({ key: "audit_summary", value: response.content, author: "audit-reviewer" });
@@ -160,15 +162,16 @@ main();
 ```rust
 use ish_harness::{
     AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextGetRequest, ContextSetRequest,
-    ContextStore, Error, IshClient, Json, ModelConfig,
+    ContextStore, Error, IshClient, ModelConfig, ProviderKind,
 };
+use serde_json::{json, Value};
 
 const INCIDENT_LOG: &str = "# Incident 402\n\n\
     09:01 UTC - Payment gateway timeout spike on eu-west-1.\n\
     09:04 UTC - Retries succeeded after failover to secondary pool.\n\
     09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-fn set(key: &str, value: Json, author: &str, expected_rev: Option<i64>) -> ContextSetRequest {
+fn set(key: &str, value: Value, author: &str, expected_rev: Option<i64>) -> ContextSetRequest {
     ContextSetRequest {
         key: Some(key.into()),
         value: Some(value),
@@ -183,24 +186,19 @@ fn main() -> Result<(), Error> {
     let context = ContextStore::create(&client, ContextCreateRequest::default())?;
 
     // 1. Seed shared structured state and a large incident log document.
-    let seeded = context.set(set("case_status", Json::String("triage".into()), "coordinator", None))?;
-    context.set(set("invoice_total", Json::from(1250.0), "coordinator", None))?;
-    context.set(set("incident_log", Json::String(INCIDENT_LOG.into()), "coordinator", None))?;
+    let seeded = context.set(set("case_status", json!("triage"), "coordinator", None))?;
+    context.set(set("invoice_total", json!(1250.0), "coordinator", None))?;
+    context.set(set("incident_log", json!(INCIDENT_LOG), "coordinator", None))?;
 
     // 2. Optimistic concurrency update: fails if another agent updated case_status.
-    let next = context.set(set(
-        "case_status",
-        Json::String("ready_for_audit".into()),
-        "coordinator",
-        Some(seeded.revision),
-    ))?;
+    let next = context.set(set("case_status", json!("ready_for_audit"), "coordinator", seeded.revision))?;
 
     // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
     let response = client.agent_run(
         AgentRunRequest {
             agent_name: Some("audit-reviewer".into()),
             model: Some(ModelConfig {
-                provider: Some("openai_chat".into()),
+                provider: Some(ProviderKind::OPENAI_CHAT),
                 name: Some("gpt-4o-mini".into()),
                 ..Default::default()
             }),
@@ -217,12 +215,13 @@ fn main() -> Result<(), Error> {
         AgentHandlers::default(),
         None,
     )?;
-    println!("Audit Summary:\n{}", response.content);
-    context.set(set("audit_summary", Json::String(response.content.clone()), "audit-reviewer", None))?;
+    let summary = response.content.unwrap_or_default();
+    println!("Audit Summary:\n{summary}");
+    context.set(set("audit_summary", json!(summary), "audit-reviewer", None))?;
 
-    println!("Final case_status rev: {}", next.revision);
+    println!("Final case_status rev: {}", next.revision.unwrap_or_default());
     let stored = context.get(ContextGetRequest { key: Some("audit_summary".into()), ..Default::default() })?;
-    println!("Stored audit_summary: {:?}", stored.entry.map(|entry| entry.value));
+    println!("Stored audit_summary: {}", stored.entry.and_then(|entry| entry.value).unwrap_or_default());
 
     context.close()?;
     client.close()
@@ -236,7 +235,6 @@ fn main() -> Result<(), Error> {
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 
@@ -253,13 +251,13 @@ func set(key string, value any, author string, expectedRev *int64) ish.ContextSe
 }
 
 func main() {
-	client, err := ish.OpenIshClient(ish.ClientOptions{})
+	client, err := ish.NewIshClient(ish.ClientOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	store, err := ish.CreateContextStore(client, ish.ContextCreateRequest{})
+	store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -278,7 +276,7 @@ func main() {
 	}
 
 	// 2. Optimistic concurrency update: fails if another agent updated case_status.
-	next, err := store.Set(set("case_status", "ready_for_audit", "coordinator", &seeded.Revision))
+	next, err := store.Set(set("case_status", "ready_for_audit", "coordinator", seeded.Revision))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -288,8 +286,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	provider := ish.ModelConfigProviderOpenaiChat
-	response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+	provider := ish.ProviderKindOpenaiChat
+	response, err := client.AgentRun(ish.AgentRunRequest{
 		AgentName: new("audit-reviewer"),
 		Model:     &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
 		SystemPrompt: new("Use the Blackboard context tools to inspect case_status, invoice_total, " +
@@ -297,16 +295,16 @@ func main() {
 		UserPrompt:    new("Produce an audit summary for the current case."),
 		ContextHandle: &handle,
 		MaxTurns:      new(int64(6)),
-	}, ish.AgentHandlers{})
+	}, ish.AgentHandlers{}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Audit Summary:\n", response.Content)
-	if _, err := store.Set(set("audit_summary", response.Content, "audit-reviewer", nil)); err != nil {
+	fmt.Println("Audit Summary:\n", *response.Content)
+	if _, err := store.Set(set("audit_summary", *response.Content, "audit-reviewer", nil)); err != nil {
 		log.Fatal(err)
 	}
 
-	fmt.Println("Final case_status rev:", next.Revision)
+	fmt.Println("Final case_status rev:", *next.Revision)
 	stored, err := store.Get(ish.ContextGetRequest{Key: new("audit_summary")})
 	if err != nil {
 		log.Fatal(err)
@@ -359,7 +357,7 @@ var response = client.AgentRun(new AgentRunRequest
     MaxTurns = 6,
 }, new AgentHandlers());
 Console.WriteLine($"Audit Summary:\n{response.Content}");
-context.Set(Put("audit_summary", response.Content, "audit-reviewer"));
+context.Set(Put("audit_summary", response.Content ?? "", "audit-reviewer"));
 
 Console.WriteLine($"Final case_status rev: {next.Revision}");
 Console.WriteLine($"Stored audit_summary: {context.Get(new ContextGetRequest { Key = "audit_summary" }).Entry?.Value}");
@@ -386,7 +384,8 @@ class Blackboard {
   }
 }
 
-try (var context = ContextStore.create(client, new ContextCreateRequest())) {
+try (var client = IshClient.open(new ClientOptions());
+    var context = ContextStore.create(client, new ContextCreateRequest())) {
   // 1. Seed shared structured state and a large incident log document.
   var seeded = context.set(Blackboard.put("case_status", TextNode.valueOf("triage"), "coordinator"));
   context.set(Blackboard.put("invoice_total", DoubleNode.valueOf(1250.0), "coordinator"));
@@ -394,23 +393,23 @@ try (var context = ContextStore.create(client, new ContextCreateRequest())) {
 
   // 2. Optimistic concurrency update: fails if another agent updated case_status.
   var next = context.set(Blackboard.put("case_status", TextNode.valueOf("ready_for_audit"), "coordinator")
-      .withExpectedRev(seeded.revision()));
+      .withExpectedRev(seeded.getRevision()));
 
   // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
   var response = client.agentRun(new AgentRunRequest()
       .withAgentName("audit-reviewer")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withSystemPrompt("Use the Blackboard context tools to inspect case_status, invoice_total, "
           + "and search incident_log for the root cause. Write a concise audit brief.")
       .withUserPrompt("Produce an audit summary for the current case.")
       .withContextHandle(context.handleId())
       .withMaxTurns(6L), new AgentHandlers(), null);
-  System.out.println("Audit Summary:\n" + response.content());
-  context.set(Blackboard.put("audit_summary", TextNode.valueOf(response.content()), "audit-reviewer"));
+  System.out.println("Audit Summary:\n" + response.getContent());
+  context.set(Blackboard.put("audit_summary", TextNode.valueOf(response.getContent()), "audit-reviewer"));
 
-  System.out.println("Final case_status rev: " + next.revision());
+  System.out.println("Final case_status rev: " + next.getRevision());
   var stored = context.get(new ContextGetRequest().withKey("audit_summary"));
-  System.out.println("Stored audit_summary: " + stored.entry().get().value());
+  System.out.println("Stored audit_summary: " + stored.getEntry().getValue());
 }
 ```
 

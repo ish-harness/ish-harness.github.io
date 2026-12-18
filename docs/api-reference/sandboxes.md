@@ -31,18 +31,18 @@ profile through and do not create the default themselves.
 
 ## Workspace filesystem tools
 
-Expose root-relative file operations to an agent. `Sandbox.agent_tools` returns the tool descriptors bound to the sandbox's handle; put them in `AgentRunRequest.tools`, and Rust runs each tool's operation against the sandbox. Python and TypeScript pass the `tools` list as it is, Rust, Go, and C# convert it to `ToolDescriptor` values with a JSON round trip, and Java wraps each map with `new ToolDescriptor().withExtra(tool)`.
+Expose root-relative file operations to an agent. `Sandbox.agent_tools` returns the tool descriptors bound to the sandbox's handle; put them in `AgentRunRequest.tools`, and Rust runs each tool's operation against the sandbox. Every SDK passes the `tools` list as it is: its members are `ToolDescriptor` values.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest, SandboxToolsRequest
+from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest, SandboxToolsRequest, ProviderKind
 
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./my-repo"))
 request = AgentRunRequest(
     agent_name="repository_helper",
-    model=ModelConfig(provider="openai_chat", name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
     user_prompt="List files in the repository.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
 )
@@ -60,13 +60,12 @@ const sandbox = Sandbox.create(
   client,
   { root_dir: "./my-repo" },
 );
-const handlers = { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} };
 const response = client.agentRun({
   agent_name: "repository_helper",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   user_prompt: "List files in the repository.",
   tools: sandbox.agentTools({}).tools,
-}, handlers);
+}, {});
 console.log(response.content);
 sandbox.close();
 ```
@@ -83,11 +82,11 @@ let request = AgentRunRequest {
     agent_name: Some("repository_helper".into()),
     model: Some(ModelConfig { provider: Some("openai_chat".into()), name: Some("gpt-4o-mini".into()), ..Default::default() }),
     user_prompt: Some("List files in the repository.".into()),
-    tools: Some(serde_json::from_value(serde_json::to_value(tools)?)?),
+    tools,
     ..Default::default()
 };
 let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content);
+println!("{}", response.content.unwrap_or_default());
 sandbox.close()?;
 ```
 
@@ -96,14 +95,12 @@ sandbox.close()?;
 
 ```go
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./my-repo")})
+sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./my-repo")})
 if err != nil {
 	panic(err)
 }
@@ -113,24 +110,19 @@ listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
 if err != nil {
 	panic(err)
 }
-raw, err := json.Marshal(listed.Tools)
-if err != nil {
-	panic(err)
-}
-var tools []ish.ToolDescriptor
-if err := json.Unmarshal(raw, &tools); err != nil {
-	panic(err)
-}
-response, err := client.AgentRun(context.Background(), ish.AgentRunRequest{
+tools := listed.Tools
+response, err := client.AgentRun(ish.AgentRunRequest{
 	AgentName:  new("repository_helper"),
-	Model:      &ish.ModelConfig{Provider: new(ish.ModelConfigProviderOpenaiChat), Name: new("gpt-4o-mini")},
+	Model:      &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
 	UserPrompt: new("List files in the repository."),
 	Tools:      tools,
-}, ish.AgentHandlers{})
+}, ish.AgentHandlers{}, nil)
 if err != nil {
 	panic(err)
 }
-fmt.Println(response.Content)
+if response.Content != nil {
+	fmt.Println(*response.Content)
+}
 ```
 
 </TabItem>
@@ -141,8 +133,7 @@ using System.Text.Json;
 using Ish.Harness;
 
 using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./my-repo" });
-var listed = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
-var tools = JsonSerializer.Deserialize<List<ToolDescriptor>>(JsonSerializer.Serialize(listed))!;
+var tools = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
 var response = client.AgentRun(new AgentRunRequest
 {
     AgentName = "repository_helper",
@@ -161,15 +152,13 @@ import io.github.ishharness.*;
 import java.util.List;
 
 try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./my-repo"))) {
-  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).tools().stream()
-      .map(tool -> new ToolDescriptor().withExtra(tool))
-      .toList();
+  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).getTools();
   var request = new AgentRunRequest()
       .withAgentName("repository_helper")
-      .withModel(new ModelConfig().withProvider(ModelConfigProvider.OPENAI_CHAT).withName("gpt-4o-mini"))
+      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
       .withUserPrompt("List files in the repository.")
       .withTools(tools);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).content());
+  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
 }
 ```
 
@@ -191,7 +180,7 @@ and tool exposure scoped to the task.
 
 Execute commands with the available OS sandbox backend: `Sandbox.execute_process`
 (`executeProcess` / `ExecuteProcess`) with the `kernel_isolation` request member
-set to true, in every SDK. `Sandbox.kernel_isolation_backend` names the backend
+set to true, in every SDK. `Sandbox.kernel_isolation_backend()` (`getKernelIsolationBackend()` in Java) names the backend
 the host provides. Create the sandbox with `kernel_isolation` set to true to run
 its `execute` command, and the `execute` tool, under the same isolation.
 
@@ -211,7 +200,7 @@ its `execute` command, and the `execute` tool, under the same isolation.
 from ish import Sandbox, SandboxCreateRequest, SandboxProcessExecuteRequest
 
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
-print("Backend:", sandbox.kernel_isolation_backend)
+print("Backend:", sandbox.kernel_isolation_backend())
 execution = sandbox.execute_process(SandboxProcessExecuteRequest(
     command="ls -la",
     timeout_ms=30_000,
@@ -232,7 +221,7 @@ const sandbox = Sandbox.create(
   client,
   { root_dir: "./workspace" },
 );
-console.log("Backend:", sandbox.kernelIsolationBackend);
+console.log("Backend:", sandbox.kernelIsolationBackend());
 const execution = sandbox.executeProcess({
   command: "ls -la",
   timeout_ms: 30_000,
@@ -258,7 +247,7 @@ let execution = sandbox.execute_process(SandboxProcessExecuteRequest {
     kernel_isolation: Some(true),
     ..Default::default()
 })?;
-println!("{}", execution.stdout);
+println!("{}", execution.stdout.unwrap_or_default());
 sandbox.close()?;
 ```
 
@@ -266,7 +255,7 @@ sandbox.close()?;
 <TabItem value="go" label="Go">
 
 ```go
-sandbox, err := ish.CreateSandbox(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
+sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
 if err != nil {
 	panic(err)
 }
@@ -284,7 +273,9 @@ execution, err := sandbox.ExecuteProcess(ish.SandboxProcessExecuteRequest{
 if err != nil {
 	panic(err)
 }
-fmt.Println(execution.Stdout)
+if execution.Stdout != nil {
+	fmt.Println(*execution.Stdout)
+}
 ```
 
 </TabItem>
@@ -294,7 +285,7 @@ fmt.Println(execution.Stdout)
 using Ish.Harness;
 
 using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./workspace" });
-Console.WriteLine($"Backend: {sandbox.KernelIsolationBackend}");
+Console.WriteLine($"Backend: {sandbox.KernelIsolationBackend()}");
 var execution = sandbox.ExecuteProcess(new SandboxProcessExecuteRequest
 {
     Command = "ls -la",
@@ -312,13 +303,13 @@ Console.WriteLine(execution.Stdout);
 import io.github.ishharness.*;
 
 try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"))) {
-  System.out.println("Backend: " + sandbox.kernelIsolationBackend().orElse("none"));
+  System.out.println("Backend: " + sandbox.getKernelIsolationBackend());
   var execution = sandbox.executeProcess(new SandboxProcessExecuteRequest()
       .withCommand("ls -la")
       .withTimeoutMs(30_000L)
       .withNetwork(false)
       .withKernelIsolation(true));
-  System.out.println(execution.stdout());
+  System.out.println(execution.getStdout());
 }
 ```
 
@@ -365,7 +356,7 @@ use ish_harness::SandboxEvalExpressionRequest;
 let result = client.sandbox_eval_expression(SandboxEvalExpressionRequest {
     code: Some("sum([x**2 for x in range(1, 11)])".into()),
 })?;
-println!("{}", result.output);
+println!("{}", result.output.unwrap_or_default());
 ```
 
 </TabItem>
@@ -376,7 +367,7 @@ result, err := client.SandboxEvalExpression(ish.SandboxEvalExpressionRequest{Cod
 if err != nil {
 	panic(err)
 }
-fmt.Println(result.Output)
+fmt.Println(*result.Output)
 ```
 
 </TabItem>
@@ -396,7 +387,7 @@ Console.WriteLine(result.Output);
 import io.github.ishharness.SandboxEvalExpressionRequest;
 
 var result = client.sandboxEvalExpression(new SandboxEvalExpressionRequest().withCode("sum([x**2 for x in range(1, 11)])"));
-System.out.println(result.output());
+System.out.println(result.getOutput());
 ```
 
 </TabItem>
