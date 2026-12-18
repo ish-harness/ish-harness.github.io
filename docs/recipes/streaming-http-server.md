@@ -58,7 +58,7 @@ handlers = AgentHandlers()
 def agent_request(prompt):
     return AgentRunRequest(
         agent_name="api_agent",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Serve agent requests over HTTP clearly and concisely.",
         user_prompt=prompt,
     )
@@ -88,7 +88,7 @@ def close_stream(name, arguments, cancellation):
 # Rust validates the bind address, auth, routes, body limits and SSE framing.
 server = client.open_http_server(
     HttpServerOpenRequest(
-        handlers=[ServerHandler(ServerHandler.RUN), ServerHandler(ServerHandler.STREAM)],
+        handlers=[ServerHandler.RUN, ServerHandler.STREAM],
         options=HttpServerOptions(host="127.0.0.1", port=8000, auth_token="dev-token"),
     ),
     {

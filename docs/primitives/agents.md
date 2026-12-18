@@ -86,7 +86,7 @@ handlers = AgentHandlers(
 )
 request = AgentRunRequest(
     agent_name="order_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Answer using the available order lookup tool when needed.",
     max_turns=6,
     user_prompt="Where is order A-104?",
@@ -385,7 +385,7 @@ The snippet below streams a run that has no tools and prints each event.
 from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 request = AgentRunRequest(
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Summarize order A-104.",
 )
 with client.agent_stream(request, AgentHandlers()) as stream:

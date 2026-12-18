@@ -37,7 +37,7 @@ rules = repo_mem.load(AgentsMdLoadRequest()).content
 result = client.agent_run(
     AgentRunRequest(
         agent_name="developer",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         instructions=rules,
         user_prompt="Review the diff for rule compliance.",
     ),

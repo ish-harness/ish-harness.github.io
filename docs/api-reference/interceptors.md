@@ -46,7 +46,7 @@ def audit_tools(request, cancellation):
 
 request = AgentRunRequest(
     agent_name="audited_agent",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Run diagnostics.",
 )
 handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(audit_tools))

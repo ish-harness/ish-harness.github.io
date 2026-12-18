@@ -36,7 +36,7 @@ skills.add_search_path(SkillsAddSearchPathRequest(path="./my-skills"))
 result = client.agent_run(
     AgentRunRequest(
         agent_name="repository_helper",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         instructions="Help with repository tasks.",
         skill_catalog_handle=skills.handle_id(),
         max_active_skills=5,

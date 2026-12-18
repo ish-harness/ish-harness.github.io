@@ -17,7 +17,7 @@ const PYTHON_QUICKSTART = `from ish import AgentHandlers, AgentRunRequest, Clien
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Answer clearly and briefly.",
     user_prompt="Explain a Rust ownership rule in one sentence.",
 )

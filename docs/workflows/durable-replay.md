@@ -307,7 +307,7 @@ try:
             idempotency_key="order-42-charge",
             tool_name="stripe_charge",
             arguments={"amount_cents": 2500},
-            capability_tier=SideEffectCapabilityTier(SideEffectCapabilityTier.STATUS_LOOKUP),
+            capability_tier=SideEffectCapabilityTier.STATUS_LOOKUP,
         ),
         ToolHandler.blocking(charge_api),
         ToolHandler.blocking(lookup_charge_status),

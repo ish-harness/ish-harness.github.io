@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.1.7`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.1.8`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -41,7 +41,7 @@ runtime directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.1.7`. See [Language SDKs](./getting-started/sdks)
+The registry packages are version `0.1.8`. See [Language SDKs](./getting-started/sdks)
 for install commands and pins.
 
 ### Build the native library from source
@@ -1467,7 +1467,7 @@ or create tables for you.
 
 ## Names across languages
 
-The following names were checked against the 0.1.7 API locks of each SDK. All
+The following names were checked against the 0.1.8 API locks of each SDK. All
 six SDKs have one shape: an explicit client opened with a factory, and one typed
 request per operation. They differ only in casing and in how a request value is
 written.

@@ -24,7 +24,7 @@ from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 response = client.agent_run(
     AgentRunRequest(
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Help with the task and preserve important facts from the conversation.",
         user_prompt="Continue the current task.",
         context_compaction=True,

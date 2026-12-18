@@ -43,7 +43,7 @@ from ish import (
 
 def run_prompt(name, arguments, cancellation):
     request = AgentRunRequest(
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         user_prompt=arguments["prompt"],
     )
     return client.agent_run(request, AgentHandlers()).content

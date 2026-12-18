@@ -63,7 +63,7 @@ assert observer is not None
 
 request = AgentRunRequest(
     agent_name="profiled_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Check workspace status.",
     lifecycle_observers=[observer],
 )
@@ -241,7 +241,7 @@ def enforce_budget(request, cancellation):
 
 request = AgentRunRequest(
     agent_name="bounded_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Analyze dependencies.",
     max_turns=5,
 )
@@ -479,7 +479,7 @@ assert observer is not None
 
 request = AgentRunRequest(
     agent_name="financial_analyst",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o"),
     user_prompt="Analyze Q4 performance and save key metrics.",
     lifecycle_observers=[observer],
 )
@@ -655,7 +655,7 @@ observer = traces.observer(OtelExporterObserverRequest()).observer
 assert observer is not None
 request = AgentRunRequest(
     agent_name="financial_analyst",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Analyze Q4 performance and save key metrics.",
     lifecycle_observers=[observer],
 )

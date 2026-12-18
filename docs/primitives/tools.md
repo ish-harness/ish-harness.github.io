@@ -41,7 +41,7 @@ double_tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="math_agent",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Use the supplied tool when it helps answer.",
     user_prompt="Double 21.",
 )

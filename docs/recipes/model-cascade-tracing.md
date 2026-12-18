@@ -57,9 +57,9 @@ async def main() -> None:
     # Rust tries the providers in order and falls back on rate limits and timeouts.
     cascade = ModelConfig(
         providers=[
-            ModelProvider(provider=ProviderKind(ProviderKind.OPENAI_CHAT), model="gpt-4o-mini", timeout=20),
-            ModelProvider(provider=ProviderKind(ProviderKind.ANTHROPIC), model="claude-sonnet-4-6", timeout=30),
-            ModelProvider(provider=ProviderKind(ProviderKind.GEMINI), model="gemini-2.5-flash", timeout=30),
+            ModelProvider(provider=ProviderKind.OPENAI_CHAT, model="gpt-4o-mini", timeout=20),
+            ModelProvider(provider=ProviderKind.ANTHROPIC, model="claude-sonnet-4-6", timeout=30),
+            ModelProvider(provider=ProviderKind.GEMINI, model="gemini-2.5-flash", timeout=30),
         ]
     )
 

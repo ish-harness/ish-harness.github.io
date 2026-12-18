@@ -66,7 +66,7 @@ print("Allowed:", policy.check(check).allowed)
 
 request = AgentRunRequest(
     agent_name="reviewer",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Review the latest logs.",
     data_policy_handle=policy.handle_id(),
 )

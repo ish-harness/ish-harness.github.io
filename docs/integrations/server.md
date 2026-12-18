@@ -39,7 +39,7 @@ from ish import HttpServerStopRequest, ModelConfig, ServerHandler, ToolHandler
 def run(name, arguments, cancellation):
     request = AgentRunRequest(
         agent_name="api_agent",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Serve agent requests over HTTP.",
         user_prompt=arguments["prompt"],
     )
@@ -47,7 +47,7 @@ def run(name, arguments, cancellation):
 
 
 server = client.open_http_server(
-    HttpServerOpenRequest(handlers=[ServerHandler(ServerHandler.RUN)], options=HttpServerOptions(host="127.0.0.1", port=0, auth_token="dev-token")),
+    HttpServerOpenRequest(handlers=[ServerHandler.RUN], options=HttpServerOptions(host="127.0.0.1", port=0, auth_token="dev-token")),
     {"run": ToolHandler.blocking(run)},
 )
 started = server.start(HttpServerStartRequest())

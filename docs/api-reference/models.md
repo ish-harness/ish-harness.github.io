@@ -35,9 +35,9 @@ model configuration. Each entry has a `provider` and a `model` (and may carry it
 from ish import AgentHandlers, AgentRunRequest, ModelConfig, ModelProvider, ProviderKind
 
 model = ModelConfig(providers=[
-    ModelProvider(provider=ProviderKind(ProviderKind.OPENAI_CHAT), model="gpt-4o-mini"),
-    ModelProvider(provider=ProviderKind(ProviderKind.ANTHROPIC), model="claude-sonnet-4-6"),
-    ModelProvider(provider=ProviderKind(ProviderKind.GEMINI), model="gemini-2.5-flash"),
+    ModelProvider(provider=ProviderKind.OPENAI_CHAT, model="gpt-4o-mini"),
+    ModelProvider(provider=ProviderKind.ANTHROPIC, model="claude-sonnet-4-6"),
+    ModelProvider(provider=ProviderKind.GEMINI, model="gemini-2.5-flash"),
 ])
 request = AgentRunRequest(
     agent_name="assistant",

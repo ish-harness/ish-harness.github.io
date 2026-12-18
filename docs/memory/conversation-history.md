@@ -43,7 +43,7 @@ for prompt in ["My project is called Quartz.", "What is my project called?"]:
     answer = client.agent_run(
         AgentRunRequest(
             agent_name="assistant",
-            model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+            model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
             persistence_handle=store.handle_id(),
             session_id="project-chat-7",
             user_prompt=prompt,

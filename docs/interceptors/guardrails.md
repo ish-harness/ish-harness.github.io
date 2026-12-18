@@ -65,7 +65,7 @@ tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="secured_agent",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Help inspect database diagnostics safely.",
     user_prompt="Check row counts for the orders table.",
     max_turns=4,
@@ -510,7 +510,7 @@ tool = HostTool(
 handlers = AgentHandlers(tools=[tool], lifecycle=LifecycleHandler.blocking(sanitize_email_arguments))
 request = AgentRunRequest(
     agent_name="email_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Email the weekly report to Ada.",
 )
 print(client.agent_run(request, handlers).content)

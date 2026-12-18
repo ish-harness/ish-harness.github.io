@@ -40,7 +40,7 @@ with ContextStore.create(client, ContextCreateRequest()) as context:
     context.set(ContextSetRequest(key="case_status", value="under_review", author="host"))
     request = AgentRunRequest(
         agent_name="reviewer",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         instructions="Summarize the active case status from context.",
         user_prompt="What is the current case status?",
         context_handle=context.handle_id(),

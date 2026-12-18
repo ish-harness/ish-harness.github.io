@@ -344,7 +344,7 @@ prompt_block = mem.get_system_prompt_block(MemoryPromptRequest()).prompt_block
 response = client.agent_run(
     AgentRunRequest(
         agent_name="assistant",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Use saved deployment guidance. Save stable new rollout rules when useful.\n\n" + (prompt_block or ""),
         tools=tools,
         user_prompt="What should be checked before deployment?",

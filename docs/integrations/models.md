@@ -20,9 +20,9 @@ You can also supply a host callback for tests or custom providers. The language 
 from ish import AgentHandlers, AgentRunRequest, ModelConfig, ModelProvider, ProviderKind
 
 model = ModelConfig(providers=[
-    ModelProvider(provider=ProviderKind(ProviderKind.OPENAI_CHAT), model="gpt-4o-mini"),
-    ModelProvider(provider=ProviderKind(ProviderKind.ANTHROPIC), model="claude-sonnet-4-6"),
-    ModelProvider(provider=ProviderKind(ProviderKind.GEMINI), model="gemini-2.5-flash"),
+    ModelProvider(provider=ProviderKind.OPENAI_CHAT, model="gpt-4o-mini"),
+    ModelProvider(provider=ProviderKind.ANTHROPIC, model="claude-sonnet-4-6"),
+    ModelProvider(provider=ProviderKind.GEMINI, model="gemini-2.5-flash"),
 ])
 request = AgentRunRequest(
     agent_name="assistant",
@@ -167,7 +167,7 @@ To connect directly to a custom OpenAI-compatible endpoint, set `base_url` and `
 from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 
 model = ModelConfig(
-    provider=ProviderKind(ProviderKind.OPENAI_CHAT),
+    provider=ProviderKind.OPENAI_CHAT,
     name="Qwen/Qwen2.5-72B-Instruct",
     base_url="http://localhost:8000/v1",
     api_key="local-token",
@@ -580,9 +580,9 @@ result = client.model_decide(ModelDecideRequest(
     model="gpt-4o-mini",
     input="Should we deploy?",
     questions=[
-        DecisionQuestion(type=QuestionType(QuestionType.PREDICATE), name="safe", instructions="Is the build safe?"),
-        DecisionQuestion(type=QuestionType(QuestionType.CHOICE), name="environment", instructions="Choose a target.", choices=["staging", "production"]),
-        DecisionQuestion(type=QuestionType(QuestionType.SCORE), name="confidence", instructions="Rate confidence.", levels=["low", "medium", "high"]),
+        DecisionQuestion(type=QuestionType.PREDICATE, name="safe", instructions="Is the build safe?"),
+        DecisionQuestion(type=QuestionType.CHOICE, name="environment", instructions="Choose a target.", choices=["staging", "production"]),
+        DecisionQuestion(type=QuestionType.SCORE, name="confidence", instructions="Rate confidence.", levels=["low", "medium", "high"]),
     ],
 ))
 for answer in result.answers or []:

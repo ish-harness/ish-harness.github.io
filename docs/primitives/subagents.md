@@ -64,7 +64,7 @@ status_tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="coordinator",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Delegate service checks when useful and summarize the result.",
     subagents=[
         SubagentDefinition(
@@ -421,7 +421,7 @@ definitions = fleet.tool_definitions(AsyncFleetToolDefinitionsRequest())
 tools = definitions.tools
 request = AgentRunRequest(
     agent_name="fleet_coordinator",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Launch background checks and summarize results once completed.",
     tools=tools,
     user_prompt="Check billing-api and auth-api in the background.",

@@ -41,7 +41,7 @@ with McpToolSet.create(client, start) as tool_set:
     tools = tool_set.tools(McpTransportAgentToolsRequest()).tools  # Rust calls the MCP server itself
     request = AgentRunRequest(
         agent_name="mcp_user",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Use connected MCP tools when needed.",
         user_prompt="Add 40 and 2 using the MCP tool.",
         tools=tools,

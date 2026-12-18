@@ -50,13 +50,13 @@ def handle(request, cancellation):
 
 
 store = client.open_persistence_connector(
-    PersistenceOpenConnectorRequest(mode=WalMode(WalMode.DISK_SYNC), scan_mode=True),
+    PersistenceOpenConnectorRequest(mode=WalMode.DISK_SYNC, scan_mode=True),
     StorageHandler.blocking(handle),
 )
 response = client.agent_run(
     AgentRunRequest(
         agent_name="audited_assistant",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         user_prompt="Summarize today's deployment checklist.",
     ),

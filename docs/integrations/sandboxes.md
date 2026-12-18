@@ -340,7 +340,7 @@ print(sandbox.read_file(SandboxReadFileRequest(path="notes/todo.txt", offset=1, 
 # The descriptors are bound to this sandbox's handle; Rust runs each tool's operation.
 request = AgentRunRequest(
     agent_name="coder",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     system_prompt="Use the workspace tools to inspect the requested files.",
     user_prompt="Read notes/todo.txt and summarize it.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,

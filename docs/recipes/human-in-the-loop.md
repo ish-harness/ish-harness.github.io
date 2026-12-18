@@ -117,7 +117,7 @@ delete_tool = HostTool(
 def build_request(prompt, approved_actions=None):
     return AgentRunRequest(
         agent_name="ops-cleanup-agent",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         instructions="Inspect files in the workspace first. Only delete files when confirmed stale.",
         user_prompt=prompt,
@@ -169,7 +169,7 @@ try:
                     build_request(f"{PROMPT}\n\nOperator feedback: {feedback}"),
                     AgentHandlers(tools=[list_tool]),
                 )
-            session.finish(ApprovalResumeSessionFinishRequest(status=ResumeFinishStatus(ResumeFinishStatus.COMPLETED)))
+            session.finish(ApprovalResumeSessionFinishRequest(status=ResumeFinishStatus.COMPLETED))
 
     print("\n[FINAL RESPONSE]")
     print(result.content)
