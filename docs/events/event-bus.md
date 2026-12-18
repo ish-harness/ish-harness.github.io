@@ -519,8 +519,8 @@ Unlike generic drop-oldest queues, `BoundedMailbox` differentiates overflow beha
 from ish import BoundedMailbox, EventsMailboxCreateRequest, EventsMailboxPopRequest, EventsMailboxSendRequest
 from ish import MessageClass, OverflowPolicy
 
-mailbox = BoundedMailbox.create(client, EventsMailboxCreateRequest(max_queue_messages=100, overflow_policy=OverflowPolicy(OverflowPolicy.REJECT)))
-mailbox.send(EventsMailboxSendRequest(topic="build.api", payload={"step": "lint"}, message_class=MessageClass(MessageClass.ORDINARY_NOTIFICATIONS)))
+mailbox = BoundedMailbox.create(client, EventsMailboxCreateRequest(max_queue_messages=100, overflow_policy=OverflowPolicy.REJECT))
+mailbox.send(EventsMailboxSendRequest(topic="build.api", payload={"step": "lint"}, message_class=MessageClass.ORDINARY_NOTIFICATIONS))
 popped = mailbox.pop(EventsMailboxPopRequest())
 if popped.message is not None:
     print(popped.message.topic, popped.message.payload)

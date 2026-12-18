@@ -20,10 +20,10 @@ from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRe
 from ish import Sandbox, SandboxCreateRequest, SandboxToolsRequest
 
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.db", mode=WalMode(WalMode.DISK_SYNC)))
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.db", mode=WalMode.DISK_SYNC))
 request = AgentRunRequest(
     agent_name="workspace_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Inspect workspace files and summarize changes.",
     user_prompt="List files in the workspace.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,

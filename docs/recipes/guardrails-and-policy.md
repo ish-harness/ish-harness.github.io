@@ -62,7 +62,7 @@ tool = HostTool(
 )
 request = AgentRunRequest(
     agent_name="secured_agent",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Help inspect database diagnostics safely.",
     user_prompt="Check row counts for the orders table.",
     max_turns=4,

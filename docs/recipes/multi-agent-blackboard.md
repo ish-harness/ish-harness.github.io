@@ -71,7 +71,7 @@ def main() -> None:
             response = client.agent_run(
                 AgentRunRequest(
                     agent_name="audit-reviewer",
-                    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+                    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
                     system_prompt=(
                         "Use the Blackboard context tools to inspect case_status, "
                         "invoice_total, and search incident_log for the root cause. "

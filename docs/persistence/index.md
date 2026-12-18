@@ -20,11 +20,11 @@ store the same records in a database or service it already operates.
 ```python
 from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceFlushRequest, PersistenceStore, ProviderKind, WalMode
 
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./traces.db", mode=WalMode(WalMode.DISK_SYNC)))
+store = PersistenceStore.create(client, PersistenceCreateRequest(path="./traces.db", mode=WalMode.DISK_SYNC))
 response = client.agent_run(
     AgentRunRequest(
         agent_name="audited_assistant",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         persistence_handle=store.handle_id(),
         user_prompt="Summarize today's deployment checklist.",
     ),

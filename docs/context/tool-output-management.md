@@ -27,7 +27,7 @@ from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
 response = client.agent_run(
     AgentRunRequest(
         agent_name="log_reader",
-        model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
         system_prompt="Inspect logs and report the relevant findings.",
         user_prompt="Review the latest logs.",
         context_offload={"max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800},

@@ -59,7 +59,7 @@ handlers = AgentHandlers(
 )
 request = AgentRunRequest(
     agent_name="math_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Use the supplied tool when computing values.",
     user_prompt="Double 21.",
 )

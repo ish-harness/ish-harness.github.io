@@ -73,7 +73,7 @@ graph = WorkflowGraph(
         GraphNode(id="join", handler="join", join=True),
         GraphNode(
             id="items",
-            kind=NodeKind(NodeKind.MAP_FAN_OUT),
+            kind=NodeKind.MAP_FAN_OUT,
             handler="inspect",
             items_path="items",
             output_key="reports",
@@ -86,11 +86,11 @@ graph = WorkflowGraph(
     edges={"left": ["join"], "right": ["join"], "join": ["items"], "items": ["draft"], "draft": ["verify"]},
     conditional_edges={
         "verify": ConditionalEdges(
-            branches=[ConditionalBranch(when=ConditionCompare(op=CompareOperator(CompareOperator.LT), path="score", value=0.8), to="draft")],
+            branches=[ConditionalBranch(when=ConditionCompare(op=CompareOperator.LT, path="score", value=0.8), to="draft")],
             default="END",
         )
     },
-    reducers={"reports": StateReducer(StateReducer.APPEND), "score": StateReducer(StateReducer.MAX)},
+    reducers={"reports": StateReducer.APPEND, "score": StateReducer.MAX},
 )
 
 workflow = DurableWorkflow.create(

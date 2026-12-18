@@ -42,7 +42,7 @@ from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCre
 sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./my-repo"))
 request = AgentRunRequest(
     agent_name="repository_helper",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="List files in the repository.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
 )

@@ -58,7 +58,7 @@ print("Initial file:\n", preview.output)
 
 request = AgentRunRequest(
     agent_name="workspace-coder",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     system_prompt="Use workspace tools to inspect notes/todo.txt and report the tasks.",
     user_prompt="Read notes/todo.txt and list the remaining tasks.",
     tools=sandbox.agent_tools(SandboxToolsRequest()).tools,  # Rust runs each tool's operation

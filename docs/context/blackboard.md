@@ -35,7 +35,7 @@ with ContextStore.create(client, ContextCreateRequest()) as context:
     response = client.agent_run(
         AgentRunRequest(
             agent_name="reviewer",
-            model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+            model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
             system_prompt="Use the context tools to check the case status and invoice total.",
             user_prompt="Summarize the current case information.",
             context_handle=context.handle_id(),

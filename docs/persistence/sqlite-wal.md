@@ -30,9 +30,9 @@ from ish import PersistenceTraceFinishRequest, PersistenceTraceStartRequest
 
 store = PersistenceStore.create(client, PersistenceCreateRequest(
     path="./traces.db",
-    mode=WalMode(WalMode.DISK_SYNC),
+    mode=WalMode.DISK_SYNC,
     capacity=1024,
-    overflow_policy=WalOverflowPolicy(WalOverflowPolicy.BLOCK),
+    overflow_policy=WalOverflowPolicy.BLOCK,
 ))
 
 store.start_trace(PersistenceTraceStartRequest(trace_id="tr_example", agent_name="planner", input_prompt="Audit repo"))

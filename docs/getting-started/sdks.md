@@ -24,7 +24,7 @@ Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 
 ## Install a release
 
-The current SDK release is **0.1.7**. Registry versions can differ while a
+The current SDK release is **0.1.8**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -32,35 +32,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.1.7
+pip install ish-harness==0.1.8
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.1.7
+npm install ish-harness@0.1.8
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.1.7
+cargo add ish-harness@0.1.8
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.1.7
+go get github.com/ish-harness/ish-harness/sdks/go@v0.1.8
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.1.7
+dotnet add package Ish.Harness --version 0.1.8
 ```
 
   </TabItem>
@@ -70,7 +70,7 @@ dotnet add package Ish.Harness --version 0.1.7
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.7</version>
+  <version>0.1.8</version>
 </dependency>
 ```
 

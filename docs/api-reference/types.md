@@ -54,7 +54,7 @@ tool = HostTool(
     handler=ToolHandler.blocking(update_account),
 )
 request = AgentRunRequest(
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Suspend account A-104.",
 )
 try:

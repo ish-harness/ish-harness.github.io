@@ -390,7 +390,7 @@ from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRe
 store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.sqlite3"))
 request = AgentRunRequest(
     agent_name="release_review",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     system_prompt="Summarize release readiness.",
     user_prompt="Is the release ready?",
     persistence_handle=store.handle_id(),

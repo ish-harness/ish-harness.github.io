@@ -40,7 +40,7 @@ def observe(request, cancellation):
 
 request = AgentRunRequest(
     agent_name="instrumented_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Summarize system health.",
 )
 handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(observe))
@@ -223,8 +223,8 @@ traces = OTelInterceptor.create(client, OtelExporterCreateRequest(export_to_memo
 
 metrics_observer = metrics.observer(
     MetricsObserverRequest(
-        events=[ObservedEvent(ObservedEvent.AFTER_MODEL), ObservedEvent(ObservedEvent.AFTER_TOOL)],
-        entity_types=[ObservedEntityType(ObservedEntityType.MODEL), ObservedEntityType(ObservedEntityType.TOOL)],
+        events=[ObservedEvent.AFTER_MODEL, ObservedEvent.AFTER_TOOL],
+        entity_types=[ObservedEntityType.MODEL, ObservedEntityType.TOOL],
     )
 ).observer
 traces_observer = traces.observer(OtelExporterObserverRequest()).observer
@@ -232,7 +232,7 @@ assert metrics_observer is not None and traces_observer is not None
 
 request = AgentRunRequest(
     agent_name="observed_assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     user_prompt="Summarize system health.",
     lifecycle_observers=[metrics_observer, traces_observer],
 )

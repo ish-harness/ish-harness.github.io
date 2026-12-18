@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.7."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.8."
 ---
 
 # Release Changelog
@@ -9,7 +9,32 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.7` (Current)
+## `0.1.8` (Current)
+
+A typing and documentation release. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.8.
+
+### Python
+
+- **Open-enum constants are typed as their own class.** Pass `NodeKind.STEP`, `ProviderKind.OPENAI_CHAT`, and the like directly to typed fields; the 0.1.7 wrapper `NodeKind(NodeKind.STEP)` is no longer needed, and the wheel ships `py.typed`.
+
+### Rust
+
+- **`From<serde_json::Error>` for `Error`.** The `?` operator now works on `serde_json` errors in functions that return the crate's `Result`, as 0.1.7 promised.
+
+### Quality gates
+
+- Every SDK has a generated typing test that covers every open-enum type; Python runs pyright and mypy in its pytest run.
+- The READMEs of all SDKs are corrected (Python `crypto_info`, the SDK names in `sdks/README.md`, Go, Rust, and the generator README), and every code block in them is compiled with strict flags per language.
+- The host-ergonomics table lists name spelling, member access, optional parameters, and keyword escaping.
+
+### Documentation
+
+- The 0.1.7 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.1.8 is the current version.
+- Every Python snippet passes open-enum constants directly, and every page uses the 0.1.8 version strings.
+
+---
+
+## `0.1.7`
 
 Generated code is built in CI instead of committed, the Rust schemas name every type, and every SDK treats unset required members, invalid text, cancellation, and handler concurrency the way Rust decides. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.7.
 

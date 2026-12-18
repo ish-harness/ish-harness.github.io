@@ -14,7 +14,7 @@ ISH has a Rust crate (`ish-harness`) and SDKs for Python, TypeScript, Go, C#,
 and Java. All six SDKs are generated from the same description of the Rust
 core's operations. The Python, TypeScript, Go, C#, and Java SDKs call the same
 stable C ABI (`sdks/c/include/ish.h`); the Rust SDK calls `ish-core` in
-process. The C ABI is also usable directly from C. In 0.1.7 it is version 4.0
+process. The C ABI is also usable directly from C. In 0.1.8 it is version 4.0
 and accepts 491 operations, each with a published request and response schema.
 
 Each SDK exposes the same runtime operations, with the same results, error

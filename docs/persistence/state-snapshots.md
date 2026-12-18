@@ -60,7 +60,7 @@ try:
     response = client.agent_run(
         AgentRunRequest(
             agent_name="cleaner",
-            model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+            model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
             persistence_handle=store.handle_id(),
             user_prompt="Remove the temporary report.",
         ),
@@ -371,7 +371,7 @@ if not inspection.blocked:
     state = session.state(ApprovalResumeSessionStateRequest())
     # Continue the agent from state.plan; record progress with session.save_progress(...).
     print((state.plan or {}).get("history"))
-    session.finish(ApprovalResumeSessionFinishRequest(status=ResumeFinishStatus(ResumeFinishStatus.COMPLETED)))
+    session.finish(ApprovalResumeSessionFinishRequest(status=ResumeFinishStatus.COMPLETED))
     session.close()
 store.close()
 ```

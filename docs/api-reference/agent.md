@@ -32,7 +32,7 @@ from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelC
 client = IshClient.open(ClientOptions())
 request = AgentRunRequest(
     agent_name="assistant",
-    model=ModelConfig(provider=ProviderKind(ProviderKind.OPENAI_CHAT), name="gpt-4o-mini"),
+    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
     instructions="Answer clearly and briefly.",
     max_turns=8,
     user_prompt="Summarize the request.",

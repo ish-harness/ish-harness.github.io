@@ -49,12 +49,12 @@ from ish import (
     AguiStreamReceiveRequest,
 )
 
-event = client.agui_event_sse(AguiEventSseRequest(event_type=AguiEventType(AguiEventType.STATUS), data={"step": "planning"}))
+event = client.agui_event_sse(AguiEventSseRequest(event_type=AguiEventType.STATUS, data={"step": "planning"}))
 print(event.sse)
 
 with AGUIStream.create(client, AguiStreamCreateRequest()) as stream:  # leaving the block releases the handle and discards anything unread
-    stream.emit(AguiStreamEmitRequest(event_type=AguiEventType(AguiEventType.STATUS), data={"step": "planning"}))
-    stream.emit(AguiStreamEmitRequest(event_type=AguiEventType(AguiEventType.DONE), data={"ok": True}))
+    stream.emit(AguiStreamEmitRequest(event_type=AguiEventType.STATUS, data={"step": "planning"}))
+    stream.emit(AguiStreamEmitRequest(event_type=AguiEventType.DONE, data={"ok": True}))
     stream.close_stream(AguiStreamCloseRequest())  # finish: queued events can still be read
     while (item := stream.receive(AguiStreamReceiveRequest(timeout_ms=0))).status == "event":
         print(item.sse)
