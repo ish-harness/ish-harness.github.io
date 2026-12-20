@@ -13,7 +13,7 @@ These 10 recipes walk through that exact progression in order—every example us
 flowchart TB
     P1["1–3: Foundation & Tools\n(Cascade + Traces, Sandbox, MCP)"] --> P2["4–5: Safety & Control\n(Guardrails, Human Approvals)"]
     P2 --> P3["6–8: Memory & Multi-Agent\n(Scoped Memory, Blackboard, EventBus)"]
-    P3 --> P4["9–10: Durability & Serving\n(DurableWorkflow Replay, HTTP/SSE Service)"]
+    P3 --> P4["9–10: Durability & Serving\n(Workflow Replay, HTTP/SSE Service)"]
 ```
 
 ---
@@ -27,7 +27,7 @@ flowchart TB
 | **3** | [MCP Client & External Tools](./mcp-client-tools) | Connect external APIs and enterprise tools dynamically over MCP. |
 | **4** | [Guardrails & Policy Hooks](./guardrails-and-policy) | Block dangerous commands and keywords in `before_tool` before a tool executes. |
 | **5** | [Human-in-the-Loop Approvals](./human-in-the-loop) | Pause high-risk mutations with SQLite WAL snapshots, drift checks, and operator resume. |
-| **6** | [Scoped Memory & Skills](./skills-and-memory) | Retain team policies and learned context across sessions with `MemoryStore`. |
+| **6** | [Scoped Memory & Skills](./skills-and-memory) | Retain team policies and learned context across sessions with `Memory`. |
 | **7** | [Multi-Agent Blackboard](./multi-agent-blackboard) | Share large state between coordinator and specialist agents with optimistic concurrency. |
 | **8** | [EventBus Pub/Sub Messaging](./event-bus-messaging) | Decouple background workers and agents using wildcard topic routing. |
 | **9** | [Durable Workflow Replay](./durable-workflow) | Recover multi-step pipelines after crashes without duplicating external side effects. |

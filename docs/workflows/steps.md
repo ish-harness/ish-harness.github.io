@@ -24,166 +24,118 @@ The example below configures retries with exponential backoff.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    DurableWorkflow,
-    DurableWorkflowOptions,
-    PersistenceCreateRequest,
-    ToolHandler,
-    WorkflowCallbackStepRunRequest,
-)
+from ish import Workflow
 
 
-def fetch_record(name, arguments, cancellation):
+def fetch_record(arguments, cancellation):
     # Make this safe to repeat if it changes an external system.
     return {"id": arguments["record_id"], "status": "ready"}
 
 
-workflow = DurableWorkflow.create(
-    client,
-    PersistenceCreateRequest(path="./data/workflow.db"),
-    DurableWorkflowOptions(workflow_id="record_pipeline"),
-)
-try:
-    record = workflow.run_host_step(
-        WorkflowCallbackStepRunRequest(
-            step_name="fetch_record",
-            step_key="fetch-rec-123",
-            input={"record_id": "rec-123"},
-            retries=2,
-            backoff_seconds=0.5,
-            backoff_factor=2.0,
-        ),
-        ToolHandler.blocking(fetch_record),
-    )
-    print(record.output)
-finally:
-    workflow.close()
+workflow = Workflow("record_pipeline", path="./data/workflow.db")
+record = workflow.run_step("fetch_record", "fetch-rec-123", fetch_record, input={"record_id": "rec-123"},
+                           retries=2, backoff_seconds=0.5, backoff_factor=2.0)
+print(record.output)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, ToolHandler } from "ish-harness";
+import { Workflow } from "ish-harness";
 
-const workflow = DurableWorkflow.create(
-  client,
-  { path: "./data/workflow.db" },
-  { workflow_id: "record_pipeline" },
-);
-try {
-  const record = await workflow.runHostStepAsync(
-    {
-      step_name: "fetch_record",
-      step_key: "fetch-rec-123",
-      input: { record_id: "rec-123" },
-      retries: 2,
-      backoff_seconds: 0.5,
-      backoff_factor: 2.0,
-    },
-    // Make this safe to repeat if it changes an external system.
-    ToolHandler.asynchronous(async (_name, args) => ({
-      id: (args as { record_id: string }).record_id,
-      status: "ready",
-    })),
-  );
-  console.log(record.output);
-} finally {
-  workflow.close();
-}
+// Make this safe to repeat if it changes an external system.
+const fetchRecord = (args: Record<string, unknown>) => ({ id: args.record_id, status: "ready" });
+
+const workflow = new Workflow("record_pipeline", { path: "./data/workflow.db" });
+const record = workflow.runStep("fetch_record", "fetch-rec-123", fetchRecord, {
+  input: { record_id: "rec-123" },
+  retries: 2,
+  backoff_seconds: 0.5,
+  backoff_factor: 2.0,
+});
+console.log(record.output);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{DurableWorkflow, DurableWorkflowOptions, PersistenceCreateRequest, ToolHandler, WorkflowCallbackStepRunRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::WorkflowCallbackStepRunRequest;
+use ish_harness::{Cancellation, Workflow};
+use serde_json::{json, Map, Value};
 
-let workflow = DurableWorkflow::create(
-    &client,
-    PersistenceCreateRequest {
-        path: Some("./data/workflow.db".into()),
-        ..Default::default()
-    },
-    DurableWorkflowOptions {
-        workflow_id: Some("record_pipeline".into()),
-    },
-)?;
-let record = workflow.run_host_step(
-    WorkflowCallbackStepRunRequest {
-        step_name: Some("fetch_record".into()),
-        step_key: Some("fetch-rec-123".into()),
-        input: Some(serde_json::json!({ "record_id": "rec-123" })),
-        retries: Some(2),
-        backoff_seconds: Some(0.5),
-        backoff_factor: Some(2.0),
-        ..Default::default()
-    },
-    // Make this safe to repeat if it changes an external system.
-    ToolHandler::blocking(|_name, arguments, _cancel| {
-        Ok(serde_json::json!({ "id": arguments["record_id"], "status": "ready" }))
-    }),
-    None,
-)?;
-println!("{:?}", record.output);
-workflow.close()?;
+type Args = Map<String, Value>;
+
+// Make this safe to repeat if it changes an external system.
+fn fetch_record(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"id": args["record_id"], "status": "ready"}))
+}
+
+fn main() -> Result<(), Error> {
+    let workflow = Workflow::new("record_pipeline").path("./data/workflow.db");
+    let record = workflow.run_step_with("fetch_record", "fetch-rec-123", fetch_record,
+        WorkflowCallbackStepRunRequest::new()
+            .input(json!({"record_id": "rec-123"}))
+            .retries(2)
+            .backoff_seconds(0.5)
+            .backoff_factor(2.0))?;
+    println!("{:?}", record.output);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
-	Path: new("./data/workflow.db"),
-}, ish.DurableWorkflowOptions{WorkflowId: new("record_pipeline")})
-if err != nil {
-	panic(err)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-defer workflow.Close()
 
 // Make this safe to repeat if it changes an external system.
-fetchRecord := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
-	args := arguments.(map[string]any)
+func fetchRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
 	return map[string]any{"id": args["record_id"], "status": "ready"}, nil
-})
-record, err := workflow.RunHostStep(ish.WorkflowCallbackStepRunRequest{
-	StepName:       new("fetch_record"),
-	StepKey:        new("fetch-rec-123"),
-	Input:          map[string]any{"record_id": "rec-123"},
-	Retries:        new(int64(2)),
-	BackoffSeconds: new(0.5),
-	BackoffFactor:  new(2.0),
-}, fetchRecord, nil)
-if err != nil {
-	panic(err)
 }
-fmt.Println(record.Output)
+
+func main() {
+	workflow := &ish.Workflow{WorkflowID: "record_pipeline", Path: "./data/workflow.db"}
+	record := must(workflow.RunStepWith("fetch_record", "fetch-rec-123", fetchRecord, types.WorkflowCallbackStepRunRequest{
+		Input:          map[string]any{"record_id": "rec-123"},
+		Retries:        2,
+		BackoffSeconds: new(0.5),
+		BackoffFactor:  new(2.0),
+	}))
+	fmt.Println(record.Output)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var workflow = DurableWorkflow.Create(
-    client,
-    new PersistenceCreateRequest { Path = "./data/workflow.db" },
-    new DurableWorkflowOptions { WorkflowId = "record_pipeline" });
-var record = workflow.RunHostStep(
-    new WorkflowCallbackStepRunRequest
-    {
-        StepName = "fetch_record",
-        StepKey = "fetch-rec-123",
-        Input = JsonSerializer.SerializeToElement(new { record_id = "rec-123" }),
-        Retries = 2,
-        BackoffSeconds = 0.5,
-        BackoffFactor = 2.0,
-    },
-    // Make this safe to repeat if it changes an external system.
-    ToolHandler.Blocking((name, arguments, cancel) =>
-        JsonSerializer.SerializeToElement(new { id = arguments.GetProperty("record_id").GetString(), status = "ready" })));
+// Make this safe to repeat if it changes an external system.
+static object FetchRecord(JsonObject args, Cancellation c) => new { id = (string?)args["record_id"], status = "ready" };
+
+var workflow = new Workflow("record_pipeline") { Path = "./data/workflow.db" };
+var record = workflow.RunStep("fetch_record", "fetch-rec-123", FetchRecord, input: new { record_id = "rec-123" },
+    retries: 2, backoffSeconds: 0.5, backoffFactor: 2.0);
 Console.WriteLine(record.Output);
 ```
 
@@ -191,28 +143,27 @@ Console.WriteLine(record.Output);
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.Map;
 
-var mapper = new ObjectMapper();
-try (var workflow = DurableWorkflow.create(
-    client,
-    new PersistenceCreateRequest().withPath("./data/workflow.db"),
-    new DurableWorkflowOptions().withWorkflowId("record_pipeline"))) {
-  var record = workflow.runHostStep(
-      new WorkflowCallbackStepRunRequest()
-          .withStepName("fetch_record")
-          .withStepKey("fetch-rec-123")
-          .withInput(mapper.valueToTree(Map.of("record_id", "rec-123")))
-          .withRetries(2L)
-          .withBackoffSeconds(0.5)
-          .withBackoffFactor(2.0),
-      // Make this safe to repeat if it changes an external system.
-      ToolHandler.blocking((name, arguments, cancel) ->
-          mapper.valueToTree(Map.of("id", arguments.get("record_id").asText(), "status", "ready"))),
-      null);
-  System.out.println(record.getOutput());
+public final class Main {
+    // Make this safe to repeat if it changes an external system.
+    static Object fetchRecord(ObjectNode args, Cancellation c) {
+        return Map.of("id", args.get("record_id").asText(), "status", "ready");
+    }
+
+    public static void main(String[] argv) throws Exception {
+        var workflow = new Workflow("record_pipeline").withPath("./data/workflow.db");
+        var record = workflow.runStep("fetch_record", "fetch-rec-123", (args, c) -> fetchRecord(args, c),
+            new WorkflowCallbackStepRunRequest()
+                .withInput(Map.of("record_id", "rec-123"))
+                .withRetries(2)
+                .withBackoffSeconds(0.5)
+                .withBackoffFactor(2.0));
+        System.out.println(record.getOutput());
+    }
 }
 ```
 
@@ -221,197 +172,147 @@ try (var workflow = DurableWorkflow.create(
 
 ## Pause a step for approval
 
-Set `requires_approval` on a step to stop before its function runs. The call
-returns the status `pending_approval` and a snapshot ID. After a person approves
-that snapshot with `approve` (or declines it with `reject`), run the same step
-again: the function runs once and its result is saved. The pause is stored with
+Set the `requires_approval` option on a step to stop before its function runs.
+The call returns the status `pending_approval` and a snapshot ID. After a person
+approves that snapshot with `approve(snapshot_id)` (or declines it with
+`reject(snapshot_id)`, optionally with `feedback`), run the same step again: the function runs once and its result is saved. The pause is stored with
 the workflow, so it survives a restart.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    DurableWorkflow,
-    DurableWorkflowOptions,
-    PersistenceCreateRequest,
-    ToolHandler,
-    WorkflowApproveRequest,
-    WorkflowCallbackStepRunRequest,
-)
+from ish import Workflow
 
 
-def issue_refund(name, arguments, cancellation):
+def issue_refund(arguments, cancellation):
     return {"order": arguments["order"], "refunded": True}
 
 
-workflow = DurableWorkflow.create(
-    client,
-    PersistenceCreateRequest(path="./data/refunds.db"),
-    DurableWorkflowOptions(workflow_id="refund-42"),
-)
-try:
-    request = WorkflowCallbackStepRunRequest(
-        step_name="issue_refund",
-        step_key="refund-order-42",
-        input={"order": 42},
-        requires_approval=True,
-    )
-    handler = ToolHandler.blocking(issue_refund)
+workflow = Workflow("refund-42", path="./data/refunds.db")
+options = {"input": {"order": 42}, "requires_approval": True}
 
-    pending = workflow.run_host_step(request, handler)
-    print(pending.status)  # pending_approval
+pending = workflow.run_step("issue_refund", "refund-order-42", issue_refund, **options)
+print(pending.status)  # pending_approval
+assert pending.snapshot_id is not None
 
-    # A person reviews the snapshot, then approves it.
-    workflow.approve(WorkflowApproveRequest(snapshot_id=pending.snapshot_id))
-    done = workflow.run_host_step(request, handler)
-    print(done.status, done.output)
-finally:
-    workflow.close()
+# A person reviews the snapshot, then approves it.
+workflow.approve(pending.snapshot_id)
+done = workflow.run_step("issue_refund", "refund-order-42", issue_refund, **options)
+print(done.status, done.output)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, ToolHandler } from "ish-harness";
+import { Workflow } from "ish-harness";
 
-const workflow = DurableWorkflow.create(
-  client,
-  { path: "./data/refunds.db" },
-  { workflow_id: "refund-42" },
-);
-try {
-  const request = {
-    step_name: "issue_refund",
-    step_key: "refund-order-42",
-    input: { order: 42 },
-    requires_approval: true,
-  };
-  const handler = ToolHandler.asynchronous(async (_name, args) => ({
-    order: (args as { order: number }).order,
-    refunded: true,
-  }));
+const issueRefund = (args: Record<string, unknown>) => ({ order: args.order, refunded: true });
 
-  const pending = await workflow.runHostStepAsync(request, handler);
-  console.log(pending.status); // pending_approval
+const workflow = new Workflow("refund-42", { path: "./data/refunds.db" });
+const options = { input: { order: 42 }, requires_approval: true };
 
-  // A person reviews the snapshot, then approves it.
-  workflow.approve({ snapshot_id: pending.snapshot_id ?? undefined });
-  const done = await workflow.runHostStepAsync(request, handler);
-  console.log(done.status, done.output);
-} finally {
-  workflow.close();
-}
+const pending = workflow.runStep("issue_refund", "refund-order-42", issueRefund, options);
+console.log(pending.status); // pending_approval
+
+// A person reviews the snapshot, then approves it.
+workflow.approve(pending.snapshot_id!);
+const done = workflow.runStep("issue_refund", "refund-order-42", issueRefund, options);
+console.log(done.status, done.output);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{DurableWorkflow, DurableWorkflowOptions, PersistenceCreateRequest, ToolHandler, WorkflowApproveRequest, WorkflowCallbackStepRunRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::WorkflowCallbackStepRunRequest;
+use ish_harness::{Cancellation, Workflow};
+use serde_json::{json, Map, Value};
 
-let workflow = DurableWorkflow::create(
-    &client,
-    PersistenceCreateRequest {
-        path: Some("./data/refunds.db".into()),
-        ..Default::default()
-    },
-    DurableWorkflowOptions {
-        workflow_id: Some("refund-42".into()),
-    },
-)?;
-let request = WorkflowCallbackStepRunRequest {
-    step_name: Some("issue_refund".into()),
-    step_key: Some("refund-order-42".into()),
-    input: Some(serde_json::json!({ "order": 42 })),
-    requires_approval: Some(true),
-    ..Default::default()
-};
-let handler = ToolHandler::blocking(|_name, arguments, _cancel| {
-    Ok(serde_json::json!({ "order": arguments["order"], "refunded": true }))
-});
+type Args = Map<String, Value>;
 
-let pending = workflow.run_host_step(request.clone(), handler.clone(), None)?;
-println!("{}", pending.status.as_deref().unwrap_or("")); // pending_approval
+fn issue_refund(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"order": args["order"], "refunded": true}))
+}
 
-// A person reviews the snapshot, then approves it.
-workflow.approve(WorkflowApproveRequest {
-    snapshot_id: pending.snapshot_id,
-    ..Default::default()
-})?;
-let done = workflow.run_host_step(request, handler, None)?;
-println!("{} {:?}", done.status.as_deref().unwrap_or(""), done.output);
-workflow.close()?;
+fn main() -> Result<(), Error> {
+    let workflow = Workflow::new("refund-42").path("./data/refunds.db");
+    let options = || WorkflowCallbackStepRunRequest::new().input(json!({"order": 42})).requires_approval(true);
+
+    let pending = workflow.run_step_with("issue_refund", "refund-order-42", issue_refund, options())?;
+    println!("{:?}", pending.status); // pending_approval
+
+    // A person reviews the snapshot, then approves it.
+    workflow.approve(pending.snapshot_id.unwrap_or_default())?;
+    let done = workflow.run_step_with("issue_refund", "refund-order-42", issue_refund, options())?;
+    println!("{:?} {:?}", done.status, done.output);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-workflow, err := ish.DurableWorkflow{}.Create(client, ish.PersistenceCreateRequest{
-	Path: new("./data/refunds.db"),
-}, ish.DurableWorkflowOptions{WorkflowId: new("refund-42")})
-if err != nil {
-	panic(err)
-}
-defer workflow.Close()
+package main
 
-request := ish.WorkflowCallbackStepRunRequest{
-	StepName:         new("issue_refund"),
-	StepKey:          new("refund-order-42"),
-	Input:            map[string]any{"order": 42},
-	RequiresApproval: new(true),
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-handler := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
-	args := arguments.(map[string]any)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func issueRefund(args map[string]any, _ *ish.Cancellation) (any, error) {
 	return map[string]any{"order": args["order"], "refunded": true}, nil
-})
+}
 
-pending, err := workflow.RunHostStep(request, handler, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(*pending.Status) // pending_approval
+func main() {
+	workflow := &ish.Workflow{WorkflowID: "refund-42", Path: "./data/refunds.db"}
+	options := types.WorkflowCallbackStepRunRequest{Input: map[string]any{"order": 42}, RequiresApproval: true}
 
-// A person reviews the snapshot, then approves it.
-if err := workflow.Approve(ish.WorkflowApproveRequest{SnapshotId: pending.SnapshotId}); err != nil {
-	panic(err)
+	pending := must(workflow.RunStepWith("issue_refund", "refund-order-42", issueRefund, options))
+	fmt.Println(pending.Status) // pending_approval
+
+	// A person reviews the snapshot, then approves it.
+	check(workflow.Approve(*pending.SnapshotID))
+	done := must(workflow.RunStepWith("issue_refund", "refund-order-42", issueRefund, options))
+	fmt.Println(done.Status, done.Output)
 }
-done, err := workflow.RunHostStep(request, handler, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(*done.Status, done.Output)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var workflow = DurableWorkflow.Create(
-    client,
-    new PersistenceCreateRequest { Path = "./data/refunds.db" },
-    new DurableWorkflowOptions { WorkflowId = "refund-42" });
-var request = new WorkflowCallbackStepRunRequest
-{
-    StepName = "issue_refund",
-    StepKey = "refund-order-42",
-    Input = JsonSerializer.SerializeToElement(new { order = 42 }),
-    RequiresApproval = true,
-};
-var handler = ToolHandler.Blocking((name, arguments, cancel) =>
-    JsonSerializer.SerializeToElement(new { order = arguments.GetProperty("order").GetInt32(), refunded = true }));
+static object IssueRefund(JsonObject args, Cancellation c) => new { order = (int)args["order"]!, refunded = true };
 
-var pending = workflow.RunHostStep(request, handler);
+var workflow = new Workflow("refund-42") { Path = "./data/refunds.db" };
+
+var pending = workflow.RunStep("issue_refund", "refund-order-42", IssueRefund, input: new { order = 42 }, requiresApproval: true);
 Console.WriteLine(pending.Status); // pending_approval
 
 // A person reviews the snapshot, then approves it.
-workflow.Approve(new WorkflowApproveRequest { SnapshotId = pending.SnapshotId });
-var done = workflow.RunHostStep(request, handler);
+workflow.Approve(pending.SnapshotId!);
+var done = workflow.RunStep("issue_refund", "refund-order-42", IssueRefund, input: new { order = 42 }, requiresApproval: true);
 Console.WriteLine($"{done.Status} {done.Output}");
 ```
 
@@ -419,30 +320,28 @@ Console.WriteLine($"{done.Status} {done.Output}");
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.Map;
 
-var mapper = new ObjectMapper();
-try (var workflow = DurableWorkflow.create(
-    client,
-    new PersistenceCreateRequest().withPath("./data/refunds.db"),
-    new DurableWorkflowOptions().withWorkflowId("refund-42"))) {
-  var request = new WorkflowCallbackStepRunRequest()
-      .withStepName("issue_refund")
-      .withStepKey("refund-order-42")
-      .withInput(mapper.valueToTree(Map.of("order", 42)))
-      .withRequiresApproval(true);
-  var handler = ToolHandler.blocking((name, arguments, cancel) ->
-      mapper.valueToTree(Map.of("order", arguments.get("order").asInt(), "refunded", true)));
+public final class Main {
+    static Object issueRefund(ObjectNode args, Cancellation c) {
+        return Map.of("order", args.get("order").asInt(), "refunded", true);
+    }
 
-  var pending = workflow.runHostStep(request, handler, null);
-  System.out.println(pending.getStatus()); // pending_approval
+    public static void main(String[] argv) throws Exception {
+        var workflow = new Workflow("refund-42").withPath("./data/refunds.db");
+        var options = new WorkflowCallbackStepRunRequest().withInput(Map.of("order", 42)).withRequiresApproval(true);
 
-  // A person reviews the snapshot, then approves it.
-  workflow.approve(new WorkflowApproveRequest().withSnapshotId(pending.getSnapshotId()));
-  var done = workflow.runHostStep(request, handler, null);
-  System.out.println(done.getStatus() + " " + done.getOutput());
+        var pending = workflow.runStep("issue_refund", "refund-order-42", (args, c) -> issueRefund(args, c), options);
+        System.out.println(pending.getStatus()); // pending_approval
+
+        // A person reviews the snapshot, then approves it.
+        workflow.approve(pending.getSnapshotId());
+        var done = workflow.runStep("issue_refund", "refund-order-42", (args, c) -> issueRefund(args, c), options);
+        System.out.println(done.getStatus() + " " + done.getOutput());
+    }
 }
 ```
 
@@ -451,43 +350,30 @@ try (var workflow = DurableWorkflow.create(
 
 ## Choose a stable replay key
 
-A host step is identified by an explicit step key, so its identity stays stable
+A step run with `run_step` is identified by an explicit step key, so its identity stays stable
 as you reorder code. Reusing a key with changed input is rejected rather than
 returning an old result.
 
-Every SDK takes the key as a member of the host step request (`step_key` in
-Python, Rust and TypeScript, `StepKey` in Go and C#, `withStepKey` in Java) and
-requires it: a request without one fails with `step_key is required`. A step in
-a graph run is identified by its name, position, and input.
+Every SDK takes the key as the second positional argument of `run_step`, after
+the step name, so a step cannot run without one. `step_key(step_name)` derives
+a key from the step name and its optional `position` and `input`. A step in a
+graph run is identified by its name, position, and input.
 
 ## Use an existing step store
 
 If your application already stores step records, supply a workflow persistence
-adapter with three functions: read a step result, reserve a new step so only
-one worker runs it, and save its result. Open the adapter as a persistence
-store with `open_persistence_connector`, passing a `PersistenceOpenConnectorRequest`
-with `workflow_adapter` set and a `StorageHandler`. Rust sends the handler a
-`StorageWorkflowAdapter` request whose `method` is `get_step_result`,
-`claim_workflow_step`, or `save_step_result`.
+adapter that answers three requests: read a step result, reserve a new step so only
+one worker runs it, and save its result. Open the adapter with
+`Persistence.connect`, passing your storage function and the `workflow_adapter`
+option. Rust sends the function a request whose `method` is `get_step_result`,
+`claim_workflow_step`, or `save_step_result`. The shared runtime decides whether
+to reuse, start, pause, or finish a step. Your storage function accesses your
+storage and must reserve each step without allowing two workers to start it at
+once.
 
-| SDK | Adapter entry point |
-| --- | --- |
-| Python | `client.open_persistence_connector(request, StorageHandler.blocking(fn))` |
-| TypeScript | `client.openPersistenceConnector(request, StorageHandler.blocking(fn))` |
-| Rust | `client.open_persistence_connector(request, StorageHandler::blocking(f), None)` |
-| Go | `client.OpenPersistenceConnector(request, ish.StorageHandler{}.Blocking(f), nil)` |
-| C# | `client.OpenPersistenceConnector(request, StorageHandler.Blocking(f))` |
-| Java | `client.openPersistenceConnector(request, StorageHandler.blocking(f))` |
-
-The call returns a `PersistenceStore`. Run a workflow on it with
-`DurableWorkflow.borrow(client, handle, options)`, passing the store's handle
-ID (closing the workflow then leaves the store open). The shared runtime
-decides whether to reuse, start, pause, or finish a step. The supplied functions access your storage and must reserve each step without
-allowing two workers to start it at once.
-
-This three-callback adapter supports durable host steps. To persist traces,
-session messages, agent checkpoints, and declarative workflow control flow, use the
-full [StorageConnector](../persistence/enterprise-sql) contract or SQLite WAL.
+This three-request adapter supports durable steps. To persist traces, session
+messages, agent checkpoints, and declarative workflow control flow, use the full
+[storage connector](../persistence/enterprise-sql) contract or SQLite WAL.
 
 ## Handle retries
 

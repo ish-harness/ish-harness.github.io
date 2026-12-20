@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 > **Step 2 of 10** — Give your agent safe, path-contained file and search tools inside `root_dir`. Previous: [Step 1: Model Cascade & Cost Tracing](./model-cascade-tracing).
 
-When an agent reads, edits, or searches files in a workspace, `ish-harness` keeps path canonicalization and tool descriptors inside Rust (the `Sandbox` class), preventing `..` traversal outside `root_dir`. You can compose those sandbox tools directly alongside **MCP** server tools.
+When an agent reads, edits, or searches files in a workspace, `ish-harness` keeps path canonicalization and the sandbox tools inside Rust (the `Sandbox` class), preventing `..` traversal outside `root_dir`. An agent can use those sandbox tools directly alongside **MCP** server tools.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-`Sandbox.create(client, request)` mounts the workspace. `agent_tools` answers the Rust tool descriptors of the sandbox, and Rust runs each tool's operation itself when the agent calls it. Every SDK passes the descriptors straight into the agent request: they are `ToolDescriptor` values, the type `AgentRunRequest.tools` takes.
+`Sandbox(root_dir=...)` mounts the workspace. Pass the sandbox to the agent in its `sandbox` member: Rust adds the sandbox's file and search tools to the agent and runs each tool's operation itself when the agent calls it. The same agent can take MCP servers in `mcp_servers` or `mcp_clients` next to the sandbox (see [Step 3](./mcp-client-tools)).
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
@@ -31,44 +31,24 @@ flowchart LR
 ```python
 import os
 
-from ish import (
-    ProviderKind,
-    AgentHandlers,
-    AgentRunRequest,
-    ClientOptions,
-    IshClient,
-    ModelConfig,
-    Sandbox,
-    SandboxCreateRequest,
-    SandboxReadFileRequest,
-    SandboxToolsRequest,
-    SandboxWriteFileRequest,
-)
+from ish import Agent, Sandbox
 
 os.makedirs("./workspace/notes", exist_ok=True)
-client = IshClient.open(ClientOptions())
-sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
+sandbox = Sandbox(root_dir="./workspace")
 
-sandbox.write_file(SandboxWriteFileRequest(
-    path="notes/todo.txt",
-    content="1. Add tests for path containment.\n2. Wire MCP server tools.\n",
-))
-preview = sandbox.read_file(SandboxReadFileRequest(path="notes/todo.txt", offset=1, limit=50))
-print("Initial file:\n", preview.output)
+sandbox.write_file("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n")
+print("Initial file:\n", sandbox.read_file("notes/todo.txt", offset=1, limit=50))
 
-request = AgentRunRequest(
-    agent_name="workspace-coder",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    system_prompt="Use workspace tools to inspect notes/todo.txt and report the tasks.",
-    user_prompt="Read notes/todo.txt and list the remaining tasks.",
-    tools=sandbox.agent_tools(SandboxToolsRequest()).tools,  # Rust runs each tool's operation
+agent = Agent(
+    name="workspace-coder",
+    model="openai:gpt-4o-mini",
+    instructions="Use workspace tools to inspect notes/todo.txt and report the tasks.",
+    sandbox=sandbox,  # Rust runs each tool's operation
     max_turns=6,
 )
-result = client.agent_run(request, AgentHandlers())
-print("Agent summary:\n", result.content)
+print("Agent summary:\n", agent.run("Read notes/todo.txt and list the remaining tasks.").content)
 
 sandbox.close()
-client.close()
 ```
 
 </TabItem>
@@ -76,37 +56,24 @@ client.close()
 
 ```typescript
 import fs from "node:fs";
-import { IshClient, Sandbox } from "ish-harness";
+import { Agent, Sandbox } from "ish-harness";
 
 fs.mkdirSync("./workspace/notes", { recursive: true });
-const client = IshClient.open({});
-const sandbox = Sandbox.create(
-  client,
-  { root_dir: "./workspace" },
-);
+const sandbox = new Sandbox({ root_dir: "./workspace" });
 
-sandbox.writeFile({
-  path: "notes/todo.txt",
-  content: "1. Add tests for path containment.\n2. Wire MCP server tools.\n",
+sandbox.writeFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n");
+console.log("Initial file:\n", sandbox.readFile("notes/todo.txt", { offset: 1, limit: 50 }));
+
+const agent = new Agent({
+  name: "workspace-coder",
+  model: "openai:gpt-4o-mini",
+  instructions: "Use workspace tools to inspect notes/todo.txt and report the tasks.",
+  sandbox, // Rust runs each tool's operation
+  max_turns: 6,
 });
-const preview = sandbox.readFile({ path: "notes/todo.txt", offset: 1, limit: 50 });
-console.log("Initial file:\n", preview.output);
-
-const result = client.agentRun(
-  {
-    agent_name: "workspace-coder",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    system_prompt: "Use workspace tools to inspect notes/todo.txt and report the tasks.",
-    user_prompt: "Read notes/todo.txt and list the remaining tasks.",
-    tools: sandbox.agentTools({}).tools, // Rust runs each tool's operation
-    max_turns: 6,
-  },
-  {},
-);
-console.log("Agent summary:\n", result.content);
+console.log("Agent summary:\n", agent.run("Read notes/todo.txt and list the remaining tasks.").content);
 
 sandbox.close();
-client.close();
 ```
 
 </TabItem>
@@ -115,53 +82,26 @@ client.close();
 ```rust
 use std::fs;
 
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind, Sandbox,
-    SandboxCreateRequest, SandboxReadFileRequest, SandboxToolsRequest, SandboxWriteFileRequest,
-};
+use ish_harness::types::SandboxReadFileRequest;
+use ish_harness::{Agent, Sandbox};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./workspace/notes")?;
-    let client = IshClient::open(ClientOptions::default())?;
-    let sandbox = Sandbox::create(
-        &client,
-        SandboxCreateRequest { root_dir: Some("./workspace".into()), ..Default::default() },
-    )?;
+    let sandbox = Sandbox::new().root_dir("./workspace");
 
-    sandbox.write_file(SandboxWriteFileRequest {
-        path: Some("notes/todo.txt".into()),
-        content: Some("1. Add tests for path containment.\n2. Wire MCP server tools.\n".into()),
-        ..Default::default()
-    })?;
-    let preview = sandbox.read_file(SandboxReadFileRequest {
-        path: Some("notes/todo.txt".into()),
-        offset: Some(1),
-        limit: Some(50),
-        ..Default::default()
-    })?;
-    println!("Initial file:\n{}", preview.output.unwrap_or_default());
+    sandbox.write_file("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n")?;
+    let preview = sandbox.read_file_with("notes/todo.txt", SandboxReadFileRequest::new().offset(1).limit(50))?;
+    println!("Initial file:\n{preview}");
 
-    // Rust runs each tool's operation.
-    let listed = sandbox.agent_tools(SandboxToolsRequest::default())?;
-    let tools = listed.tools;
-    let request = AgentRunRequest {
-        agent_name: Some("workspace-coder".into()),
-        model: Some(ModelConfig {
-            provider: Some(ProviderKind::OPENAI_CHAT),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        system_prompt: Some("Use workspace tools to inspect notes/todo.txt and report the tasks.".into()),
-        user_prompt: Some("Read notes/todo.txt and list the remaining tasks.".into()),
-        tools,
-        max_turns: Some(6),
-        ..Default::default()
-    };
-    let result = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("Agent summary:\n{}", result.content.unwrap_or_default());
+    let agent = Agent::new()
+        .name("workspace-coder")
+        .model("openai:gpt-4o-mini")
+        .instructions("Use workspace tools to inspect notes/todo.txt and report the tasks.")
+        .sandbox(&sandbox) // Rust runs each tool's operation
+        .max_turns(6);
+    println!("Agent summary:\n{}", agent.run("Read notes/todo.txt and list the remaining tasks.")?.content);
 
     sandbox.close()?;
-    client.close()?;
     Ok(())
 }
 ```
@@ -177,52 +117,35 @@ import (
 	"os"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func check(err error) {
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
+	return value
 }
 
 func main() {
-	check(os.MkdirAll("./workspace/notes", 0o755))
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	check(err)
-	defer client.Close()
-
-	sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
-	check(err)
+	if err := os.MkdirAll("./workspace/notes", 0o755); err != nil {
+		panic(err)
+	}
+	sandbox := &ish.Sandbox{RootDir: new("./workspace")}
 	defer sandbox.Close()
 
-	_, err = sandbox.WriteFile(ish.SandboxWriteFileRequest{
-		Path:    new("notes/todo.txt"),
-		Content: new("1. Add tests for path containment.\n2. Wire MCP server tools.\n"),
-	})
-	check(err)
-	preview, err := sandbox.ReadFile(ish.SandboxReadFileRequest{
-		Path:   new("notes/todo.txt"),
-		Offset: new(int64(1)),
-		Limit:  new(int64(50)),
-	})
-	check(err)
-	fmt.Println("Initial file:\n", *preview.Output)
+	must(sandbox.WriteFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n"))
+	preview := must(sandbox.ReadFileWith("notes/todo.txt", types.SandboxReadFileRequest{Offset: new(1), Limit: new(50)}))
+	fmt.Println("Initial file:\n", preview)
 
-	// Rust runs each tool's operation.
-	listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
-	check(err)
-	tools := listed.Tools
-
-	result, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName:    new("workspace-coder"),
-		Model:        &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-		SystemPrompt: new("Use workspace tools to inspect notes/todo.txt and report the tasks."),
-		UserPrompt:   new("Read notes/todo.txt and list the remaining tasks."),
-		Tools:        tools,
-		MaxTurns:     new(int64(6)),
-	}, ish.AgentHandlers{}, nil)
-	check(err)
-	fmt.Println("Agent summary:\n", *result.Content)
+	agent := ish.Agent{
+		Name:         new("workspace-coder"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Use workspace tools to inspect notes/todo.txt and report the tasks."),
+		Sandbox:      sandbox, // Rust runs each tool's operation
+		MaxTurns:     new(6),
+	}
+	fmt.Println("Agent summary:\n", must(agent.Run("Read notes/todo.txt and list the remaining tasks.")).Content)
 }
 ```
 
@@ -230,80 +153,52 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Text.Json;
 using Ish.Harness;
 
 Directory.CreateDirectory("./workspace/notes");
-using var client = IshClient.Open(new ClientOptions());
-using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./workspace" });
+using var sandbox = new Sandbox { RootDir = "./workspace" };
 
-sandbox.WriteFile(new SandboxWriteFileRequest
-{
-    Path = "notes/todo.txt",
-    Content = "1. Add tests for path containment.\n2. Wire MCP server tools.\n",
-});
-var preview = sandbox.ReadFile(new SandboxReadFileRequest { Path = "notes/todo.txt", Offset = 1, Limit = 50 });
-Console.WriteLine("Initial file:\n" + preview.Output);
+sandbox.WriteFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n");
+Console.WriteLine("Initial file:\n" + sandbox.ReadFile("notes/todo.txt", offset: 1, limit: 50));
 
-// Rust runs each tool's operation.
-var listed = sandbox.AgentTools(new SandboxToolsRequest());
-var tools = listed.Tools;
-var result = client.AgentRun(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "workspace-coder",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Use workspace tools to inspect notes/todo.txt and report the tasks.",
-    UserPrompt = "Read notes/todo.txt and list the remaining tasks.",
-    Tools = tools,
+    Name = "workspace-coder",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Use workspace tools to inspect notes/todo.txt and report the tasks.",
+    Sandbox = sandbox, // Rust runs each tool's operation
     MaxTurns = 6,
-}, new AgentHandlers());
-Console.WriteLine("Agent summary:\n" + result.Content);
+};
+Console.WriteLine("Agent summary:\n" + agent.Run("Read notes/todo.txt and list the remaining tasks.").Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
-import io.github.ishharness.Sandbox;
-import io.github.ishharness.SandboxCreateRequest;
-import io.github.ishharness.SandboxReadFileRequest;
-import io.github.ishharness.SandboxToolsRequest;
-import io.github.ishharness.SandboxWriteFileRequest;
-import io.github.ishharness.ToolDescriptor;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
-Files.createDirectories(Path.of("./workspace/notes"));
-try (var client = IshClient.open(new ClientOptions());
-    var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"))) {
-  sandbox.writeFile(new SandboxWriteFileRequest()
-      .withPath("notes/todo.txt")
-      .withContent("1. Add tests for path containment.\n2. Wire MCP server tools.\n"));
-  var preview = sandbox.readFile(new SandboxReadFileRequest().withPath("notes/todo.txt").withOffset(1L).withLimit(50L));
-  System.out.println("Initial file:\n" + preview.getOutput());
+public final class McpSandbox {
+    public static void main(String[] argv) throws Exception {
+        Files.createDirectories(Path.of("./workspace/notes"));
+        try (var sandbox = new Sandbox().withRootDir("./workspace")) {
+            sandbox.writeFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n");
+            System.out.println("Initial file:\n"
+                + sandbox.readFile("notes/todo.txt", new SandboxReadFileRequest().withOffset(1).withLimit(50)));
 
-  // Rust runs each tool's operation.
-  var listed = sandbox.agentTools(new SandboxToolsRequest());
-  List<ToolDescriptor> tools = listed.getTools();
-  var request = new AgentRunRequest()
-      .withAgentName("workspace-coder")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withSystemPrompt("Use workspace tools to inspect notes/todo.txt and report the tasks.")
-      .withUserPrompt("Read notes/todo.txt and list the remaining tasks.")
-      .withTools(tools)
-      .withMaxTurns(6L);
-  var result = client.agentRun(request, new AgentHandlers(), null);
-  System.out.println("Agent summary:\n" + result.getContent());
+            var agent = new Agent()
+                .withName("workspace-coder")
+                .withModel("openai:gpt-4o-mini")
+                .withInstructions("Use workspace tools to inspect notes/todo.txt and report the tasks.")
+                .withSandbox(sandbox) // Rust runs each tool's operation
+                .withMaxTurns(6);
+            System.out.println("Agent summary:\n" + agent.run("Read notes/todo.txt and list the remaining tasks.").getContent());
+        }
+    }
 }
 ```
 

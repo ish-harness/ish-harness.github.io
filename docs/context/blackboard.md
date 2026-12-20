@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 # Blackboard Document Retrieval
 
-Use `ContextStore` as a shared workspace for values and documents used by your
+Use `Context` as a shared workspace for values and documents used by your
 application, an agent, and its subagents. The model does not receive every value
 automatically: it can search or read the parts it needs through context tools.
 Each value has a version number. An update can require the version you last
@@ -21,208 +21,163 @@ read, so a newer change is not silently overwritten. Values are limited to
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, ModelConfig, ProviderKind
+from ish import Agent, Context
 
-with ContextStore.create(client, ContextCreateRequest()) as context:
-    rev = context.set(ContextSetRequest(key="case_status", value="under_review", author="coordinator")).revision
-    context.set(ContextSetRequest(key="invoice_total", value=1250.00, author="coordinator"))
+context = Context()
+rev = context.set("case_status", "under_review", author="coordinator").revision
+context.set("invoice_total", 1250.00, author="coordinator")
 
-    # Only update if the value has not changed since it was read.
-    rev = context.set(
-        ContextSetRequest(key="case_status", value="ready_for_audit", author="coordinator", expected_rev=rev)
-    ).revision
+# Only update if the value has not changed since it was read.
+rev = context.set("case_status", "ready_for_audit", author="coordinator", expected_rev=rev).revision
 
-    response = client.agent_run(
-        AgentRunRequest(
-            agent_name="reviewer",
-            model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-            system_prompt="Use the context tools to check the case status and invoice total.",
-            user_prompt="Summarize the current case information.",
-            context_handle=context.handle_id(),
-        ),
-        AgentHandlers(),
-    )
-    print(response.content)
+agent = Agent(
+    name="reviewer",
+    model="openai:gpt-4o-mini",
+    instructions="Use the context tools to check the case status and invoice total.",
+    context=context,
+)
+print(agent.run("Summarize the current case information.").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, IshClient } from "ish-harness";
+import { Agent, Context } from "ish-harness";
 
-const client = IshClient.open({});
-const context = ContextStore.create(client, {});
-let { revision } = context.set({ key: "case_status", value: "under_review", author: "coordinator" });
-context.set({ key: "invoice_total", value: 1250.0, author: "coordinator" });
+const context = new Context();
+let { revision } = context.set("case_status", "under_review", { author: "coordinator" });
+context.set("invoice_total", 1250.0, { author: "coordinator" });
 
 // Only update if the value has not changed since it was read.
-({ revision } = context.set({ key: "case_status", value: "ready_for_audit", author: "coordinator", expected_rev: revision }));
+({ revision } = context.set("case_status", "ready_for_audit", { author: "coordinator", expected_rev: revision }));
 
-const response = client.agentRun(
-  {
-    agent_name: "reviewer",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    system_prompt: "Use the context tools to check the case status and invoice total.",
-    user_prompt: "Summarize the current case information.",
-    context_handle: context.handleId(),
-  },
-  {},
-);
-console.log(response.content);
-context.close();
-client.close();
+const agent = new Agent({
+  name: "reviewer",
+  model: "openai:gpt-4o-mini",
+  instructions: "Use the context tools to check the case status and invoice total.",
+  context,
+});
+console.log(agent.run("Summarize the current case information.").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
+use ish_harness::errors::Error;
+use ish_harness::types::ContextSetRequest;
+use ish_harness::{Agent, Context};
 use serde_json::json;
-use ish_harness::{AgentHandlers, AgentRunRequest, ContextCreateRequest, ContextSetRequest, ContextStore, ModelConfig};
 
-let context = ContextStore::create(&client, ContextCreateRequest::default())?;
-let first = context.set(ContextSetRequest {
-    key: Some("case_status".into()),
-    value: Some(json!("under_review")),
-    author: Some("coordinator".into()),
-    ..Default::default()
-})?;
-context.set(ContextSetRequest {
-    key: Some("invoice_total".into()),
-    value: Some(json!(1250.0)),
-    author: Some("coordinator".into()),
-    ..Default::default()
-})?;
+fn main() -> Result<(), Error> {
+    let context = Context::new();
+    let first = context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("coordinator"))?;
+    context.set_with("invoice_total", json!(1250.0), ContextSetRequest::new().author("coordinator"))?;
 
-// Only update if the value has not changed since it was read.
-context.set(ContextSetRequest {
-    key: Some("case_status".into()),
-    value: Some(json!("ready_for_audit")),
-    author: Some("coordinator".into()),
-    expected_rev: first.revision,
-    ..Default::default()
-})?;
+    // Only update if the value has not changed since it was read.
+    context.set_with(
+        "case_status",
+        json!("ready_for_audit"),
+        ContextSetRequest::new().author("coordinator").expected_rev(first.revision),
+    )?;
 
-let response = client.agent_run(
-    AgentRunRequest {
-        agent_name: Some("reviewer".into()),
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        system_prompt: Some("Use the context tools to check the case status and invoice total.".into()),
-        user_prompt: Some("Summarize the current case information.".into()),
-        context_handle: Some(context.handle_id()?.to_string()),
-        ..Default::default()
-    },
-    AgentHandlers::default(),
-    None,
-)?;
-println!("{}", response.content.unwrap_or_default());
-context.close()?;
+    let agent = Agent::new()
+        .name("reviewer")
+        .model("openai:gpt-4o-mini")
+        .instructions("Use the context tools to check the case status and invoice total.")
+        .context(&context);
+    println!("{}", agent.run("Summarize the current case information.")?.content);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+package main
 
-key, author := "case_status", "coordinator"
-first, err := store.Set(ish.ContextSetRequest{Key: &key, Value: "under_review", Author: &author})
-if err != nil {
-	panic(err)
-}
-if _, err := store.Set(ish.ContextSetRequest{Key: new("invoice_total"), Value: 1250.0, Author: &author}); err != nil {
-	panic(err)
-}
+import (
+	"fmt"
 
-// Only update if the value has not changed since it was read.
-if _, err := store.Set(ish.ContextSetRequest{Key: &key, Value: "ready_for_audit", Author: &author, ExpectedRev: first.Revision}); err != nil {
-	panic(err)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-handle, err := store.HandleID()
-if err != nil {
-	panic(err)
+func main() {
+	context := &ish.Context{}
+	first := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
+	must(context.SetWith("invoice_total", 1250.0, types.ContextSetRequest{Author: "coordinator"}))
+
+	// Only update if the value has not changed since it was read.
+	must(context.SetWith("case_status", "ready_for_audit",
+		types.ContextSetRequest{Author: "coordinator", ExpectedRev: new(first.Revision)}))
+
+	agent := ish.Agent{
+		Name:         new("reviewer"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Use the context tools to check the case status and invoice total."),
+		Context:      context,
+	}
+	fmt.Println(must(agent.Run("Summarize the current case information.")).Content)
 }
-provider := ish.ProviderKindOpenaiChat
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:     new("reviewer"),
-	Model:         &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
-	SystemPrompt:  new("Use the context tools to check the case status and invoice total."),
-	UserPrompt:    new("Summarize the current case information."),
-	ContextHandle: &handle,
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(*response.Content)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var context = ContextStore.Create(client, new ContextCreateRequest());
-var first = context.Set(new ContextSetRequest { Key = "case_status", Value = JsonSerializer.SerializeToElement("under_review"), Author = "coordinator" });
-context.Set(new ContextSetRequest { Key = "invoice_total", Value = JsonSerializer.SerializeToElement(1250.0), Author = "coordinator" });
+var context = new Context();
+var first = context.Set("case_status", "under_review", author: "coordinator");
+context.Set("invoice_total", 1250.0, author: "coordinator");
 
 // Only update if the value has not changed since it was read.
-context.Set(new ContextSetRequest
-{
-    Key = "case_status",
-    Value = JsonSerializer.SerializeToElement("ready_for_audit"),
-    Author = "coordinator",
-    ExpectedRev = first.Revision,
-});
+context.Set("case_status", "ready_for_audit", author: "coordinator", expectedRev: first.Revision);
 
-var response = client.AgentRun(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "reviewer",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Use the context tools to check the case status and invoice total.",
-    UserPrompt = "Summarize the current case information.",
-    ContextHandle = context.HandleId(),
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+    Name = "reviewer",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Use the context tools to check the case status and invoice total.",
+    Context = context,
+};
+Console.WriteLine(agent.Run("Summarize the current case information.").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.node.DoubleNode;
-import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-try (var context = ContextStore.create(client, new ContextCreateRequest())) {
-  var first = context.set(new ContextSetRequest().withKey("case_status").withValue(TextNode.valueOf("under_review")).withAuthor("coordinator"));
-  context.set(new ContextSetRequest().withKey("invoice_total").withValue(DoubleNode.valueOf(1250.0)).withAuthor("coordinator"));
+public final class SharedCase {
+  public static void main(String[] args) throws Exception {
+    var context = new Context();
+    var first = context.set("case_status", "under_review", new ContextSetRequest().withAuthor("coordinator"));
+    context.set("invoice_total", 1250.0, new ContextSetRequest().withAuthor("coordinator"));
 
-  // Only update if the value has not changed since it was read.
-  context.set(new ContextSetRequest()
-      .withKey("case_status")
-      .withValue(TextNode.valueOf("ready_for_audit"))
-      .withAuthor("coordinator")
-      .withExpectedRev(first.getRevision()));
+    // Only update if the value has not changed since it was read.
+    context.set("case_status", "ready_for_audit",
+        new ContextSetRequest().withAuthor("coordinator").withExpectedRev(first.getRevision()));
 
-  var response = client.agentRun(new AgentRunRequest()
-      .withAgentName("reviewer")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withSystemPrompt("Use the context tools to check the case status and invoice total.")
-      .withUserPrompt("Summarize the current case information.")
-      .withContextHandle(context.handleId()), new AgentHandlers(), null);
-  System.out.println(response.getContent());
+    var agent = new Agent()
+        .withName("reviewer")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Use the context tools to check the case status and invoice total.")
+        .withContext(context);
+    System.out.println(agent.run("Summarize the current case information.").getContent());
+  }
 }
 ```
 
@@ -233,7 +188,7 @@ try (var context = ContextStore.create(client, new ContextCreateRequest())) {
 
 When multiple agents or application tasks update the same Blackboard key at
 once, an older write can overwrite a newer one. The optional `expected_rev`
-request member makes an update conditional on the version you previously read. In
+argument of `set` makes an update conditional on the version you previously read. In
 other words, the write succeeds only if nobody has changed the value since you
 read it:
 
@@ -251,7 +206,7 @@ conversation.
 ```mermaid
 sequenceDiagram
     participant App as Application
-    participant Store as ContextStore
+    participant Store as Context
     participant Agent as Agent
 
     App->>Store: Write shared document
@@ -265,21 +220,23 @@ sequenceDiagram
 
 ## Attaching Blackboard context across the 6 SDKs
 
-All six SDKs expose `ContextStore` as a generated class made with
-`ContextStore.create(client, request)` (`ContextStore.attach(client, handle)`
-adopts a handle you already hold) and released with `close()`. Every operation
-takes one typed request object and returns one typed response, with a blocking
-form and an async form (`set` / `set_async`, `set` / `setAsync`, `Set` /
-`SetAsync`). The store fills in its own `handle`, so a request only names the
-key and value members. Only casing and the
+All six SDKs expose `Context` as a generated class. A `Context` is a value
+built from its members (`Context()`, `new Context()`, `&ish.Context{}`,
+`Context::new()`), and `close()` releases it when you are done. Each method
+takes its required members as positional parameters (`set(key, value)`,
+`get(key)`) and its optional members as named arguments: keyword arguments in
+Python, a trailing object in TypeScript, named arguments in C#, a request
+object in Java, and the `With` form in Go and Rust (`SetWith`, `set_with`).
+A method whose result has a single member returns it directly, so `get`
+returns the entry and `has` returns a boolean. Only casing and the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
 (async model, error wrappers, cleanup syntax) differ between SDKs.
 
-To attach a store to an agent run, pass its handle as the `context_handle` request
-member (`ContextHandle` in Go and C#, `withContextHandle` in Java). The agent
-then has tools for searching, reading, and updating shared context. It can also
-save accepted tool results under their tool names, so the agent and its
-subagents can reuse them.
+To give an agent the store, pass the object as the agent's `context` member
+(`Context` in Go and C#, `withContext` in Java, `.context(&context)` in Rust).
+The agent then has tools for searching, reading, and updating shared context. It
+can also save accepted tool results under their tool names, so the agent and its
+subagents can reuse them. The agent does not close the `Context`; you do, when you are done with it.
 
 ## Search documents by relevant passages
 
@@ -287,19 +244,19 @@ Large JSON payloads, YAML configs, Markdown specifications, and source code
 large files do not belong wholesale in the model prompt. The document search
 helper, available in each SDK, detects common file formats and returns the
 sections relevant to a query. You can use it directly or through the
-multi-action `blackboard` tool:
+multi-action `blackboard` tool the agent receives:
 
 | Source | Best for | Example task |
 | --- | --- | --- |
 | JSON or YAML | Looking up a field or comparing configuration values | Find the retry limit for a service |
 | Markdown | Navigating a specification or runbook by heading | Read the deployment section |
-| Source code | Locating declarations and relevant code sections | Find the handler for an endpoint |
+| Source code | Locating declarations and relevant code sections | Find the declaration of an endpoint |
 | Plain text | Searching logs, notes, or unstructured documents | Find the entries around an error |
 
 Use `DocumentIndex` when you have an immutable source string and want a
-standalone, reusable retrieval handle. Rust owns the index, retrieval actions,
-and handle lifetime; each SDK class forwards those calls. If the source already
-lives in a `ContextStore`, its `inspect_document`, `search_document`,
+standalone, reusable retrieval object. Rust owns the index, retrieval actions,
+and its lifetime; each SDK class forwards those calls. If the source already
+lives in a `Context`, its `inspect_document`, `search_document`,
 `compare_document`, and `read_document` methods reuse an index keyed by that
 entry. Large documents are returned in bounded pieces; the full text stays in
 the store. See the [Context API reference](../api-reference/context) for
@@ -309,310 +266,194 @@ operation options and limits.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    ContextCreateRequest,
-    ContextDocumentCompareRequest,
-    DocumentQuery,
-    ContextDocumentInspectRequest,
-    ContextDocumentReadRequest,
-    ContextDocumentSearchRequest,
-    ContextSetRequest,
-    ContextStore,
-    DocumentIndex,
-    DocumentIndexCompareRequest,
-    DocumentIndexCreateRequest,
-    DocumentIndexInspectRequest,
-    DocumentIndexReadRequest,
-    DocumentIndexSearchRequest,
-    DocumentIndexStatsRequest,
-)
+from ish import Context, DocumentIndex
+from ish.types import DocumentQuery
 
 source = '{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}'
+queries: list[DocumentQuery] = [{"label": "service", "query": "ledger"}, {"label": "errors", "query": "503"}]
 
-with DocumentIndex.create(client, DocumentIndexCreateRequest(source=source)) as index:
-    print(index.inspect(DocumentIndexInspectRequest()).output)
-    print(index.search(DocumentIndexSearchRequest(query="ledger retry", limit=4)).output)
-    queries = [
-        DocumentQuery(label="service", query="ledger"),
-        DocumentQuery(label="errors", query="503"),
-    ]
-    print(index.compare(DocumentIndexCompareRequest(queries=queries, limit_each=1)).output)
-    print(index.read(DocumentIndexReadRequest(path="$.service.retries")).output)
-    print(index.stats(DocumentIndexStatsRequest()))
+index = DocumentIndex(source)
+print(index.inspect())
+print(index.search("ledger retry", limit=4))
+print(index.compare(queries, limit_each=1))
+print(index.read(path="$.service.retries"))
+print(index.stats())
 
-with ContextStore.create(client, ContextCreateRequest()) as context:
-    context.set(ContextSetRequest(key="config", value=source))
-    print(context.inspect_document(ContextDocumentInspectRequest(key="config")).output)
-    print(context.search_document(ContextDocumentSearchRequest(key="config", query="ledger retry", limit=4)).output)
-    queries = [
-        DocumentQuery(label="service", query="ledger"),
-        DocumentQuery(label="errors", query="503"),
-    ]
-    print(context.compare_document(ContextDocumentCompareRequest(key="config", queries=queries)).output)
-    print(context.read_document(ContextDocumentReadRequest(key="config", path="$.service.retries")).output)
+context = Context()
+context.set("config", source)
+print(context.inspect_document("config"))
+print(context.search_document("config", "ledger retry", limit=4))
+print(context.compare_document("config", queries))
+print(context.read_document("config", path="$.service.retries"))
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, DocumentIndex, IshClient } from "ish-harness";
+import { Context, DocumentIndex } from "ish-harness";
 
-const client = IshClient.open({});
 const source = '{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}';
 const queries = [
   { label: "service", query: "ledger" },
   { label: "errors", query: "503" },
 ];
 
-const index = DocumentIndex.create(client, { source });
-console.log(index.inspect({}).output);
-console.log(index.search({ query: "ledger retry", limit: 4 }).output);
-console.log(index.compare({ queries, limit_each: 1 }).output);
-console.log(index.read({ path: "$.service.retries" }).output);
-console.log(index.stats({}));
-index.close();
+const index = new DocumentIndex(source);
+console.log(index.inspect());
+console.log(index.search("ledger retry", { limit: 4 }));
+console.log(index.compare(queries, { limit_each: 1 }));
+console.log(index.read({ path: "$.service.retries" }));
+console.log(index.stats());
 
-const context = ContextStore.create(client, {});
-context.set({ key: "config", value: source });
-console.log(context.inspectDocument({ key: "config" }).output);
-console.log(context.searchDocument({ key: "config", query: "ledger retry", limit: 4 }).output);
-console.log(context.compareDocument({ key: "config", queries }).output);
-console.log(context.readDocument({ key: "config", path: "$.service.retries" }).output);
-context.close();
-client.close();
+const context = new Context();
+context.set("config", source);
+console.log(context.inspectDocument("config"));
+console.log(context.searchDocument("config", "ledger retry", { limit: 4 }));
+console.log(context.compareDocument("config", queries));
+console.log(context.readDocument("config", { path: "$.service.retries" }));
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
+use ish_harness::errors::Error;
+use ish_harness::types::{
+    ContextDocumentReadRequest, ContextDocumentSearchRequest, DocumentIndexCompareRequest, DocumentIndexReadRequest,
+    DocumentIndexSearchRequest, DocumentQuery,
+};
+use ish_harness::{Context, DocumentIndex};
 use serde_json::json;
-use ish_harness::{ContextCreateRequest, ContextDocumentCompareRequest, ContextDocumentInspectRequest, ContextDocumentReadRequest};
-use ish_harness::{ContextDocumentSearchRequest, ContextSetRequest, ContextStore, DocumentIndex, DocumentIndexCompareRequest, DocumentQuery};
-use ish_harness::{DocumentIndexCreateRequest, DocumentIndexInspectRequest, DocumentIndexReadRequest, DocumentIndexSearchRequest, DocumentIndexStatsRequest};
 
-let source = r#"{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}"#;
+fn queries() -> [DocumentQuery; 2] {
+    [
+        DocumentQuery::new().label("service").query("ledger"),
+        DocumentQuery::new().label("errors").query("503"),
+    ]
+}
 
-let index = DocumentIndex::create(
-    &client,
-    DocumentIndexCreateRequest { source: Some(source.into()), ..Default::default() },
-)?;
-println!("{}", index.inspect(DocumentIndexInspectRequest::default())?.output.unwrap_or_default());
-println!(
-    "{}",
-    index.search(DocumentIndexSearchRequest { query: Some("ledger retry".into()), limit: Some(4), ..Default::default() })?.output.unwrap_or_default()
-);
-let queries = vec![
-    DocumentQuery { label: Some("service".into()), query: Some("ledger".into()) },
-    DocumentQuery { label: Some("errors".into()), query: Some("503".into()) },
-];
-println!(
-    "{}",
-    index.compare(DocumentIndexCompareRequest { queries: Some(queries), limit_each: Some(1), ..Default::default() })?.output.unwrap_or_default()
-);
-println!(
-    "{}",
-    index.read(DocumentIndexReadRequest { path: Some("$.service.retries".into()), ..Default::default() })?.output.unwrap_or_default()
-);
-println!("{:?}", index.stats(DocumentIndexStatsRequest::default())?);
-index.close()?;
+fn main() -> Result<(), Error> {
+    let source = r#"{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}"#;
 
-let context = ContextStore::create(&client, ContextCreateRequest::default())?;
-context.set(ContextSetRequest {
-    key: Some("config".into()),
-    value: Some(json!(source)),
-    ..Default::default()
-})?;
-println!(
-    "{}",
-    context.inspect_document(ContextDocumentInspectRequest { key: Some("config".into()), ..Default::default() })?.output.unwrap_or_default()
-);
-println!(
-    "{}",
-    context.search_document(ContextDocumentSearchRequest {
-        key: Some("config".into()),
-        query: Some("ledger retry".into()),
-        limit: Some(4),
-        ..Default::default()
-    })?.output.unwrap_or_default()
-);
-let queries = vec![
-    DocumentQuery { label: Some("service".into()), query: Some("ledger".into()) },
-    DocumentQuery { label: Some("errors".into()), query: Some("503".into()) },
-];
-println!(
-    "{}",
-    context.compare_document(ContextDocumentCompareRequest {
-        key: Some("config".into()),
-        queries: Some(queries),
-        ..Default::default()
-    })?.output.unwrap_or_default()
-);
-println!(
-    "{}",
-    context.read_document(ContextDocumentReadRequest {
-        key: Some("config".into()),
-        path: Some("$.service.retries".into()),
-        ..Default::default()
-    })?.output.unwrap_or_default()
-);
-context.close()?;
+    let index = DocumentIndex::new(source);
+    println!("{}", index.inspect()?);
+    println!("{}", index.search_with("ledger retry", DocumentIndexSearchRequest::new().limit(4))?);
+    println!("{}", index.compare_with(queries(), DocumentIndexCompareRequest::new().limit_each(1))?);
+    println!("{}", index.read_with(DocumentIndexReadRequest::new().path("$.service.retries"))?);
+    println!("{:?}", index.stats()?);
+
+    let context = Context::new();
+    context.set("config", json!(source))?;
+    println!("{}", context.inspect_document("config")?);
+    println!("{}", context.search_document_with("config", "ledger retry", ContextDocumentSearchRequest::new().limit(4))?);
+    println!("{}", context.compare_document("config", queries())?);
+    println!("{}", context.read_document_with("config", ContextDocumentReadRequest::new().path("$.service.retries"))?);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-source := `{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}`
-index, err := ish.DocumentIndex{}.Create(client, ish.DocumentIndexCreateRequest{Source: &source})
-if err != nil {
-	panic(err)
-}
-defer index.Close()
+package main
 
-inspected, err := index.Inspect(ish.DocumentIndexInspectRequest{})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*inspected.Output)
-searched, err := index.Search(ish.DocumentIndexSearchRequest{Query: new("ledger retry"), Limit: new(int64(4))})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*searched.Output)
-compared, err := index.Compare(ish.DocumentIndexCompareRequest{
-	Queries: []ish.DocumentQuery{
-		{Label: new("service"), Query: new("ledger")},
-		{Label: new("errors"), Query: new("503")},
-	},
-	LimitEach: new(int64(1)),
-})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*compared.Output)
-read, err := index.Read(ish.DocumentIndexReadRequest{Path: new("$.service.retries")})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*read.Output)
-stats, err := index.Stats(ish.DocumentIndexStatsRequest{})
-if err != nil {
-	panic(err)
-}
-fmt.Println(stats)
+import (
+	"fmt"
 
-store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
-if err != nil {
-	panic(err)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-defer store.Close()
-if _, err := store.Set(ish.ContextSetRequest{Key: new("config"), Value: source}); err != nil {
-	panic(err)
+
+func main() {
+	source := `{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}`
+	queries := []types.DocumentQuery{
+		{Label: new("service"), Query: "ledger"},
+		{Label: new("errors"), Query: "503"},
+	}
+
+	index := &ish.DocumentIndex{Source: source}
+	fmt.Println(must(index.Inspect()))
+	fmt.Println(must(index.SearchWith("ledger retry", types.DocumentIndexSearchRequest{Limit: new(4)})))
+	fmt.Println(must(index.CompareWith(queries, types.DocumentIndexCompareRequest{LimitEach: new(1)})))
+	fmt.Println(must(index.ReadWith(types.DocumentIndexReadRequest{Path: "$.service.retries"})))
+	fmt.Println(must(index.Stats()))
+
+	context := &ish.Context{}
+	must(context.Set("config", source))
+	fmt.Println(must(context.InspectDocument("config")))
+	fmt.Println(must(context.SearchDocumentWith("config", "ledger retry", types.ContextDocumentSearchRequest{Limit: new(4)})))
+	fmt.Println(must(context.CompareDocument("config", queries)))
+	fmt.Println(must(context.ReadDocumentWith("config", types.ContextDocumentReadRequest{Path: "$.service.retries"})))
 }
-document, err := store.InspectDocument(ish.ContextDocumentInspectRequest{Key: new("config")})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*document.Output)
-found, err := store.SearchDocument(ish.ContextDocumentSearchRequest{Key: new("config"), Query: new("ledger retry"), Limit: new(int64(4))})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*found.Output)
-across, err := store.CompareDocument(ish.ContextDocumentCompareRequest{
-	Key: new("config"),
-	Queries: []ish.DocumentQuery{
-		{Label: new("service"), Query: new("ledger")},
-		{Label: new("errors"), Query: new("503")},
-	},
-})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*across.Output)
-retries, err := store.ReadDocument(ish.ContextDocumentReadRequest{Key: new("config"), Path: new("$.service.retries")})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*retries.Output)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
+using Ish.Harness.Types;
 
 const string source = """{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}""";
+List<DocumentQuery> queries =
+[
+    new() { Label = "service", Query = "ledger" },
+    new() { Label = "errors", Query = "503" },
+];
 
-using (var index = DocumentIndex.Create(client, new DocumentIndexCreateRequest { Source = source }))
-{
-    Console.WriteLine(index.Inspect(new DocumentIndexInspectRequest()).Output);
-    Console.WriteLine(index.Search(new DocumentIndexSearchRequest { Query = "ledger retry", Limit = 4 }).Output);
-    Console.WriteLine(index.Compare(new DocumentIndexCompareRequest
-    {
-        Queries =
-        [
-            new DocumentQuery { Label = "service", Query = "ledger" },
-            new DocumentQuery { Label = "errors", Query = "503" },
-        ],
-        LimitEach = 1,
-    }).Output);
-    Console.WriteLine(index.Read(new DocumentIndexReadRequest { Path = "$.service.retries" }).Output);
-    Console.WriteLine(index.Stats(new DocumentIndexStatsRequest()));
-}
+var index = new DocumentIndex(source);
+Console.WriteLine(index.Inspect());
+Console.WriteLine(index.Search("ledger retry", limit: 4));
+Console.WriteLine(index.Compare(queries, limitEach: 1));
+Console.WriteLine(index.Read(path: "$.service.retries"));
+Console.WriteLine(index.Stats());
 
-using var context = ContextStore.Create(client, new ContextCreateRequest());
-context.Set(new ContextSetRequest { Key = "config", Value = JsonSerializer.SerializeToElement(source) });
-Console.WriteLine(context.InspectDocument(new ContextDocumentInspectRequest { Key = "config" }).Output);
-Console.WriteLine(context.SearchDocument(new ContextDocumentSearchRequest { Key = "config", Query = "ledger retry", Limit = 4 }).Output);
-Console.WriteLine(context.CompareDocument(new ContextDocumentCompareRequest
-{
-    Key = "config",
-    Queries =
-    [
-        new DocumentQuery { Label = "service", Query = "ledger" },
-        new DocumentQuery { Label = "errors", Query = "503" },
-    ],
-}).Output);
-Console.WriteLine(context.ReadDocument(new ContextDocumentReadRequest { Key = "config", Path = "$.service.retries" }).Output);
+var context = new Context();
+context.Set("config", source);
+Console.WriteLine(context.InspectDocument("config"));
+Console.WriteLine(context.SearchDocument("config", "ledger retry", limit: 4));
+Console.WriteLine(context.CompareDocument("config", queries));
+Console.WriteLine(context.ReadDocument("config", path: "$.service.retries"));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-String source = "{\"service\":{\"name\":\"ledger\",\"retries\":4},\"notes\":\"Retry on 503.\"}";
+public final class DocumentSearch {
+  public static void main(String[] args) throws Exception {
+    String source = "{\"service\":{\"name\":\"ledger\",\"retries\":4},\"notes\":\"Retry on 503.\"}";
+    var queries = List.of(
+        new DocumentQuery().withLabel("service").withQuery("ledger"),
+        new DocumentQuery().withLabel("errors").withQuery("503"));
 
-try (var index = DocumentIndex.create(client, new DocumentIndexCreateRequest().withSource(source))) {
-  System.out.println(index.inspect(new DocumentIndexInspectRequest()).getOutput());
-  System.out.println(index.search(new DocumentIndexSearchRequest().withQuery("ledger retry").withLimit(4L)).getOutput());
-  System.out.println(index.compare(new DocumentIndexCompareRequest()
-      .withQueries(List.of(
-          new DocumentQuery().withLabel("service").withQuery("ledger"),
-          new DocumentQuery().withLabel("errors").withQuery("503")))
-      .withLimitEach(1L)).getOutput());
-  System.out.println(index.read(new DocumentIndexReadRequest().withPath("$.service.retries")).getOutput());
-  System.out.println(index.stats(new DocumentIndexStatsRequest()));
-}
+    var index = new DocumentIndex(source);
+    System.out.println(index.inspect());
+    System.out.println(index.search("ledger retry", new DocumentIndexSearchRequest().withLimit(4L)));
+    System.out.println(index.compare(queries, new DocumentIndexCompareRequest().withLimitEach(1L)));
+    System.out.println(index.read(new DocumentIndexReadRequest().withPath("$.service.retries")));
+    System.out.println(index.stats());
 
-try (var context = ContextStore.create(client, new ContextCreateRequest())) {
-  context.set(new ContextSetRequest().withKey("config").withValue(TextNode.valueOf(source)));
-  System.out.println(context.inspectDocument(new ContextDocumentInspectRequest().withKey("config")).getOutput());
-  System.out.println(context.searchDocument(new ContextDocumentSearchRequest().withKey("config").withQuery("ledger retry").withLimit(4L)).getOutput());
-  System.out.println(context.compareDocument(new ContextDocumentCompareRequest()
-      .withKey("config")
-      .withQueries(List.of(
-          new DocumentQuery().withLabel("service").withQuery("ledger"),
-          new DocumentQuery().withLabel("errors").withQuery("503")))).getOutput());
-  System.out.println(context.readDocument(new ContextDocumentReadRequest().withKey("config").withPath("$.service.retries")).getOutput());
+    var context = new Context();
+    context.set("config", source);
+    System.out.println(context.inspectDocument("config"));
+    System.out.println(context.searchDocument("config", "ledger retry", new ContextDocumentSearchRequest().withLimit(4L)));
+    System.out.println(context.compareDocument("config", queries));
+    System.out.println(context.readDocument("config", new ContextDocumentReadRequest().withPath("$.service.retries")));
+  }
 }
 ```
 
@@ -621,7 +462,7 @@ try (var context = ContextStore.create(client, new ContextCreateRequest())) {
 
 ## Portable behavior
 
-Values stored in `ContextStore` must be finite JSON (up to `10 MiB` per key).
+Values stored in `Context` must be finite JSON (up to `10 MiB` per key).
 Every SDK sends each value to Rust as JSON, and Rust rejects a value that is
 not JSON-serializable (or contains NaN or Infinity) with its `invalid_argument`
 error. There is no host-object side channel: every value is held by Rust, so it

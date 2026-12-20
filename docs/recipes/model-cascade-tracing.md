@@ -13,8 +13,8 @@ import TabItem from '@theme/TabItem';
 Production AI services need resilience when an upstream provider hits rate limits or transient timeouts, plus local observability into token usage and latency.
 
 This recipe pairs:
-- **Model cascade** (`ModelConfig.providers`) — Rust-owned ordered failover across OpenAI-compatible, Anthropic, and Gemini endpoints. Set `providers` on the request's `ModelConfig` and Rust tries each entry in order.
-- **Embedded SQLite WAL (`traces.db`)** — Captures `trace_id`, token counts, and run durations without external SaaS dependencies.
+- **Model cascade** (`ModelConfig.providers`) — Rust-owned ordered failover across OpenAI-compatible, Anthropic, and Gemini endpoints. Set `providers` on the agent's `model_config` and Rust tries each entry in order.
+- **Embedded SQLite WAL (`traces.db`)** — A `Persistence` object on the agent captures `trace_id`, token counts, and run durations without external SaaS dependencies.
 
 ```mermaid
 flowchart LR
@@ -36,55 +36,37 @@ flowchart LR
 import asyncio
 import os
 
-from ish import (
-    AgentHandlers,
-    AgentRunRequest,
-    ClientOptions,
-    IshClient,
-    ModelConfig,
-    ModelProvider,
-    ProviderKind,
-    PersistenceCreateRequest,
-    PersistenceStore,
-)
+from ish import Agent, ModelConfig, Persistence, ProviderKind
 
 
 async def main() -> None:
     os.makedirs("./data", exist_ok=True)
-    client = await IshClient.open_async(ClientOptions())
-    store = await PersistenceStore.create_async(client, PersistenceCreateRequest(path="./data/traces.db"))
+    persistence = Persistence(path="./data/traces.db")
 
     # Rust tries the providers in order and falls back on rate limits and timeouts.
     cascade = ModelConfig(
         providers=[
-            ModelProvider(provider=ProviderKind.OPENAI_CHAT, model="gpt-4o-mini", timeout=20),
-            ModelProvider(provider=ProviderKind.ANTHROPIC, model="claude-sonnet-4-6", timeout=30),
-            ModelProvider(provider=ProviderKind.GEMINI, model="gemini-2.5-flash", timeout=30),
+            {"provider": ProviderKind.OPENAI_CHAT, "model": "gpt-4o-mini", "timeout": 20},
+            {"provider": ProviderKind.ANTHROPIC, "model": "claude-sonnet-4-6", "timeout": 30},
+            {"provider": ProviderKind.GEMINI, "model": "gemini-2.5-flash", "timeout": 30},
         ]
     )
 
-    try:
-        result = await client.agent_run_async(
-            AgentRunRequest(
-                agent_name="resilient-assistant",
-                model=cascade,
-                persistence_handle=store.handle_id(),
-                instructions="Answer clearly and concisely.",
-                user_prompt="Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.",
-                max_turns=4,
-            ),
-            AgentHandlers(),
-        )
-        print("Response:\n", result.content)
-        print(
-            f"\nTrace: {result.trace_id} | "
-            f"Prompt tokens: {result.prompt_tokens} | "
-            f"Completion tokens: {result.completion_tokens} | "
-            f"Duration: {result.duration_ms} ms"
-        )
-    finally:
-        await store.close_async()
-        await client.close_async()
+    agent = Agent(
+        name="resilient-assistant",
+        model_config=cascade,
+        persistence=persistence,
+        instructions="Answer clearly and concisely.",
+        max_turns=4,
+    )
+    result = await agent.run_async("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.")
+    print("Response:\n", result.content)
+    print(
+        f"\nTrace: {result.trace_id} | "
+        f"Prompt tokens: {result.prompt_tokens} | "
+        f"Completion tokens: {result.completion_tokens} | "
+        f"Duration: {result.duration_ms} ms"
+    )
 
 
 asyncio.run(main())
@@ -95,46 +77,33 @@ asyncio.run(main())
 
 ```typescript
 import fs from "node:fs";
-import { IshClient, PersistenceStore } from "ish-harness";
+import { Agent, ModelConfig, Persistence, ProviderKind } from "ish-harness";
 
-async function main(): Promise<void> {
-  fs.mkdirSync("./data", { recursive: true });
-  const client = IshClient.open({});
-  const store = await PersistenceStore.createAsync(client, { path: "./data/traces.db" });
+fs.mkdirSync("./data", { recursive: true });
+const persistence = new Persistence({ path: "./data/traces.db" });
 
-  // Rust tries the providers in order and falls back on rate limits and timeouts.
-  const cascade = {
-    providers: [
-      { provider: "openai_chat", model: "gpt-4o-mini", timeout: 20 },
-      { provider: "anthropic", model: "claude-sonnet-4-6", timeout: 30 },
-      { provider: "gemini", model: "gemini-2.5-flash", timeout: 30 },
-    ],
-  };
+// Rust tries the providers in order and falls back on rate limits and timeouts.
+const cascade: ModelConfig = {
+  providers: [
+    { provider: ProviderKind.OPENAI_CHAT, model: "gpt-4o-mini", timeout: 20 },
+    { provider: ProviderKind.ANTHROPIC, model: "claude-sonnet-4-6", timeout: 30 },
+    { provider: ProviderKind.GEMINI, model: "gemini-2.5-flash", timeout: 30 },
+  ],
+};
 
-  try {
-    const result = await client.agentRunAsync(
-      {
-        agent_name: "resilient-assistant",
-        model: cascade,
-        persistence_handle: store.handleId(),
-        instructions: "Answer clearly and concisely.",
-        user_prompt: "Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.",
-        max_turns: 4,
-      },
-      {},
-    );
-    console.log("Response:\n", result.content);
-    console.log(
-      `Trace: ${result.trace_id} | Prompt: ${result.prompt_tokens} | ` +
-        `Completion: ${result.completion_tokens} | Duration: ${result.duration_ms} ms`,
-    );
-  } finally {
-    await store.closeAsync();
-    await client.closeAsync();
-  }
-}
-
-main().catch(console.error);
+const agent = new Agent({
+  name: "resilient-assistant",
+  model_config: cascade,
+  persistence,
+  instructions: "Answer clearly and concisely.",
+  max_turns: 4,
+});
+const result = await agent.runAsync("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.");
+console.log("Response:\n", result.content);
+console.log(
+  `Trace: ${result.trace_id} | Prompt tokens: ${result.prompt_tokens} | ` +
+    `Completion tokens: ${result.completion_tokens} | Duration: ${result.duration_ms} ms`,
+);
 ```
 
 </TabItem>
@@ -143,62 +112,35 @@ main().catch(console.error);
 ```rust
 use std::fs;
 
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ModelProvider,
-    ProviderKind, PersistenceCreateRequest, PersistenceStore,
-};
+use ish_harness::types::ModelProvider;
+use ish_harness::{Agent, ModelConfig, Persistence, ProviderKind};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./data")?;
-    let client = IshClient::open(ClientOptions::default())?;
-    let store = PersistenceStore::create(
-        &client,
-        PersistenceCreateRequest {
-            path: Some("./data/traces.db".into()),
-            ..Default::default()
-        },
-    )?;
+    let persistence = Persistence::new().path("./data/traces.db");
 
     // Rust tries the providers in order and falls back on rate limits and timeouts.
-    let provider = |provider: ProviderKind, model: &str, timeout: f64| ModelProvider {
-        provider: Some(provider),
-        model: Some(model.into()),
-        timeout: Some(timeout),
-        ..Default::default()
-    };
-    let cascade = ModelConfig {
-        providers: Some(vec![
-            provider(ProviderKind::OPENAI_CHAT, "gpt-4o-mini", 20.0),
-            provider(ProviderKind::ANTHROPIC, "claude-sonnet-4-6", 30.0),
-            provider(ProviderKind::GEMINI, "gemini-2.5-flash", 30.0),
-        ]),
-        ..Default::default()
-    };
+    let cascade = ModelConfig::new().providers([
+        ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini").timeout(20.0),
+        ModelProvider::new().provider(ProviderKind::ANTHROPIC).model("claude-sonnet-4-6").timeout(30.0),
+        ModelProvider::new().provider(ProviderKind::GEMINI).model("gemini-2.5-flash").timeout(30.0),
+    ]);
 
-    let result = client.agent_run(
-        AgentRunRequest {
-            agent_name: Some("resilient-assistant".into()),
-            model: Some(cascade),
-            persistence_handle: Some(store.handle_id()?.to_string()),
-            instructions: Some("Answer clearly and concisely.".into()),
-            user_prompt: Some("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.".into()),
-            max_turns: Some(4),
-            ..Default::default()
-        },
-        AgentHandlers::default(),
-        None,
-    );
-    store.close()?;
-    let result = result?;
-    println!("Response:\n{}", result.content.unwrap_or_default());
+    let agent = Agent::new()
+        .name("resilient-assistant")
+        .model_config(cascade)
+        .persistence(&persistence)
+        .instructions("Answer clearly and concisely.")
+        .max_turns(4);
+    let result = agent
+        .run_async("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.")
+        .await?;
+    println!("Response:\n{}", result.content);
     println!(
-        "\nTrace: {} | Prompt tokens: {} | Completion tokens: {} | Duration: {} ms",
-        result.trace_id.unwrap_or_default(),
-        result.prompt_tokens.unwrap_or_default(),
-        result.completion_tokens.unwrap_or_default(),
-        result.duration_ms.unwrap_or_default()
+        "\nTrace: {:?} | Prompt tokens: {:?} | Completion tokens: {:?} | Duration: {:?} ms",
+        result.trace_id, result.prompt_tokens, result.completion_tokens, result.duration_ms
     );
-    client.close()?;
     Ok(())
 }
 ```
@@ -211,52 +153,43 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
 
 func main() {
 	if err := os.MkdirAll("./data", 0o755); err != nil {
-		log.Fatal(err)
+		panic(err)
 	}
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer client.Close()
-	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/traces.db")})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer store.Close()
-	handle, err := store.HandleID()
-	if err != nil {
-		log.Fatal(err)
-	}
+	persistence := &ish.Persistence{Path: "./data/traces.db"}
 
 	// Rust tries the providers in order and falls back on rate limits and timeouts.
-	cascade := ish.ModelConfig{Providers: []ish.ModelProvider{
-		{Provider: new(ish.ProviderKindOpenaiChat), Model: new("gpt-4o-mini"), Timeout: new(20.0)},
-		{Provider: new(ish.ProviderKindAnthropic), Model: new("claude-sonnet-4-6"), Timeout: new(30.0)},
-		{Provider: new(ish.ProviderKindGemini), Model: new("gemini-2.5-flash"), Timeout: new(30.0)},
-	}}
+	cascade := &ish.ModelConfig{Providers: new([]types.ModelProvider{
+		{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini", Timeout: new(20.0)},
+		{Provider: new(ish.ProviderKindAnthropic), Model: "claude-sonnet-4-6", Timeout: new(30.0)},
+		{Provider: new(ish.ProviderKindGemini), Model: "gemini-2.5-flash", Timeout: new(30.0)},
+	})}
 
-	result, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName:         new("resilient-assistant"),
-		Model:             &cascade,
-		PersistenceHandle: &handle,
-		Instructions:      new("Answer clearly and concisely."),
-		UserPrompt:        new("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs."),
-		MaxTurns:          new(int64(4)),
-	}, ish.AgentHandlers{}, nil)
-	if err != nil {
-		log.Fatal(err)
+	agent := ish.Agent{
+		Name:         new("resilient-assistant"),
+		ModelConfig:  cascade,
+		Persistence:  persistence,
+		Instructions: new("Answer clearly and concisely."),
+		MaxTurns:     new(4),
 	}
-	fmt.Println("Response:\n", *result.Content)
-	fmt.Printf("\nTrace: %s | Prompt tokens: %d | Completion tokens: %d | Duration: %.1f ms\n",
-		*result.TraceId, *result.PromptTokens, *result.CompletionTokens, *result.DurationMs)
+	result := must(agent.RunAsync("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.").Wait())
+	fmt.Println("Response:\n", result.Content)
+	fmt.Printf("\nTrace: %v | Prompt tokens: %v | Completion tokens: %v | Duration: %v ms\n",
+		result.TraceID, result.PromptTokens, result.CompletionTokens, result.DurationMs)
 }
 ```
 
@@ -267,31 +200,28 @@ func main() {
 using Ish.Harness;
 
 Directory.CreateDirectory("./data");
-using var client = IshClient.Open(new ClientOptions());
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/traces.db" });
+var persistence = new Persistence { Path = "./data/traces.db" };
 
 // Rust tries the providers in order and falls back on rate limits and timeouts.
 var cascade = new ModelConfig
 {
     Providers =
     [
-        new ModelProvider { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini", Timeout = 20 },
-        new ModelProvider { Provider = ProviderKind.Anthropic, Model = "claude-sonnet-4-6", Timeout = 30 },
-        new ModelProvider { Provider = ProviderKind.Gemini, Model = "gemini-2.5-flash", Timeout = 30 },
+        new() { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini", Timeout = 20 },
+        new() { Provider = ProviderKind.Anthropic, Model = "claude-sonnet-4-6", Timeout = 30 },
+        new() { Provider = ProviderKind.Gemini, Model = "gemini-2.5-flash", Timeout = 30 },
     ],
 };
 
-var result = client.AgentRun(
-    new AgentRunRequest
-    {
-        AgentName = "resilient-assistant",
-        Model = cascade,
-        PersistenceHandle = store.HandleId(),
-        Instructions = "Answer clearly and concisely.",
-        UserPrompt = "Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.",
-        MaxTurns = 4,
-    },
-    new AgentHandlers());
+var agent = new Agent
+{
+    Name = "resilient-assistant",
+    ModelConfig = cascade,
+    Persistence = persistence,
+    Instructions = "Answer clearly and concisely.",
+    MaxTurns = 4,
+};
+var result = await agent.RunAsync("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.");
 Console.WriteLine($"Response:\n{result.Content}");
 Console.WriteLine(
     $"\nTrace: {result.TraceId} | Prompt tokens: {result.PromptTokens} | " +
@@ -303,35 +233,33 @@ Console.WriteLine(
 
 ```java
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-Files.createDirectories(Path.of("./data"));
-try (var client = IshClient.open(new ClientOptions());
-     var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/traces.db"))) {
-  // Rust tries the providers in order and falls back on rate limits and timeouts.
-  var cascade = new ModelConfig().withProviders(List.of(
-      new ModelProvider().withModel("gpt-4o-mini")
-          .withProvider(ProviderKind.OPENAI_CHAT).withTimeout(20.0),
-      new ModelProvider().withModel("claude-sonnet-4-6")
-          .withProvider(ProviderKind.ANTHROPIC).withTimeout(30.0),
-      new ModelProvider().withModel("gemini-2.5-flash")
-          .withProvider(ProviderKind.GEMINI).withTimeout(30.0)));
+public final class ModelCascade {
+    public static void main(String[] argv) throws Exception {
+        Files.createDirectories(Path.of("./data"));
+        var persistence = new Persistence().withPath("./data/traces.db");
 
-  var result = client.agentRun(
-      new AgentRunRequest()
-          .withAgentName("resilient-assistant")
-          .withModel(cascade)
-          .withPersistenceHandle(store.handleId())
-          .withInstructions("Answer clearly and concisely.")
-          .withUserPrompt("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.")
-          .withMaxTurns(4L),
-      new AgentHandlers(),
-      null);
-  System.out.println("Response:\n" + result.getContent());
-  System.out.println("\nTrace: " + result.getTraceId() + " | Prompt tokens: " + result.getPromptTokens()
-      + " | Completion tokens: " + result.getCompletionTokens() + " | Duration: " + result.getDurationMs() + " ms");
+        // Rust tries the providers in order and falls back on rate limits and timeouts.
+        var cascade = new ModelConfig().withProviders(List.of(
+            new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini").withTimeout(20.0),
+            new ModelProvider().withProvider(ProviderKind.ANTHROPIC).withModel("claude-sonnet-4-6").withTimeout(30.0),
+            new ModelProvider().withProvider(ProviderKind.GEMINI).withModel("gemini-2.5-flash").withTimeout(30.0)));
+
+        var agent = new Agent()
+            .withName("resilient-assistant")
+            .withModelConfig(cascade)
+            .withPersistence(persistence)
+            .withInstructions("Answer clearly and concisely.")
+            .withMaxTurns(4);
+        var result = agent.runAsync("Explain why a Rust-owned model cascade avoids duplicate retry logic across SDKs.").get();
+        System.out.println("Response:\n" + result.getContent());
+        System.out.println("\nTrace: " + result.getTraceId() + " | Prompt tokens: " + result.getPromptTokens()
+            + " | Completion tokens: " + result.getCompletionTokens() + " | Duration: " + result.getDurationMs() + " ms");
+    }
 }
 ```
 

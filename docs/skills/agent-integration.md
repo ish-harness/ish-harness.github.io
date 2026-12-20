@@ -9,41 +9,32 @@ import TabItem from '@theme/TabItem';
 
 # Use skills with agents
 
-Giving the agent a `SkillCatalog` lets it discover instructions on demand and enables tools only when their required skill is active.
+Giving the agent a `Skills` catalog lets it discover instructions on demand and enables tools only when their required skill is active.
 
-In every SDK, create the catalog with `SkillCatalog.create(client, request)` and
-set its handle (`handle_id()`) as `skill_catalog_handle` on the `AgentRunRequest`,
-together with `max_active_skills`. Rust then adds the skill tools and the
-catalog prompt to the run.
+In every SDK, build the catalog with `Skills()` (`&ish.Skills{}` in Go,
+`Skills::new()` in Rust), load folders with `add_search_path(path)`, and pass it
+to the `Agent` as its `skills` member, together with `max_active_skills`. Rust
+then adds the skill tools and the catalog prompt to the run. The agent uses
+the catalog but never closes it. To skip the object, pass the folders as
+strings in `skill_paths`; Rust builds a catalog for the run and releases it
+when the run ends.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    AgentHandlers,
-    AgentRunRequest,
-    ModelConfig,
-    ProviderKind,
-    SkillCatalog,
-    SkillsAddSearchPathRequest,
-    SkillsCreateRequest,
-)
+from ish import Agent, Skills
 
-skills = SkillCatalog.create(client, SkillsCreateRequest())
-skills.add_search_path(SkillsAddSearchPathRequest(path="./.agents/skills"))
+skills = Skills()
+skills.add_search_path("./.agents/skills")
 
-result = client.agent_run(
-    AgentRunRequest(
-        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-        instructions="Help with the user's task. Use an available skill when relevant.",
-        skill_catalog_handle=skills.handle_id(),
-        max_active_skills=5,
-        user_prompt="Review our deployment checklist and verify prerequisites.",
-    ),
-    AgentHandlers(),
+agent = Agent(
+    model="openai:gpt-4o-mini",
+    instructions="Help with the user's task. Use an available skill when relevant.",
+    skills=skills,
+    max_active_skills=5,
 )
-print(result.content)
+print(agent.run("Review our deployment checklist and verify prerequisites.").content)
 skills.close()
 ```
 
@@ -51,92 +42,74 @@ skills.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, SkillCatalog } from "ish-harness";
+import { Agent, Skills } from "ish-harness";
 
-const client = IshClient.open({});
-const skills = SkillCatalog.create(client, {});
-skills.addSearchPath({ path: "./.agents/skills" });
+const skills = new Skills();
+skills.addSearchPath("./.agents/skills");
 
-const result = client.agentRun(
-  {
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Help with the user's task. Use an available skill when relevant.",
-    skill_catalog_handle: skills.handleId(),
-    max_active_skills: 5,
-    user_prompt: "Review our deployment checklist and verify prerequisites.",
-  },
-  {},
-);
-console.log(result.content);
+const agent = new Agent({
+  model: "openai:gpt-4o-mini",
+  instructions: "Help with the user's task. Use an available skill when relevant.",
+  skills,
+  max_active_skills: 5,
+});
+console.log(agent.run("Review our deployment checklist and verify prerequisites.").content);
 skills.close();
-client.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, SkillCatalog};
-use ish_harness::{SkillsAddSearchPathRequest, SkillsCreateRequest};
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Skills};
 
-let skills = SkillCatalog::create(&client, SkillsCreateRequest::default())?;
-skills.add_search_path(SkillsAddSearchPathRequest {
-    path: Some("./.agents/skills".into()),
-    ..Default::default()
-})?;
+fn main() -> Result<(), Error> {
+    let skills = Skills::new();
+    skills.add_search_path("./.agents/skills")?;
 
-let result = client.agent_run(
-    AgentRunRequest {
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        instructions: Some("Help with the user's task. Use an available skill when relevant.".into()),
-        skill_catalog_handle: Some(skills.handle_id()?.to_string()),
-        max_active_skills: Some(5),
-        user_prompt: Some("Review our deployment checklist and verify prerequisites.".into()),
-        ..Default::default()
-    },
-    AgentHandlers::default(),
-    None,
-)?;
-println!("{}", result.content.unwrap_or_default());
-skills.close()?;
+    let agent = Agent::new()
+        .model("openai:gpt-4o-mini")
+        .instructions("Help with the user's task. Use an available skill when relevant.")
+        .skills(&skills)
+        .max_active_skills(5);
+    println!("{}", agent.run("Review our deployment checklist and verify prerequisites.")?.content);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-skills, err := ish.SkillCatalog{}.Create(client, ish.SkillsCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer skills.Close()
+package main
 
-path := "./.agents/skills"
-if _, err := skills.AddSearchPath(ish.SkillsAddSearchPathRequest{Path: &path}); err != nil {
-	panic(err)
-}
-handle, err := skills.HandleID()
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-instructions, prompt := "Help with the user's task. Use an available skill when relevant.", "Review our deployment checklist and verify prerequisites."
-provider, model, maxActive := ish.ProviderKindOpenaiChat, "gpt-4o-mini", int64(5)
-result, err := client.AgentRun(ish.AgentRunRequest{
-	Model:              &ish.ModelConfig{Provider: &provider, Name: &model},
-	Instructions:       &instructions,
-	SkillCatalogHandle: &handle,
-	MaxActiveSkills:    &maxActive,
-	UserPrompt:         &prompt,
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
+func main() {
+	skills := &ish.Skills{}
+	defer skills.Close()
+	must(skills.AddSearchPath("./.agents/skills"))
+
+	agent := ish.Agent{
+		Model:           "openai:gpt-4o-mini",
+		Instructions:    new("Help with the user's task. Use an available skill when relevant."),
+		Skills:          skills,
+		MaxActiveSkills: new(5),
+	}
+	fmt.Println(must(agent.Run("Review our deployment checklist and verify prerequisites.")).Content)
 }
-fmt.Println(*result.Content)
 ```
 
 </TabItem>
@@ -145,47 +118,34 @@ fmt.Println(*result.Content)
 ```csharp
 using Ish.Harness;
 
-using var skills = SkillCatalog.Create(client, new SkillsCreateRequest());
-skills.AddSearchPath(new SkillsAddSearchPathRequest { Path = "./.agents/skills" });
+using var skills = new Skills();
+skills.AddSearchPath("./.agents/skills");
 
-var result = client.AgentRun(
-    new AgentRunRequest
-    {
-        Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-        Instructions = "Help with the user's task. Use an available skill when relevant.",
-        SkillCatalogHandle = skills.HandleId(),
-        MaxActiveSkills = 5,
-        UserPrompt = "Review our deployment checklist and verify prerequisites.",
-    },
-    new AgentHandlers());
-Console.WriteLine(result.Content);
+var agent = new Agent
+{
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Help with the user's task. Use an available skill when relevant.",
+    Skills = skills,
+    MaxActiveSkills = 5,
+};
+Console.WriteLine(agent.Run("Review our deployment checklist and verify prerequisites.").Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
-import io.github.ishharness.SkillCatalog;
-import io.github.ishharness.SkillsAddSearchPathRequest;
-import io.github.ishharness.SkillsCreateRequest;
+import io.github.ishharness.*;
 
-try (var skills = SkillCatalog.create(client, new SkillsCreateRequest())) {
-  skills.addSearchPath(new SkillsAddSearchPathRequest().withPath("./.agents/skills"));
+try (var skills = new Skills()) {
+  skills.addSearchPath("./.agents/skills");
 
-  var result = client.agentRun(
-      new AgentRunRequest()
-          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-          .withInstructions("Help with the user's task. Use an available skill when relevant.")
-          .withSkillCatalogHandle(skills.handleId())
-          .withMaxActiveSkills(5L)
-          .withUserPrompt("Review our deployment checklist and verify prerequisites."),
-      new AgentHandlers(),
-      null);
-  System.out.println(result.getContent());
+  var agent = new Agent()
+      .withModel("openai:gpt-4o-mini")
+      .withInstructions("Help with the user's task. Use an available skill when relevant.")
+      .withSkills(skills)
+      .withMaxActiveSkills(5);
+  System.out.println(agent.run("Review our deployment checklist and verify prerequisites.").getContent());
 }
 ```
 
@@ -226,5 +186,5 @@ Set `max_active_skills` to bound how many skills remain active at once. Activati
 
 ## Gate tools by skill
 
-Use `requires_skill` for tools that should appear only while a named skill is active: set `requires_skill` and `skill_catalog_handle` on the tool's `ToolDescriptor`, or call `SkillCatalog.bind_tool` (a `SkillsBindToolRequest` with `skill_name` and the tool), which answers the tool with both members set. The runtime hides inactive tools from the model and checks the requirement again before execution. For skill file layout and safe path rules, see [Authoring Skills](./authoring-skills).
+Use `requires_skill` for tools that should appear only while a named skill is active: set it as a named option of the `Tool` (`Tool("deploy", "Deploy the service.", "service: string", deploy, requires_skill="deployment-checklist")`; `RequiresSkill` in Go, `withRequiresSkill` in Java, `.requires_skill(...)` in Rust) on an agent that has `skills` or `skill_paths`. The runtime hides inactive tools from the model and checks the requirement again before execution. `Skills.active_skills()` lists the active skills and `Skills.deactivate(name)` removes one. For skill file layout and safe path rules, see [Authoring Skills](./authoring-skills).
 

@@ -1,6 +1,6 @@
 ---
 title: Multi-Agent Team with Blackboard
-description: "End-to-end recipe: coordinate multiple agents and subagents using ContextStore (Blackboard) with optimistic concurrency, document search, and isolated turns across all 6 SDKs."
+description: "End-to-end recipe: coordinate multiple agents and subagents using Context (Blackboard) with optimistic concurrency, document search, and isolated turns across all 6 SDKs."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -8,17 +8,17 @@ import TabItem from '@theme/TabItem';
 
 # Step 7: Multi-Agent Team with Blackboard
 
-> **Step 7 of 10** — Scale from one agent to a coordinator and specialist subagents sharing large documents via `ContextStore` without prompt bloat. Previous: [Step 6: Scoped Memory & Skills](./skills-and-memory).
+> **Step 7 of 10** — Scale from one agent to a coordinator and specialist subagents sharing large documents via `Context` without prompt bloat. Previous: [Step 6: Scoped Memory & Skills](./skills-and-memory).
 
 In `ish-harness`, **subagent contexts are isolated by default** so a child agent does not inherit noisy parent history. When multiple agents collaborate on a shared case, incident, or codebase:
 
-1. Store shared facts and large documents in **`ContextStore` (Blackboard)** instead of pasting them into prompts.
-2. Use **optimistic concurrency (the `expected_rev` request member)** so concurrent writers never silently overwrite each other.
-3. Let agents pull only the relevant lines or sections via Rust's progressive retrieval tools (`search_document`, `get`).
+1. Store shared facts and large documents in **`Context` (Blackboard)** instead of pasting them into prompts.
+2. Use **optimistic concurrency (the `expected_rev` option of `Context.set`)** so concurrent writers never silently overwrite each other.
+3. Let agents pull only the relevant lines or sections via Rust's progressive retrieval tools (`search_document`, `get`), which an agent gets when the `Context` is one of its members.
 
 ```mermaid
 flowchart TB
-    Coord["Coordinator / App"] -->|"1. Set + OCC Write"| BB["ContextStore (Blackboard)"]
+    Coord["Coordinator / App"] -->|"1. Set + OCC Write"| BB["Context (Blackboard)"]
     BB -->|"2. Progressive Retrieval"| Researcher["Researcher Agent"]
     BB -->|"3. Read Findings"| Writer["Reviewer / Writer Agent"]
     Researcher -->|"Write Analysis (rev N+1)"| BB
@@ -32,18 +32,7 @@ flowchart TB
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    ProviderKind,
-    AgentHandlers,
-    AgentRunRequest,
-    ClientOptions,
-    ContextCreateRequest,
-    ContextGetRequest,
-    ContextSetRequest,
-    ContextStore,
-    IshClient,
-    ModelConfig,
-)
+from ish import Agent, Context
 
 INCIDENT_LOG = (
     "# Incident 402\n\n"
@@ -52,55 +41,43 @@ INCIDENT_LOG = (
     "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n"
 )
 
+context = Context()
 
-def main() -> None:
-    client = IshClient.open(ClientOptions())
-    try:
-        with ContextStore.create(client, ContextCreateRequest()) as context:
-            # 1. Seed shared structured state and a large incident log document.
-            rev = context.set(ContextSetRequest(key="case_status", value="triage", author="coordinator")).revision
-            context.set(ContextSetRequest(key="invoice_total", value=1250.00, author="coordinator"))
-            context.set(ContextSetRequest(key="incident_log", value=INCIDENT_LOG, author="coordinator"))
+# 1. Seed shared structured state and a large incident log document.
+rev = context.set("case_status", "triage", author="coordinator").revision
+context.set("invoice_total", 1250.00, author="coordinator")
+context.set("incident_log", INCIDENT_LOG, author="coordinator")
 
-            # 2. Optimistic concurrency update: fails if another agent updated case_status.
-            rev = context.set(
-                ContextSetRequest(key="case_status", value="ready_for_audit", author="coordinator", expected_rev=rev)
-            ).revision
+# 2. Optimistic concurrency update: fails if another agent updated case_status.
+rev = context.set("case_status", "ready_for_audit", author="coordinator", expected_rev=rev).revision
 
-            # 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-            response = client.agent_run(
-                AgentRunRequest(
-                    agent_name="audit-reviewer",
-                    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-                    system_prompt=(
-                        "Use the Blackboard context tools to inspect case_status, "
-                        "invoice_total, and search incident_log for the root cause. "
-                        "Write a concise audit brief."
-                    ),
-                    user_prompt="Produce an audit summary for the current case.",
-                    context_handle=context.handle_id(),
-                    max_turns=6,
-                ),
-                AgentHandlers(),
-            )
-            print("Audit Summary:\n", response.content)
-            context.set(ContextSetRequest(key="audit_summary", value=response.content, author="audit-reviewer"))
+# 3. Run a specialist reviewer agent that queries the Blackboard on demand.
+reviewer = Agent(
+    name="audit-reviewer",
+    model="openai:gpt-4o-mini",
+    instructions=(
+        "Use the Blackboard context tools to inspect case_status, "
+        "invoice_total, and search incident_log for the root cause. "
+        "Write a concise audit brief."
+    ),
+    context=context,
+    max_turns=6,
+)
+response = reviewer.run("Produce an audit summary for the current case.")
+print("Audit Summary:\n", response.content)
+context.set("audit_summary", response.content, author="audit-reviewer")
 
-            print("Final case_status rev:", rev)
-            stored = context.get(ContextGetRequest(key="audit_summary")).entry
-            print("Stored audit_summary:", stored and stored.value)
-    finally:
-        client.close()
-
-
-main()
+print("Final case_status rev:", rev)
+stored = context.get("audit_summary")
+print("Stored audit_summary:", stored and stored.value)
+context.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, IshClient } from "ish-harness";
+import { Agent, Context } from "ish-harness";
 
 const INCIDENT_LOG =
   "# Incident 402\n\n" +
@@ -108,123 +85,79 @@ const INCIDENT_LOG =
   "09:04 UTC - Retries succeeded after failover to secondary pool.\n" +
   "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-function main(): void {
-  const client = IshClient.open({});
-  try {
-    const context = ContextStore.create(client, {});
-    try {
-      // 1. Seed shared structured state and a large incident log document.
-      let { revision } = context.set({ key: "case_status", value: "triage", author: "coordinator" });
-      context.set({ key: "invoice_total", value: 1250.0, author: "coordinator" });
-      context.set({ key: "incident_log", value: INCIDENT_LOG, author: "coordinator" });
+const context = new Context();
 
-      // 2. Optimistic concurrency update: fails if another agent updated case_status.
-      ({ revision } = context.set({
-        key: "case_status",
-        value: "ready_for_audit",
-        author: "coordinator",
-        expected_rev: revision,
-      }));
+// 1. Seed shared structured state and a large incident log document.
+let { revision } = context.set("case_status", "triage", { author: "coordinator" });
+context.set("invoice_total", 1250.0, { author: "coordinator" });
+context.set("incident_log", INCIDENT_LOG, { author: "coordinator" });
 
-      // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-      const response = client.agentRun(
-        {
-          agent_name: "audit-reviewer",
-          model: { provider: "openai_chat", name: "gpt-4o-mini" },
-          system_prompt:
-            "Use the Blackboard context tools to inspect case_status, invoice_total, " +
-            "and search incident_log for the root cause. Write a concise audit brief.",
-          user_prompt: "Produce an audit summary for the current case.",
-          context_handle: context.handleId(),
-          max_turns: 6,
-        },
-        {},
-      );
-      console.log("Audit Summary:\n", response.content);
-      context.set({ key: "audit_summary", value: response.content, author: "audit-reviewer" });
+// 2. Optimistic concurrency update: fails if another agent updated case_status.
+({ revision } = context.set("case_status", "ready_for_audit", { author: "coordinator", expected_rev: revision }));
 
-      console.log("Final case_status rev:", revision);
-      console.log("Stored audit_summary:", context.get({ key: "audit_summary" }).entry?.value);
-    } finally {
-      context.close();
-    }
-  } finally {
-    client.close();
-  }
-}
+// 3. Run a specialist reviewer agent that queries the Blackboard on demand.
+const reviewer = new Agent({
+  name: "audit-reviewer",
+  model: "openai:gpt-4o-mini",
+  instructions:
+    "Use the Blackboard context tools to inspect case_status, invoice_total, " +
+    "and search incident_log for the root cause. Write a concise audit brief.",
+  context,
+  max_turns: 6,
+});
+const response = reviewer.run("Produce an audit summary for the current case.");
+console.log("Audit Summary:\n", response.content);
+context.set("audit_summary", response.content, { author: "audit-reviewer" });
 
-main();
+console.log("Final case_status rev:", revision);
+console.log("Stored audit_summary:", context.get("audit_summary")?.value);
+context.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextGetRequest, ContextSetRequest,
-    ContextStore, Error, IshClient, ModelConfig, ProviderKind,
-};
-use serde_json::{json, Value};
+use ish_harness::errors::Error;
+use ish_harness::types::ContextSetRequest;
+use ish_harness::{Agent, Context};
+use serde_json::json;
 
 const INCIDENT_LOG: &str = "# Incident 402\n\n\
     09:01 UTC - Payment gateway timeout spike on eu-west-1.\n\
     09:04 UTC - Retries succeeded after failover to secondary pool.\n\
     09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-fn set(key: &str, value: Value, author: &str, expected_rev: Option<i64>) -> ContextSetRequest {
-    ContextSetRequest {
-        key: Some(key.into()),
-        value: Some(value),
-        author: Some(author.into()),
-        expected_rev,
-        ..Default::default()
-    }
-}
-
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let context = ContextStore::create(&client, ContextCreateRequest::default())?;
+    let context = Context::new();
+    let coordinator = || ContextSetRequest::new().author("coordinator");
 
     // 1. Seed shared structured state and a large incident log document.
-    let seeded = context.set(set("case_status", json!("triage"), "coordinator", None))?;
-    context.set(set("invoice_total", json!(1250.0), "coordinator", None))?;
-    context.set(set("incident_log", json!(INCIDENT_LOG), "coordinator", None))?;
+    let seeded = context.set_with("case_status", json!("triage"), coordinator())?;
+    context.set_with("invoice_total", json!(1250.0), coordinator())?;
+    context.set_with("incident_log", json!(INCIDENT_LOG), coordinator())?;
 
     // 2. Optimistic concurrency update: fails if another agent updated case_status.
-    let next = context.set(set("case_status", json!("ready_for_audit"), "coordinator", seeded.revision))?;
+    let next = context.set_with("case_status", json!("ready_for_audit"), coordinator().expected_rev(seeded.revision))?;
 
     // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-    let response = client.agent_run(
-        AgentRunRequest {
-            agent_name: Some("audit-reviewer".into()),
-            model: Some(ModelConfig {
-                provider: Some(ProviderKind::OPENAI_CHAT),
-                name: Some("gpt-4o-mini".into()),
-                ..Default::default()
-            }),
-            system_prompt: Some(
-                "Use the Blackboard context tools to inspect case_status, invoice_total, \
-                 and search incident_log for the root cause. Write a concise audit brief."
-                    .into(),
-            ),
-            user_prompt: Some("Produce an audit summary for the current case.".into()),
-            context_handle: Some(context.handle_id()?.to_string()),
-            max_turns: Some(6),
-            ..Default::default()
-        },
-        AgentHandlers::default(),
-        None,
-    )?;
-    let summary = response.content.unwrap_or_default();
-    println!("Audit Summary:\n{summary}");
-    context.set(set("audit_summary", json!(summary), "audit-reviewer", None))?;
+    let reviewer = Agent::new()
+        .name("audit-reviewer")
+        .model("openai:gpt-4o-mini")
+        .instructions(
+            "Use the Blackboard context tools to inspect case_status, invoice_total, \
+             and search incident_log for the root cause. Write a concise audit brief.",
+        )
+        .context(&context)
+        .max_turns(6);
+    let response = reviewer.run("Produce an audit summary for the current case.")?;
+    println!("Audit Summary:\n{}", response.content);
+    context.set_with("audit_summary", json!(response.content), ContextSetRequest::new().author("audit-reviewer"))?;
 
-    println!("Final case_status rev: {}", next.revision.unwrap_or_default());
-    let stored = context.get(ContextGetRequest { key: Some("audit_summary".into()), ..Default::default() })?;
-    println!("Stored audit_summary: {}", stored.entry.and_then(|entry| entry.value).unwrap_or_default());
-
-    context.close()?;
-    client.close()
+    println!("Final case_status rev: {:?}", next.revision);
+    let stored = context.get("audit_summary")?;
+    println!("Stored audit_summary: {:?}", stored.map(|entry| entry.value));
+    context.close()
 }
 ```
 
@@ -236,9 +169,9 @@ package main
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 const incidentLog = "# Incident 402\n\n" +
@@ -246,70 +179,44 @@ const incidentLog = "# Incident 402\n\n" +
 	"09:04 UTC - Retries succeeded after failover to secondary pool.\n" +
 	"09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n"
 
-func set(key string, value any, author string, expectedRev *int64) ish.ContextSetRequest {
-	return ish.ContextSetRequest{Key: &key, Value: value, Author: &author, ExpectedRev: expectedRev}
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
 func main() {
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer client.Close()
-
-	store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer store.Close()
+	context := &ish.Context{}
+	defer context.Close()
+	coordinator := types.ContextSetRequest{Author: "coordinator"}
 
 	// 1. Seed shared structured state and a large incident log document.
-	seeded, err := store.Set(set("case_status", "triage", "coordinator", nil))
-	if err != nil {
-		log.Fatal(err)
-	}
-	if _, err := store.Set(set("invoice_total", 1250.0, "coordinator", nil)); err != nil {
-		log.Fatal(err)
-	}
-	if _, err := store.Set(set("incident_log", incidentLog, "coordinator", nil)); err != nil {
-		log.Fatal(err)
-	}
+	seeded := must(context.SetWith("case_status", "triage", coordinator))
+	must(context.SetWith("invoice_total", 1250.0, coordinator))
+	must(context.SetWith("incident_log", incidentLog, coordinator))
 
 	// 2. Optimistic concurrency update: fails if another agent updated case_status.
-	next, err := store.Set(set("case_status", "ready_for_audit", "coordinator", seeded.Revision))
-	if err != nil {
-		log.Fatal(err)
-	}
+	next := must(context.SetWith("case_status", "ready_for_audit",
+		types.ContextSetRequest{Author: "coordinator", ExpectedRev: new(seeded.Revision)}))
 
 	// 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-	handle, err := store.HandleID()
-	if err != nil {
-		log.Fatal(err)
-	}
-	provider := ish.ProviderKindOpenaiChat
-	response, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName: new("audit-reviewer"),
-		Model:     &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
-		SystemPrompt: new("Use the Blackboard context tools to inspect case_status, invoice_total, " +
+	reviewer := ish.Agent{
+		Name:  new("audit-reviewer"),
+		Model: "openai:gpt-4o-mini",
+		Instructions: new("Use the Blackboard context tools to inspect case_status, invoice_total, " +
 			"and search incident_log for the root cause. Write a concise audit brief."),
-		UserPrompt:    new("Produce an audit summary for the current case."),
-		ContextHandle: &handle,
-		MaxTurns:      new(int64(6)),
-	}, ish.AgentHandlers{}, nil)
-	if err != nil {
-		log.Fatal(err)
+		Context:  context,
+		MaxTurns: new(6),
 	}
-	fmt.Println("Audit Summary:\n", *response.Content)
-	if _, err := store.Set(set("audit_summary", *response.Content, "audit-reviewer", nil)); err != nil {
-		log.Fatal(err)
-	}
+	response := must(reviewer.Run("Produce an audit summary for the current case."))
+	fmt.Println("Audit Summary:\n", response.Content)
+	must(context.SetWith("audit_summary", response.Content, types.ContextSetRequest{Author: "audit-reviewer"}))
 
-	fmt.Println("Final case_status rev:", *next.Revision)
-	stored, err := store.Get(ish.ContextGetRequest{Key: new("audit_summary")})
-	if err != nil {
-		log.Fatal(err)
+	fmt.Println("Final case_status rev:", next.Revision)
+	if stored := must(context.Get("audit_summary")); stored != nil {
+		fmt.Println("Stored audit_summary:", stored.Value)
 	}
-	fmt.Println("Stored audit_summary:", stored.Entry.Value)
 }
 ```
 
@@ -317,7 +224,6 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
 const string incidentLog =
@@ -326,91 +232,75 @@ const string incidentLog =
     "09:04 UTC - Retries succeeded after failover to secondary pool.\n" +
     "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-static ContextSetRequest Put(string key, object value, string author, long? expectedRev = null) => new()
-{
-    Key = key,
-    Value = JsonSerializer.SerializeToElement(value),
-    Author = author,
-    ExpectedRev = expectedRev,
-};
-
-using var client = IshClient.Open(new ClientOptions());
-using var context = ContextStore.Create(client, new ContextCreateRequest());
+var context = new Context();
 
 // 1. Seed shared structured state and a large incident log document.
-var seeded = context.Set(Put("case_status", "triage", "coordinator"));
-context.Set(Put("invoice_total", 1250.0, "coordinator"));
-context.Set(Put("incident_log", incidentLog, "coordinator"));
+var seeded = context.Set("case_status", "triage", author: "coordinator");
+context.Set("invoice_total", 1250.0, author: "coordinator");
+context.Set("incident_log", incidentLog, author: "coordinator");
 
 // 2. Optimistic concurrency update: fails if another agent updated case_status.
-var next = context.Set(Put("case_status", "ready_for_audit", "coordinator", seeded.Revision));
+var next = context.Set("case_status", "ready_for_audit", author: "coordinator", expectedRev: seeded.Revision);
 
 // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-var response = client.AgentRun(new AgentRunRequest
+var reviewer = new Agent
 {
-    AgentName = "audit-reviewer",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Use the Blackboard context tools to inspect case_status, invoice_total, " +
+    Name = "audit-reviewer",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Use the Blackboard context tools to inspect case_status, invoice_total, " +
         "and search incident_log for the root cause. Write a concise audit brief.",
-    UserPrompt = "Produce an audit summary for the current case.",
-    ContextHandle = context.HandleId(),
+    Context = context,
     MaxTurns = 6,
-}, new AgentHandlers());
+};
+var response = reviewer.Run("Produce an audit summary for the current case.");
 Console.WriteLine($"Audit Summary:\n{response.Content}");
-context.Set(Put("audit_summary", response.Content ?? "", "audit-reviewer"));
+context.Set("audit_summary", response.Content, author: "audit-reviewer");
 
 Console.WriteLine($"Final case_status rev: {next.Revision}");
-Console.WriteLine($"Stored audit_summary: {context.Get(new ContextGetRequest { Key = "audit_summary" }).Entry?.Value}");
+Console.WriteLine($"Stored audit_summary: {context.Get("audit_summary")?.Value}");
+context.Close();
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.DoubleNode;
-import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-class Blackboard {
-  static final String INCIDENT_LOG =
-      "# Incident 402\n\n"
-          + "09:01 UTC - Payment gateway timeout spike on eu-west-1.\n"
-          + "09:04 UTC - Retries succeeded after failover to secondary pool.\n"
-          + "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
+var incidentLog =
+    "# Incident 402\n\n"
+        + "09:01 UTC - Payment gateway timeout spike on eu-west-1.\n"
+        + "09:04 UTC - Retries succeeded after failover to secondary pool.\n"
+        + "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-  static ContextSetRequest put(String key, JsonNode value, String author) {
-    return new ContextSetRequest().withKey(key).withValue(value).withAuthor(author);
-  }
-}
+var context = new Context();
 
-try (var client = IshClient.open(new ClientOptions());
-    var context = ContextStore.create(client, new ContextCreateRequest())) {
-  // 1. Seed shared structured state and a large incident log document.
-  var seeded = context.set(Blackboard.put("case_status", TextNode.valueOf("triage"), "coordinator"));
-  context.set(Blackboard.put("invoice_total", DoubleNode.valueOf(1250.0), "coordinator"));
-  context.set(Blackboard.put("incident_log", TextNode.valueOf(Blackboard.INCIDENT_LOG), "coordinator"));
+// 1. Seed shared structured state and a large incident log document.
+var seeded = context.set("case_status", "triage", new ContextSetRequest().withAuthor("coordinator"));
+context.set("invoice_total", 1250.0, new ContextSetRequest().withAuthor("coordinator"));
+context.set("incident_log", incidentLog, new ContextSetRequest().withAuthor("coordinator"));
 
-  // 2. Optimistic concurrency update: fails if another agent updated case_status.
-  var next = context.set(Blackboard.put("case_status", TextNode.valueOf("ready_for_audit"), "coordinator")
-      .withExpectedRev(seeded.getRevision()));
+// 2. Optimistic concurrency update: fails if another agent updated case_status.
+var next = context.set("case_status", "ready_for_audit",
+    new ContextSetRequest().withAuthor("coordinator").withExpectedRev(seeded.getRevision()));
 
-  // 3. Run a specialist reviewer agent that queries the Blackboard on demand.
-  var response = client.agentRun(new AgentRunRequest()
-      .withAgentName("audit-reviewer")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withSystemPrompt("Use the Blackboard context tools to inspect case_status, invoice_total, "
-          + "and search incident_log for the root cause. Write a concise audit brief.")
-      .withUserPrompt("Produce an audit summary for the current case.")
-      .withContextHandle(context.handleId())
-      .withMaxTurns(6L), new AgentHandlers(), null);
-  System.out.println("Audit Summary:\n" + response.getContent());
-  context.set(Blackboard.put("audit_summary", TextNode.valueOf(response.getContent()), "audit-reviewer"));
+// 3. Run a specialist reviewer agent that queries the Blackboard on demand.
+var reviewer = new Agent()
+    .withName("audit-reviewer")
+    .withModel("openai:gpt-4o-mini")
+    .withInstructions("Use the Blackboard context tools to inspect case_status, invoice_total, "
+        + "and search incident_log for the root cause. Write a concise audit brief.")
+    .withContext(context)
+    .withMaxTurns(6);
+var response = reviewer.run("Produce an audit summary for the current case.");
+System.out.println("Audit Summary:\n" + response.getContent());
+context.set("audit_summary", response.getContent(), new ContextSetRequest().withAuthor("audit-reviewer"));
 
-  System.out.println("Final case_status rev: " + next.getRevision());
-  var stored = context.get(new ContextGetRequest().withKey("audit_summary"));
-  System.out.println("Stored audit_summary: " + stored.getEntry().getValue());
-}
+System.out.println("Final case_status rev: " + next.getRevision());
+var stored = context.get("audit_summary");
+System.out.println("Stored audit_summary: " + (stored == null ? null : stored.getValue()));
+context.close();
 ```
 
   </TabItem>

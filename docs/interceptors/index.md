@@ -12,13 +12,11 @@ import TabItem from '@theme/TabItem';
 Lifecycle callbacks let an application observe or update an agent run around a
 model or tool call. Rust decides when each lifecycle event occurs.
 
-A callback is a `LifecycleHandler` set as the `lifecycle` member of
-`AgentHandlers`, which you pass to `client.agent_run(request, handlers)` (or
-`agent_stream`). Build one with `LifecycleHandler.blocking(function)` or
-`LifecycleHandler.asynchronous(function)` (`ish.LifecycleHandler{}.Blocking` and
-`ish.LifecycleHandler{}.Asynchronous` in Go, `LifecycleHandler::blocking` and
-`LifecycleHandler::asynchronous` in Rust). A blocking call needs a blocking
-handler. The handler receives a `LifecycleRequest` with the `event`, the
+A callback is a plain function set as the `on_lifecycle` member of the `Agent`
+(`OnLifecycle` in Go and C#, `withOnLifecycle(...)` in Java,
+`.on_lifecycle(...)` in Rust). There is no wrapper type: the member holds the
+function itself, and `agent.run(prompt)` (or `agent.stream(prompt)`) calls it.
+The function receives a `types.LifecycleRequest` with the `event`, the
 `context` and, for `model_chunk`, the `chunk`.
 
 These callbacks are host functions invoked by Rust, not a language-side
@@ -28,99 +26,103 @@ interceptor registry.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, LifecycleEvent, LifecycleHandler, ModelConfig, ProviderKind
+from ish import Agent
 
 
-def observe(request, cancellation):
-    context = request.context
-    if request.event == LifecycleEvent.AFTER_MODEL:
-        print("Model finished:", context.entity_name, context.duration_ms)
+def observe(request):
+    if request.event == "after_model":
+        print("Model finished:", request.context.entity_name, request.context.duration_ms)
     return None
 
 
-request = AgentRunRequest(
-    agent_name="instrumented_assistant",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    user_prompt="Summarize system health.",
+agent = Agent(
+    name="instrumented_assistant",
+    model="openai:gpt-4o-mini",
+    on_lifecycle=observe,
 )
-handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(observe))
-response = client.agent_run(request, handlers)
-print(response.content)
+print(agent.run("Summarize system health.").content)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { LifecycleEvent, LifecycleHandler } from "ish-harness";
+import { Agent } from "ish-harness";
 
-const lifecycle = LifecycleHandler.blocking((request) => {
-  if (request.event === LifecycleEvent.AFTER_MODEL) {
-    console.log("Model finished:", request.context?.entity_name, request.context?.duration_ms);
-  }
-  return null;
-});
-const response = client.agentRun(
-  {
-    agent_name: "instrumented_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    user_prompt: "Summarize system health.",
+const agent = new Agent({
+  name: "instrumented_assistant",
+  model: "openai:gpt-4o-mini",
+  on_lifecycle: (request) => {
+    if (request.event === "after_model") {
+      console.log("Model finished:", request.context?.entity_name, request.context?.duration_ms);
+    }
+    return null;
   },
-  { lifecycle },
-);
-console.log(response.content);
+});
+console.log(agent.run("Summarize system health.").content);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, LifecycleEvent, LifecycleHandler, ModelConfig};
+use ish_harness::errors::Error;
+use ish_harness::types::{LifecycleEvent, LifecycleRequest};
+use ish_harness::Agent;
 use serde_json::Value;
 
-let handlers = AgentHandlers {
-    lifecycle: Some(LifecycleHandler::blocking(|request, _cancel| {
-        if request.event == Some(LifecycleEvent::AFTER_MODEL) {
-            let context = request.context.unwrap_or_default();
-            println!("Model finished: {:?} {:?}", context.entity_name, context.duration_ms);
-        }
-        Ok(Value::Null)
-    })),
-    ..Default::default()
-};
-let request = AgentRunRequest {
-    agent_name: Some("instrumented_assistant".into()),
-    model: Some(ModelConfig {
-        provider: Some("openai_chat".into()),
-        name: Some("gpt-4o-mini".into()),
-        ..Default::default()
-    }),
-    user_prompt: Some("Summarize system health.".into()),
-    ..Default::default()
-};
-let response = client.agent_run(request, handlers, None)?;
-println!("{}", response.content.unwrap_or_default());
+fn observe(request: LifecycleRequest) -> Result<Value, Error> {
+    if request.event == LifecycleEvent::AFTER_MODEL {
+        println!("Model finished: {:?} {:?}", request.context.entity_name, request.context.duration_ms);
+    }
+    Ok(Value::Null)
+}
+
+fn main() -> Result<(), Error> {
+    let agent = Agent::new()
+        .name("instrumented_assistant")
+        .model("openai:gpt-4o-mini")
+        .on_lifecycle(observe);
+    println!("{}", agent.run("Summarize system health.")?.content);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-lifecycle := ish.LifecycleHandler{}.Blocking(func(request ish.LifecycleRequest, cancellation *ish.Cancellation) (any, error) {
-	if request.Event != nil && *request.Event == ish.LifecycleEventAfterModel && request.Context != nil {
-		fmt.Println("Model finished:", *request.Context.EntityName, *request.Context.DurationMs)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func observe(request types.LifecycleRequest) (any, error) {
+	if request.Event == "after_model" && request.Context.DurationMs != nil {
+		fmt.Println("Model finished:", request.Context.EntityName, *request.Context.DurationMs)
 	}
 	return nil, nil
-})
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:  new("instrumented_assistant"),
-	Model:      &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	UserPrompt: new("Summarize system health."),
-}, ish.AgentHandlers{Lifecycle: &lifecycle}, nil)
-if err != nil {
-	panic(err)
 }
-fmt.Println(*response.Content)
+
+func main() {
+	agent := ish.Agent{
+		Name:        new("instrumented_assistant"),
+		Model:       "openai:gpt-4o-mini",
+		OnLifecycle: observe,
+	}
+	fmt.Println(must(agent.Run("Summarize system health.")).Content)
+}
 ```
 
 </TabItem>
@@ -128,25 +130,22 @@ fmt.Println(*response.Content)
 
 ```csharp
 using Ish.Harness;
+using Ish.Harness.Types;
 
-var handlers = new AgentHandlers
+var agent = new Agent
 {
-    Lifecycle = LifecycleHandler.Blocking((request, cancellation) =>
+    Name = "instrumented_assistant",
+    Model = "openai:gpt-4o-mini",
+    OnLifecycle = request =>
     {
         if (request.Event == LifecycleEvent.AfterModel)
         {
             Console.WriteLine($"Model finished: {request.Context?.EntityName} {request.Context?.DurationMs}");
         }
-        return default;
-    }),
+        return null!;
+    },
 };
-var response = client.AgentRun(new AgentRunRequest
-{
-    AgentName = "instrumented_assistant",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Summarize system health.",
-}, handlers);
-Console.WriteLine(response.Content);
+Console.WriteLine(agent.Run("Summarize system health.").Content);
 ```
 
 </TabItem>
@@ -154,240 +153,174 @@ Console.WriteLine(response.Content);
 
 ```java
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-var handlers = new AgentHandlers().withLifecycle(LifecycleHandler.blocking((request, cancel) -> {
-  if (LifecycleEvent.AFTER_MODEL.equals(request.getEvent())) {
-    var context = request.getContext();
-    System.out.println("Model finished: " + context.getEntityName() + " " + context.getDurationMs());
-  }
-  return null;
-}));
-var request = new AgentRunRequest()
-    .withAgentName("instrumented_assistant")
-    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-    .withUserPrompt("Summarize system health.");
-var response = client.agentRun(request, handlers);
-System.out.println(response.getContent());
+public final class Lifecycle {
+    static Object observe(LifecycleRequest request) {
+        if (LifecycleEvent.AFTER_MODEL.equals(request.getEvent())) {
+            var context = request.getContext();
+            System.out.println("Model finished: " + context.getEntityName() + " " + context.getDurationMs());
+        }
+        return null;
+    }
+
+    public static void main(String[] argv) throws Exception {
+        var agent = new Agent()
+            .withName("instrumented_assistant")
+            .withModel("openai:gpt-4o-mini")
+            .withOnLifecycle(request -> observe(request));
+        System.out.println(agent.run("Summarize system health.").getContent());
+    }
+}
 ```
 
 </TabItem>
 </Tabs>
 
-The handler returns nothing (`None`, `null`, `Value::Null`, `nil` or `default`) to
+The function returns nothing (`None`, `null`, `Value::Null` or `nil`) to
 leave the context unchanged. To change it, return an object that names only the
 `LifecycleContext` members to replace; see
-[Sanitize tool arguments](./guardrails#sanitize-tool-arguments). A handler that
+[Sanitize tool arguments](./guardrails#sanitize-tool-arguments). A function that
 throws or returns an error fails the run with the `lifecycle_hook_failed` error.
 
 All six SDKs expose lifecycle callbacks for model and tool events. The host
 callback runs first. Built-in metrics and OpenTelemetry sinks can also be
-composed on an agent request; Rust applies their filters and forwards eligible
+composed on an agent; Rust applies their filters and forwards eligible
 events to them after the host callback. The built-in sinks record `after_model`,
 `after_tool`, `model_error`, and `tool_error` events.
 
 ### Compose Rust-managed observers
 
-Create a `MetricsInterceptor` or `OTelInterceptor` with `create(client, request)`
-(`ish.MetricsInterceptor{}.Create(client, request)` in Go), then pass its observer, with optional `events` and `entity_types` filters, in the
-`lifecycle_observers` member of the run request. Each interceptor's
-`observer(...)` method answers with a response whose `observer` member is the
-`LifecycleObserver` entry to add to that list.
+Build a `Metrics` or `OtelExporter` value, then put its `observer(...)` result,
+with optional `events` and `entity_types` filters, in the agent's
+`lifecycle_observers` member. `observer(...)` returns the `LifecycleObserver`
+entry itself.
 
-Rust owns observer ordering, filtering, and event delivery. Keep the handles
-alive until the agent run has finished, then release them with `close()`. The
-[Observability](./observability) page shows each interceptor on its own.
+Rust owns observer ordering, filtering, and event delivery. Keep the objects
+alive until the agent run has finished. The
+[Observability](./observability) page shows each one on its own.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    AgentHandlers,
-    AgentRunRequest,
-    LifecycleHandler,
-    MetricsCreateRequest,
-    MetricsInterceptor,
-    MetricsObserverRequest,
-    MetricsSnapshotRequest,
-    ModelConfig,
-    ObservedEntityType,
-    ObservedEvent,
-    OTelInterceptor,
-    OtelExporterCreateRequest,
-    OtelExporterObserverRequest,
-    ProviderKind,
+from ish import Agent, Metrics, OtelExporter
+
+metrics = Metrics()
+traces = OtelExporter(export_to_memory=True)
+
+agent = Agent(
+    name="observed_assistant",
+    model="openai:gpt-4o-mini",
+    lifecycle_observers=[
+        metrics.observer(events=["after_model", "after_tool"], entity_types=["model", "tool"]),
+        traces.observer(),
+    ],
+    on_lifecycle=lambda request: print(request.event),
 )
-
-metrics = MetricsInterceptor.create(client, MetricsCreateRequest())
-traces = OTelInterceptor.create(client, OtelExporterCreateRequest(export_to_memory=True))
-
-metrics_observer = metrics.observer(
-    MetricsObserverRequest(
-        events=[ObservedEvent.AFTER_MODEL, ObservedEvent.AFTER_TOOL],
-        entity_types=[ObservedEntityType.MODEL, ObservedEntityType.TOOL],
-    )
-).observer
-traces_observer = traces.observer(OtelExporterObserverRequest()).observer
-assert metrics_observer is not None and traces_observer is not None
-
-request = AgentRunRequest(
-    agent_name="observed_assistant",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    user_prompt="Summarize system health.",
-    lifecycle_observers=[metrics_observer, traces_observer],
-)
-handlers = AgentHandlers(lifecycle=LifecycleHandler.blocking(lambda event, cancellation: print(event.event)))
-response = client.agent_run(request, handlers)
-print(response.content, metrics.snapshot(MetricsSnapshotRequest()).calls)
-
-metrics.close()
-traces.close()
+print(agent.run("Summarize system health.").content)
+print(metrics.snapshot())
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import {
-  IshClient,
-  LifecycleHandler,
-  MetricsInterceptor,
-  ObservedEntityType,
-  ObservedEvent,
-  OTelInterceptor,
-} from "ish-harness";
+import { Agent, Metrics, OtelExporter } from "ish-harness";
 
-const client = IshClient.open({});
-const metrics = MetricsInterceptor.create(client, {});
-const traces = OTelInterceptor.create(client, { export_to_memory: true });
+const metrics = new Metrics();
+const traces = new OtelExporter({ export_to_memory: true });
 
-const metricsObserver = metrics.observer({
-  events: [ObservedEvent.AFTER_MODEL, ObservedEvent.AFTER_TOOL],
-  entity_types: [ObservedEntityType.MODEL, ObservedEntityType.TOOL],
-}).observer!;
-const tracesObserver = traces.observer({}).observer!;
-
-const response = client.agentRun(
-  {
-    agent_name: "observed_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    user_prompt: "Summarize system health.",
-    lifecycle_observers: [metricsObserver, tracesObserver],
+const agent = new Agent({
+  name: "observed_assistant",
+  model: "openai:gpt-4o-mini",
+  lifecycle_observers: [
+    metrics.observer({ events: ["after_model", "after_tool"], entity_types: ["model", "tool"] }),
+    traces.observer(),
+  ],
+  on_lifecycle: (request) => {
+    console.log(request.event);
+    return null;
   },
-  {
-    lifecycle: LifecycleHandler.blocking((request) => {
-      console.log(request.event);
-      return null;
-    }),
-  },
-);
-console.log(response.content, metrics.snapshot({}).calls);
-
-metrics.close();
-traces.close();
-client.close();
+});
+console.log(agent.run("Summarize system health.").content);
+console.log(metrics.snapshot());
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, LifecycleHandler, ModelConfig};
-use ish_harness::{MetricsCreateRequest, MetricsInterceptor, MetricsObserverRequest, MetricsSnapshotRequest};
-use ish_harness::{ObservedEntityType, ObservedEvent};
-use ish_harness::{OTelInterceptor, OtelExporterCreateRequest, OtelExporterObserverRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::{LifecycleRequest, MetricsObserverRequest, ObservedEntityType, ObservedEvent};
+use ish_harness::{Agent, Metrics, OtelExporter};
 use serde_json::Value;
 
-let metrics = MetricsInterceptor::create(&client, MetricsCreateRequest::default())?;
-let traces = OTelInterceptor::create(
-    &client,
-    OtelExporterCreateRequest { export_to_memory: Some(true), ..Default::default() },
-)?;
+fn main() -> Result<(), Error> {
+    let metrics = Metrics::new();
+    let traces = OtelExporter::new().export_to_memory(true);
 
-let metrics_observer = metrics
-    .observer(MetricsObserverRequest {
-        events: Some(vec![ObservedEvent::AFTER_MODEL, ObservedEvent::AFTER_TOOL]),
-        entity_types: Some(vec![ObservedEntityType::MODEL, ObservedEntityType::TOOL]),
-        ..Default::default()
-    })?
-    .observer
-    .ok_or("no metrics observer")?;
-let traces_observer = traces
-    .observer(OtelExporterObserverRequest::default())?
-    .observer
-    .ok_or("no trace observer")?;
-
-let request = AgentRunRequest {
-    agent_name: Some("observed_assistant".into()),
-    model: Some(ModelConfig {
-        provider: Some("openai_chat".into()),
-        name: Some("gpt-4o-mini".into()),
-        ..Default::default()
-    }),
-    user_prompt: Some("Summarize system health.".into()),
-    lifecycle_observers: Some(vec![metrics_observer, traces_observer]),
-    ..Default::default()
-};
-let handlers = AgentHandlers {
-    lifecycle: Some(LifecycleHandler::blocking(|request, _cancel| {
-        println!("{:?}", request.event);
-        Ok(Value::Null)
-    })),
-    ..Default::default()
-};
-let response = client.agent_run(request, handlers, None)?;
-let calls = metrics.snapshot(MetricsSnapshotRequest::default())?.calls;
-println!("{} {:?}", response.content.unwrap_or_default(), calls);
-
-metrics.close()?;
-traces.close()?;
+    let metrics_observer = metrics.observer_with(
+        MetricsObserverRequest::new()
+            .events([ObservedEvent::AFTER_MODEL, ObservedEvent::AFTER_TOOL])
+            .entity_types([ObservedEntityType::MODEL, ObservedEntityType::TOOL]),
+    )?;
+    let agent = Agent::new()
+        .name("observed_assistant")
+        .model("openai:gpt-4o-mini")
+        .lifecycle_observers([metrics_observer, traces.observer()?])
+        .on_lifecycle(|request: LifecycleRequest| -> Result<Value, Error> {
+            println!("{:?}", request.event);
+            Ok(Value::Null)
+        });
+    println!("{}", agent.run("Summarize system health.")?.content);
+    println!("{:?}", metrics.snapshot()?);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-metrics, err := ish.MetricsInterceptor{}.Create(client, ish.MetricsCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer metrics.Close()
-traces, err := ish.OTelInterceptor{}.Create(client, ish.OtelExporterCreateRequest{ExportToMemory: new(true)})
-if err != nil {
-	panic(err)
-}
-defer traces.Close()
+package main
 
-metricsObserver, err := metrics.Observer(ish.MetricsObserverRequest{
-	Events:      []ish.ObservedEvent{ish.ObservedEventAfterModel, ish.ObservedEventAfterTool},
-	EntityTypes: []ish.ObservedEntityType{ish.ObservedEntityTypeModel, ish.ObservedEntityTypeTool},
-})
-if err != nil {
-	panic(err)
-}
-tracesObserver, err := traces.Observer(ish.OtelExporterObserverRequest{})
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-lifecycle := ish.LifecycleHandler{}.Blocking(func(request ish.LifecycleRequest, cancellation *ish.Cancellation) (any, error) {
-	fmt.Println(*request.Event)
-	return nil, nil
-})
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:          new("observed_assistant"),
-	Model:              &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	UserPrompt:         new("Summarize system health."),
-	LifecycleObservers: []ish.LifecycleObserver{*metricsObserver.Observer, *tracesObserver.Observer},
-}, ish.AgentHandlers{Lifecycle: &lifecycle}, nil)
-if err != nil {
-	panic(err)
+func main() {
+	metrics := &ish.Metrics{}
+	traces := &ish.OtelExporter{ExportToMemory: true}
+
+	agent := ish.Agent{
+		Name:  new("observed_assistant"),
+		Model: "openai:gpt-4o-mini",
+		LifecycleObservers: []types.LifecycleObserver{
+			must(metrics.ObserverWith(types.MetricsObserverRequest{
+				Events:      []types.ObservedEvent{"after_model", "after_tool"},
+				EntityTypes: []types.ObservedEntityType{"model", "tool"},
+			})),
+			must(traces.Observer()),
+		},
+		OnLifecycle: func(request types.LifecycleRequest) (any, error) {
+			fmt.Println(request.Event)
+			return nil, nil
+		},
+	}
+	fmt.Println(must(agent.Run("Summarize system health.")).Content)
+	fmt.Println(must(metrics.Snapshot()))
 }
-snapshot, err := metrics.Snapshot(ish.MetricsSnapshotRequest{})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*response.Content, snapshot.Calls)
 ```
 
 </TabItem>
@@ -395,33 +328,30 @@ fmt.Println(*response.Content, snapshot.Calls)
 
 ```csharp
 using Ish.Harness;
+using Ish.Harness.Types;
 
-using var metrics = MetricsInterceptor.Create(client, new MetricsCreateRequest());
-using var traces = OTelInterceptor.Create(client, new OtelExporterCreateRequest { ExportToMemory = true });
+var metrics = new Metrics();
+var traces = new OtelExporter { ExportToMemory = true };
 
-var metricsObserver = metrics.Observer(new MetricsObserverRequest
+var agent = new Agent
 {
-    Events = [ObservedEvent.AfterModel, ObservedEvent.AfterTool],
-    EntityTypes = [ObservedEntityType.Model, ObservedEntityType.Tool],
-}).Observer!;
-var tracesObserver = traces.Observer(new OtelExporterObserverRequest()).Observer!;
-
-var handlers = new AgentHandlers
-{
-    Lifecycle = LifecycleHandler.Blocking((request, cancellation) =>
+    Name = "observed_assistant",
+    Model = "openai:gpt-4o-mini",
+    LifecycleObservers =
+    [
+        metrics.Observer(
+            events: [ObservedEvent.AfterModel, ObservedEvent.AfterTool],
+            entityTypes: [ObservedEntityType.Model, ObservedEntityType.Tool]),
+        traces.Observer(),
+    ],
+    OnLifecycle = request =>
     {
         Console.WriteLine(request.Event);
-        return default;
-    }),
+        return null!;
+    },
 };
-var response = client.AgentRun(new AgentRunRequest
-{
-    AgentName = "observed_assistant",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Summarize system health.",
-    LifecycleObservers = [metricsObserver, tracesObserver],
-}, handlers);
-Console.WriteLine($"{response.Content} {metrics.Snapshot(new MetricsSnapshotRequest()).Calls}");
+Console.WriteLine(agent.Run("Summarize system health.").Content);
+Console.WriteLine(metrics.Snapshot());
 ```
 
 </TabItem>
@@ -429,26 +359,29 @@ Console.WriteLine($"{response.Content} {metrics.Snapshot(new MetricsSnapshotRequ
 
 ```java
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-try (var metrics = MetricsInterceptor.create(client, new MetricsCreateRequest());
-     var traces = OTelInterceptor.create(client, new OtelExporterCreateRequest().withExportToMemory(true))) {
-  var metricsObserver = metrics.observer(new MetricsObserverRequest()
-      .withEvents(List.of(ObservedEvent.AFTER_MODEL, ObservedEvent.AFTER_TOOL))
-      .withEntityTypes(List.of(ObservedEntityType.MODEL, ObservedEntityType.TOOL))).getObserver();
-  var tracesObserver = traces.observer(new OtelExporterObserverRequest()).getObserver();
+public final class Observers {
+    public static void main(String[] argv) throws Exception {
+        var metrics = new Metrics();
+        var traces = new OtelExporter().withExportToMemory(true);
 
-  var handlers = new AgentHandlers().withLifecycle(LifecycleHandler.blocking((request, cancel) -> {
-    System.out.println(request.getEvent());
-    return null;
-  }));
-  var request = new AgentRunRequest()
-      .withAgentName("observed_assistant")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withUserPrompt("Summarize system health.")
-      .withLifecycleObservers(List.of(metricsObserver, tracesObserver));
-  var response = client.agentRun(request, handlers);
-  System.out.println(response.getContent() + " " + metrics.snapshot(new MetricsSnapshotRequest()).getCalls());
+        var agent = new Agent()
+            .withName("observed_assistant")
+            .withModel("openai:gpt-4o-mini")
+            .withLifecycleObservers(List.of(
+                metrics.observer(new MetricsObserverRequest()
+                    .withEvents(List.of(ObservedEvent.AFTER_MODEL, ObservedEvent.AFTER_TOOL))
+                    .withEntityTypes(List.of(ObservedEntityType.MODEL, ObservedEntityType.TOOL))),
+                traces.observer()))
+            .withOnLifecycle(request -> {
+                System.out.println(request.getEvent());
+                return null;
+            });
+        System.out.println(agent.run("Summarize system health.").getContent());
+        System.out.println(metrics.snapshot());
+    }
 }
 ```
 
@@ -499,12 +432,13 @@ Each hook receives a shared event record with the information needed to inspect 
 
 ## What lifecycle callbacks can do
 
-Lifecycle events are selected and dispatched by the Rust runner. A host
-callback can observe the event or return the `LifecycleContext` members it wants
-to replace where the callback contract permits mutation. Use Rust-backed
-guardrail and permission operations for their shared decisions. Metrics and
-OpenTelemetry sinks are attached with `lifecycle_observers`; arbitrary
-application callbacks remain explicit host handlers.
+Lifecycle events are selected and dispatched by the Rust runner. An
+`on_lifecycle` function can observe the event or return the `LifecycleContext`
+members it wants to replace where the callback contract permits mutation. Use
+the Rust-backed `Guardrail` and `Permissions` classes for their shared
+decisions. Metrics and OpenTelemetry sinks are attached with the agent's
+`lifecycle_observers` member; application callbacks are plain functions set on
+the agent (`on_lifecycle`, and `policy_handler` for policy decisions).
 
 ---
 

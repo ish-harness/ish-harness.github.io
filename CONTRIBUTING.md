@@ -48,7 +48,7 @@ Before submitting any documentation pull request, verify that there are no broke
    - Remember: the `ish-server` Control Plane is **100% optional**. Context management and the virtual data plane run embedded in-process across all SDKs.
 2. **Polyglot Code Tabs**:
    - When introducing code examples, provide 6-language synchronized `<Tabs groupId="language">` blocks (`Python`, `TypeScript`, `Rust`, `Go`, `C#`, and `Java`).
-   - Use `ContextStore` across all SDK examples (Python has no `Context` alias).
+   - Use `Context` for the context storage primitive across all SDK examples.
 3. **Mermaid Diagrams**:
    - Keep diagrams focused, readable, and clean.
    - Use standard flowchart syntax (`flowchart TB` or `flowchart LR`) or sequence diagrams (`sequenceDiagram`).

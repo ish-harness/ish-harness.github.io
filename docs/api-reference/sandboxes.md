@@ -10,12 +10,12 @@ import TabItem from '@theme/TabItem';
 
 # Sandbox Filesystem Tools
 
-Every SDK exposes the same three sandbox capabilities as methods of the generated `Sandbox` class, made with `Sandbox.create(client, request)`. Each method takes one typed request and returns one typed response, and has a blocking form and an async form (`write_file` / `write_file_async` in Python and Rust, `writeFile` / `writeFileAsync` in TypeScript and Java, `WriteFile` / `WriteFileAsync` in Go and C#).
+Every SDK exposes the same three sandbox capabilities through the generated `Sandbox` class, built from its members with `Sandbox(root_dir=...)` (`&ish.Sandbox{RootDir: ...}` in Go, `Sandbox::new().root_dir(...)` in Rust). Required values are positional, optional ones are named arguments, and each method returns its result directly. Each method has a blocking form and an async form (`write_file` / `write_file_async` in Python and Rust, `writeFile` / `writeFileAsync` in TypeScript and Java, `WriteFile` / `WriteFileAsync` in Go and C#).
 
 | Capability | Python / Rust | TypeScript / Java | Go / C# |
 | --- | --- | --- | --- |
-| Workspace filesystem tools | `Sandbox.agent_tools` | `Sandbox.agentTools` | `Sandbox.AgentTools` |
-| OS-level process isolation | `Sandbox.execute_process` with `kernel_isolation` true | `Sandbox.executeProcess` with `kernel_isolation` true | `Sandbox.ExecuteProcess` with `KernelIsolation` true |
+| Workspace filesystem tools | `Agent(sandbox=sandbox)` | `new Agent({ sandbox })` / `new Agent().withSandbox(sandbox)` | `ish.Agent{Sandbox: sandbox}` / `new Agent { Sandbox = sandbox }` |
+| OS-level process isolation | `Sandbox(kernel_isolation=True)`, then `execute` | `kernel_isolation: true`, then `execute` / `withKernelIsolation(true)`, then `execute` | `KernelIsolation: true`, then `Execute` |
 | Bounded WASI WebAssembly | `Sandbox.run_wasi_module` | `Sandbox.runWasiModule` | `Sandbox.RunWasiModule` |
 
 These primitives have different isolation properties:
@@ -31,22 +31,17 @@ profile through and do not create the default themselves.
 
 ## Workspace filesystem tools
 
-Expose root-relative file operations to an agent. `Sandbox.agent_tools` returns the tool descriptors bound to the sandbox's handle; put them in `AgentRunRequest.tools`, and Rust runs each tool's operation against the sandbox. Every SDK passes the `tools` list as it is: its members are `ToolDescriptor` values.
+Expose root-relative file operations to an agent by passing the sandbox as the agent's `sandbox` member. Rust adds the sandbox's tools to the run and runs each tool call against the sandbox. The agent uses the sandbox but never closes it; your application does. The same operations are methods of `Sandbox` (`read_file(path)`, `write_file(path, content)`, `edit_file(path, target)`, `delete(path)`, `list()`, `glob()`, `grep(query)`, `execute(command)`) when your own code needs them.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest, SandboxToolsRequest, ProviderKind
+from ish import Agent, Sandbox
 
-sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./my-repo"))
-request = AgentRunRequest(
-    agent_name="repository_helper",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    user_prompt="List files in the repository.",
-    tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
-)
-print(client.agent_run(request, AgentHandlers()).content)
+sandbox = Sandbox(root_dir=".")
+agent = Agent(name="repository_helper", model="openai:gpt-4o-mini", sandbox=sandbox)
+print(agent.run("List files in the repository.").content)
 sandbox.close()
 ```
 
@@ -54,19 +49,11 @@ sandbox.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Sandbox } from "ish-harness";
+import { Agent, Sandbox } from "ish-harness";
 
-const sandbox = Sandbox.create(
-  client,
-  { root_dir: "./my-repo" },
-);
-const response = client.agentRun({
-  agent_name: "repository_helper",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  user_prompt: "List files in the repository.",
-  tools: sandbox.agentTools({}).tools,
-}, {});
-console.log(response.content);
+const sandbox = new Sandbox({ root_dir: "." });
+const agent = new Agent({ name: "repository_helper", model: "openai:gpt-4o-mini", sandbox });
+console.log(agent.run("List files in the repository.").content);
 sandbox.close();
 ```
 
@@ -74,54 +61,42 @@ sandbox.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, Sandbox, SandboxCreateRequest, SandboxToolsRequest};
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Sandbox};
 
-let sandbox = Sandbox::create(&client, SandboxCreateRequest { root_dir: Some("./my-repo".into()), ..Default::default() })?;
-let tools = sandbox.agent_tools(SandboxToolsRequest::default())?.tools;
-let request = AgentRunRequest {
-    agent_name: Some("repository_helper".into()),
-    model: Some(ModelConfig { provider: Some("openai_chat".into()), name: Some("gpt-4o-mini".into()), ..Default::default() }),
-    user_prompt: Some("List files in the repository.".into()),
-    tools,
-    ..Default::default()
-};
-let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content.unwrap_or_default());
-sandbox.close()?;
+fn main() -> Result<(), Error> {
+    let sandbox = Sandbox::new().root_dir(".");
+    let agent = Agent::new().name("repository_helper").model("openai:gpt-4o-mini").sandbox(&sandbox);
+    println!("{}", agent.run("List files in the repository.")?.content);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
+package main
+
 import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./my-repo")})
-if err != nil {
-	panic(err)
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-defer sandbox.Close()
 
-listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
-if err != nil {
-	panic(err)
-}
-tools := listed.Tools
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:  new("repository_helper"),
-	Model:      &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	UserPrompt: new("List files in the repository."),
-	Tools:      tools,
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-if response.Content != nil {
-	fmt.Println(*response.Content)
+func main() {
+	sandbox := &ish.Sandbox{RootDir: new(".")}
+	defer sandbox.Close()
+
+	agent := ish.Agent{Name: new("repository_helper"), Model: "openai:gpt-4o-mini", Sandbox: sandbox}
+	fmt.Println(must(agent.Run("List files in the repository.")).Content)
 }
 ```
 
@@ -129,19 +104,11 @@ if response.Content != nil {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./my-repo" });
-var tools = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
-var response = client.AgentRun(new AgentRunRequest
-{
-    AgentName = "repository_helper",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "List files in the repository.",
-    Tools = tools,
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+using var sandbox = new Sandbox { RootDir = "." };
+var agent = new Agent { Name = "repository_helper", Model = "openai:gpt-4o-mini", Sandbox = sandbox };
+Console.WriteLine(agent.Run("List files in the repository.").Content);
 ```
 
 </TabItem>
@@ -149,16 +116,10 @@ Console.WriteLine(response.Content);
 
 ```java
 import io.github.ishharness.*;
-import java.util.List;
 
-try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./my-repo"))) {
-  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).getTools();
-  var request = new AgentRunRequest()
-      .withAgentName("repository_helper")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withUserPrompt("List files in the repository.")
-      .withTools(tools);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
+try (var sandbox = new Sandbox().withRootDir(".")) {
+  var agent = new Agent().withName("repository_helper").withModel("openai:gpt-4o-mini").withSandbox(sandbox);
+  System.out.println(agent.run("List files in the repository.").getContent());
 }
 ```
 
@@ -167,28 +128,29 @@ try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir
 
 The filesystem tool catalog includes `read_file`, `write_file`, `edit_file`,
 `delete`, `ls`, `glob`, `grep`, and `execute` operations. Review the exposed paths and
-attach a `PermissionsManager` before running against sensitive directories.
+check them with `Permissions` before running against sensitive directories.
 
 :::warning[Path confinement is not process isolation]
 The workspace root limits ISH's filesystem tools; it does not restrict an
-arbitrary shell command or other code running in your process. Use the kernel
-isolation helpers for commands that need an OS boundary, and keep permissions
-and tool exposure scoped to the task.
+arbitrary shell command or other code running in your process. Use kernel
+isolation for commands that need an OS boundary, and keep permissions and tool
+exposure scoped to the task.
 :::
 
 ## Kernel-backed process isolation
 
-Execute commands with the available OS sandbox backend: `Sandbox.execute_process`
-(`executeProcess` / `ExecuteProcess`) with the `kernel_isolation` request member
-set to true, in every SDK. `Sandbox.kernel_isolation_backend()` (`getKernelIsolationBackend()` in Java) names the backend
-the host provides. Create the sandbox with `kernel_isolation` set to true to run
-its `execute` command, and the `execute` tool, under the same isolation.
+Execute commands with the available OS sandbox backend: build the sandbox with
+its `kernel_isolation` member set to true, in every SDK, and its `execute`
+method and the agent's `execute` tool run under that isolation.
+`kernel_isolation_backend` in Python and TypeScript
+(`KernelIsolationBackend()` in Go and C#, `kernelIsolationBackend()` in Java,
+`kernel_isolation_backend()` in Rust) names the backend the host provides.
 
 - The current backend restricts writes and defaults to no network, but permits
   reads from the host filesystem. It is not a secret-isolation boundary.
-- Passing `network` true enables general network access for that command. It
-  does not apply a hostname allowlist; the domain check is only a separate
-  decision helper.
+- Setting the `network` member (or the `network` option of one `execute` call)
+  to true enables general network access. It does not apply a hostname
+  allowlist; the domain check is only a separate decision helper.
 - For untrusted code that needs restricted egress, use a container or VM
   network policy that blocks direct access and routes traffic through a
   controlled egress gateway. Use a minimal filesystem as well.
@@ -197,17 +159,11 @@ its `execute` command, and the `execute` tool, under the same isolation.
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Sandbox, SandboxCreateRequest, SandboxProcessExecuteRequest
+from ish import Sandbox
 
-sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
-print("Backend:", sandbox.kernel_isolation_backend())
-execution = sandbox.execute_process(SandboxProcessExecuteRequest(
-    command="ls -la",
-    timeout_ms=30_000,
-    network=False,
-    kernel_isolation=True,
-))
-print(execution.stdout)
+sandbox = Sandbox(root_dir=".", kernel_isolation=True)
+print("Backend:", sandbox.kernel_isolation_backend)
+print(sandbox.execute("ls -la", timeout=30.0))
 sandbox.close()
 ```
 
@@ -217,18 +173,9 @@ sandbox.close()
 ```typescript
 import { Sandbox } from "ish-harness";
 
-const sandbox = Sandbox.create(
-  client,
-  { root_dir: "./workspace" },
-);
-console.log("Backend:", sandbox.kernelIsolationBackend());
-const execution = sandbox.executeProcess({
-  command: "ls -la",
-  timeout_ms: 30_000,
-  network: false,
-  kernel_isolation: true,
-});
-console.log(execution.stdout);
+const sandbox = new Sandbox({ root_dir: ".", kernel_isolation: true });
+console.log("Backend:", sandbox.kernel_isolation_backend);
+console.log(sandbox.execute("ls -la", { timeout: 30 }));
 sandbox.close();
 ```
 
@@ -236,45 +183,46 @@ sandbox.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{Sandbox, SandboxCreateRequest, SandboxProcessExecuteRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::SandboxExecuteRequest;
+use ish_harness::Sandbox;
 
-let sandbox = Sandbox::create(&client, SandboxCreateRequest { root_dir: Some("./workspace".into()), ..Default::default() })?;
-println!("Backend: {:?}", sandbox.kernel_isolation_backend());
-let execution = sandbox.execute_process(SandboxProcessExecuteRequest {
-    command: Some("ls -la".into()),
-    timeout_ms: Some(30_000),
-    network: Some(false),
-    kernel_isolation: Some(true),
-    ..Default::default()
-})?;
-println!("{}", execution.stdout.unwrap_or_default());
-sandbox.close()?;
+fn main() -> Result<(), Error> {
+    let sandbox = Sandbox::new().root_dir(".").kernel_isolation(true);
+    println!("Backend: {:?}", sandbox.kernel_isolation_backend());
+    println!("{}", sandbox.execute_with("ls -la", SandboxExecuteRequest::new().timeout(30.0))?);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
-if err != nil {
-	panic(err)
-}
-defer sandbox.Close()
+package main
 
-if backend := sandbox.KernelIsolationBackend(); backend != nil {
-	fmt.Println("Backend:", *backend)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-execution, err := sandbox.ExecuteProcess(ish.SandboxProcessExecuteRequest{
-	Command:         new("ls -la"),
-	TimeoutMs:       new(int64(30_000)),
-	Network:         new(false),
-	KernelIsolation: new(true),
-})
-if err != nil {
-	panic(err)
-}
-if execution.Stdout != nil {
-	fmt.Println(*execution.Stdout)
+
+func main() {
+	sandbox := &ish.Sandbox{RootDir: new("."), KernelIsolation: true}
+	defer sandbox.Close()
+
+	if backend := must(sandbox.KernelIsolationBackend()); backend != nil {
+		fmt.Println("Backend:", *backend)
+	}
+	fmt.Println(must(sandbox.ExecuteWith("ls -la", types.SandboxExecuteRequest{Timeout: new(30.0)})))
 }
 ```
 
@@ -284,16 +232,9 @@ if execution.Stdout != nil {
 ```csharp
 using Ish.Harness;
 
-using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./workspace" });
+using var sandbox = new Sandbox { RootDir = ".", KernelIsolation = true };
 Console.WriteLine($"Backend: {sandbox.KernelIsolationBackend()}");
-var execution = sandbox.ExecuteProcess(new SandboxProcessExecuteRequest
-{
-    Command = "ls -la",
-    TimeoutMs = 30_000,
-    Network = false,
-    KernelIsolation = true,
-});
-Console.WriteLine(execution.Stdout);
+Console.WriteLine(sandbox.Execute("ls -la", timeout: 30));
 ```
 
 </TabItem>
@@ -301,15 +242,11 @@ Console.WriteLine(execution.Stdout);
 
 ```java
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"))) {
-  System.out.println("Backend: " + sandbox.getKernelIsolationBackend());
-  var execution = sandbox.executeProcess(new SandboxProcessExecuteRequest()
-      .withCommand("ls -la")
-      .withTimeoutMs(30_000L)
-      .withNetwork(false)
-      .withKernelIsolation(true));
-  System.out.println(execution.getStdout());
+try (var sandbox = new Sandbox().withRootDir(".").withKernelIsolation(true)) {
+  System.out.println("Backend: " + sandbox.kernelIsolationBackend());
+  System.out.println(sandbox.execute("ls -la", new SandboxExecuteRequest().withTimeout(30.0)));
 }
 ```
 
@@ -321,53 +258,66 @@ target deployment host and combine process sandboxing with explicit path rules
 and authorization checks. See [Sandboxes](../integrations/sandboxes) for WASI
 module execution and capability assessment.
 
-## `sandbox.eval_expression` (`eval_code`)
+## `CodeEvaluator.eval`
 
-The shared deterministic evaluator is available as `client.sandbox_eval_expression`
-(`sandboxEvalExpression` / `SandboxEvalExpression`), as `Sandbox.evaluate_expression`,
-and as `CodeEvaluator.eval_code`. It accepts a `code` string and returns an
-`output` string. An agent can call it as the `eval_code` tool from
-`CodeEvaluator.agent_tools`.
+The shared deterministic evaluator is the static `CodeEvaluator.eval(code)`
+(`CodeEvaluator.Eval` in Go and C#, `CodeEvaluator::eval` in Rust). It takes a
+`code` string and returns the output string. An agent built with a `sandbox`
+member gets code evaluation as a tool.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SandboxEvalExpressionRequest
+from ish import CodeEvaluator
 
-result = client.sandbox_eval_expression(SandboxEvalExpressionRequest(code="sum([x**2 for x in range(1, 11)])"))
-print(result.output)
+print(CodeEvaluator.eval("sum([x**2 for x in range(1, 11)])"))
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-const result = client.sandboxEvalExpression({ code: "sum([x**2 for x in range(1, 11)])" });
-console.log(result.output);
+import { CodeEvaluator } from "ish-harness";
+
+console.log(CodeEvaluator.eval("sum([x**2 for x in range(1, 11)])"));
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::SandboxEvalExpressionRequest;
+use ish_harness::errors::Error;
+use ish_harness::CodeEvaluator;
 
-let result = client.sandbox_eval_expression(SandboxEvalExpressionRequest {
-    code: Some("sum([x**2 for x in range(1, 11)])".into()),
-})?;
-println!("{}", result.output.unwrap_or_default());
+fn main() -> Result<(), Error> {
+    println!("{}", CodeEvaluator::eval("sum([x**2 for x in range(1, 11)])")?);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-result, err := client.SandboxEvalExpression(ish.SandboxEvalExpressionRequest{Code: new("sum([x**2 for x in range(1, 11)])")})
-if err != nil {
-	panic(err)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-fmt.Println(*result.Output)
+
+func main() {
+	fmt.Println(must(ish.CodeEvaluator.Eval("sum([x**2 for x in range(1, 11)])")))
+}
 ```
 
 </TabItem>
@@ -376,18 +326,16 @@ fmt.Println(*result.Output)
 ```csharp
 using Ish.Harness;
 
-var result = client.SandboxEvalExpression(new SandboxEvalExpressionRequest { Code = "sum([x**2 for x in range(1, 11)])" });
-Console.WriteLine(result.Output);
+Console.WriteLine(CodeEvaluator.Eval("sum([x**2 for x in range(1, 11)])"));
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.SandboxEvalExpressionRequest;
+import io.github.ishharness.CodeEvaluator;
 
-var result = client.sandboxEvalExpression(new SandboxEvalExpressionRequest().withCode("sum([x**2 for x in range(1, 11)])"));
-System.out.println(result.getOutput());
+System.out.println(CodeEvaluator.eval("sum([x**2 for x in range(1, 11)])"));
 ```
 
 </TabItem>

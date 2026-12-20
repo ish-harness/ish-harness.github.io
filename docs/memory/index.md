@@ -15,82 +15,84 @@ ISH has two memory horizons plus working context:
   replies, and tool calls/results for one `session_id`. With a persistence
   store, that dialogue is saved in the database's `session_messages` table.
 - **Long-term memory** is scoped knowledge an agent can recall across
-  conversations through [`MemoryStore`](./scoped-memory).
-- **Working context** ([`ContextStore`](../context)) holds mutable values and
+  conversations through [`Memory`](./scoped-memory).
+- **Working context** ([`Context`](../context)) holds mutable values and
   documents shared during a task.
 
 Context and long-term memory are in-memory by default; to keep them after the
-process exits, pass a persistence store and namespace.
-[AgentsMdMemory](./repository-memory) reads repository instructions from
+process exits, pass a `Persistence` object and a namespace.
+[AgentsMd](./repository-memory) reads repository instructions from
 `AGENTS.md` and can write recorded pitfalls to that file.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import MemoryCreateRequest, MemoryGetRequest, MemoryStore, MemoryStoreRequest
+from ish import Memory
 
-mem = MemoryStore.create(client, MemoryCreateRequest())
-mem.store(MemoryStoreRequest(key="deployment_review", content="Check migrations before rollout", scope="agent"))
-print(mem.get(MemoryGetRequest(key="deployment_review", scope="agent")).value)
-mem.close()
+mem = Memory()
+mem.store("deployment_review", "Check migrations before rollout", scope="agent")
+print(mem.get("deployment_review", scope="agent"))
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, MemoryStore } from "ish-harness";
+import { Memory } from "ish-harness";
 
-const client = IshClient.open({});
-const mem = MemoryStore.create(client, {});
-mem.store({ key: "deployment_review", content: "Check migrations before rollout", scope: "agent" });
-console.log(mem.get({ key: "deployment_review", scope: "agent" }).value);
-mem.close();
-client.close();
+const mem = new Memory();
+mem.store("deployment_review", "Check migrations before rollout", { scope: "agent" });
+console.log(mem.get("deployment_review", { scope: "agent" }));
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{MemoryCreateRequest, MemoryGetRequest, MemoryStore, MemoryStoreRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::{MemoryGetRequest, MemoryStoreRequest};
+use ish_harness::Memory;
 
-let mem = MemoryStore::create(&client, MemoryCreateRequest::default())?;
-mem.store(MemoryStoreRequest {
-    key: Some("deployment_review".into()),
-    content: Some("Check migrations before rollout".into()),
-    scope: Some("agent".into()),
-    ..Default::default()
-})?;
-let found = mem.get(MemoryGetRequest {
-    key: Some("deployment_review".into()),
-    scope: Some("agent".into()),
-    ..Default::default()
-})?;
-println!("{:?}", found.value);
-mem.close()?;
+fn main() -> Result<(), Error> {
+    let mem = Memory::new();
+    mem.store_with("deployment_review", "Check migrations before rollout", MemoryStoreRequest::new().scope("agent"))?;
+    println!("{:?}", mem.get_with("deployment_review", MemoryGetRequest::new().scope("agent"))?);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-mem, err := ish.MemoryStore{}.Create(client, ish.MemoryCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer mem.Close()
+package main
 
-key, content, scope := "deployment_review", "Check migrations before rollout", "agent"
-if err := mem.Store(ish.MemoryStoreRequest{Key: &key, Content: &content, Scope: &scope}); err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-found, err := mem.Get(ish.MemoryGetRequest{Key: &key, Scope: &scope})
-if err != nil {
-	panic(err)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
 }
-fmt.Println(*found.Value)
+
+func main() {
+	mem := &ish.Memory{}
+	check(mem.StoreWith("deployment_review", "Check migrations before rollout", types.MemoryStoreRequest{Scope: new("agent")}))
+	fmt.Println(must(mem.GetWith("deployment_review", types.MemoryGetRequest{Scope: "agent"})))
+}
 ```
 
   </TabItem>
@@ -99,23 +101,24 @@ fmt.Println(*found.Value)
 ```csharp
 using Ish.Harness;
 
-using var mem = MemoryStore.Create(client, new MemoryCreateRequest());
-mem.Store(new MemoryStoreRequest { Key = "deployment_review", Content = "Check migrations before rollout", Scope = "agent" });
-Console.WriteLine(mem.Get(new MemoryGetRequest { Key = "deployment_review", Scope = "agent" }).Value);
+var mem = new Memory();
+mem.Store("deployment_review", "Check migrations before rollout", scope: "agent");
+Console.WriteLine(mem.Get("deployment_review", scope: "agent"));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.MemoryCreateRequest;
-import io.github.ishharness.MemoryGetRequest;
-import io.github.ishharness.MemoryStore;
-import io.github.ishharness.MemoryStoreRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-try (var mem = MemoryStore.create(client, new MemoryCreateRequest())) {
-  mem.store(new MemoryStoreRequest().withKey("deployment_review").withContent("Check migrations before rollout").withScope("agent"));
-  System.out.println(mem.get(new MemoryGetRequest().withKey("deployment_review").withScope("agent")).getValue());
+public final class MemoryBasics {
+  public static void main(String[] args) throws Exception {
+    var mem = new Memory();
+    mem.store("deployment_review", "Check migrations before rollout", new MemoryStoreRequest().withScope("agent"));
+    System.out.println(mem.get("deployment_review", new MemoryGetRequest().withScope("agent")));
+  }
 }
 ```
 
@@ -124,8 +127,8 @@ try (var mem = MemoryStore.create(client, new MemoryCreateRequest())) {
 
 ## Opt into durable memory
 
-To store memory in a SQLite database, create a persistence store with a database
-file path and pass its handle to the memory store in `MemoryCreateRequest`. For
+To store memory in a SQLite database, build a `Persistence` object with a
+database file path and pass it as the `persistence` member of `Memory`. For
 example, this writes memory to `./data/agent-state.sqlite3`; the file and its
 parent directory are created by the SQLite persistence layer as needed:
 
@@ -133,105 +136,66 @@ parent directory are created by the SQLite persistence layer as needed:
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import MemoryCreateRequest, MemoryStore, MemoryStoreRequest, PersistenceCreateRequest, PersistenceStore
+from ish import Memory, Persistence
 
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/agent-state.sqlite3"))
-memory = MemoryStore.create(
-    client,
-    MemoryCreateRequest(
-        persistence_handle=store.handle_id(),
-        namespace="deployment-reviewer",
-        default_scope="agent",
-    ),
-)
-try:
-    memory.store(MemoryStoreRequest(key="deployment_review", content="Check migrations before rollout"))
-finally:
-    memory.close()
-    store.close()
+store = Persistence(path="./data/agent-state.sqlite3")
+memory = Memory(persistence=store, namespace="deployment-reviewer", default_scope="agent")
+memory.store("deployment_review", "Check migrations before rollout")
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, MemoryStore, PersistenceStore } from "ish-harness";
+import { Memory, Persistence } from "ish-harness";
 
-const client = IshClient.open({});
-const store = PersistenceStore.create(client, { path: "./data/agent-state.sqlite3" });
-const memory = MemoryStore.create(client, {
-  persistence_handle: store.handleId(),
-  namespace: "deployment-reviewer",
-  default_scope: "agent",
-});
-try {
-  memory.store({ key: "deployment_review", content: "Check migrations before rollout" });
-} finally {
-  memory.close();
-  store.close();
-  client.close();
-}
+const store = new Persistence({ path: "./data/agent-state.sqlite3" });
+const memory = new Memory({ persistence: store, namespace: "deployment-reviewer", default_scope: "agent" });
+memory.store("deployment_review", "Check migrations before rollout");
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{MemoryCreateRequest, MemoryStore, MemoryStoreRequest, PersistenceCreateRequest, PersistenceStore};
+use ish_harness::errors::Error;
+use ish_harness::{Memory, Persistence};
 
-let store = PersistenceStore::create(
-    &client,
-    PersistenceCreateRequest {
-        path: Some("./data/agent-state.sqlite3".into()),
-        ..Default::default()
-    },
-)?;
-let memory = MemoryStore::create(
-    &client,
-    MemoryCreateRequest {
-        persistence_handle: Some(store.handle_id()?.to_string()),
-        namespace: Some("deployment-reviewer".into()),
-        default_scope: Some("agent".into()),
-    },
-)?;
-memory.store(MemoryStoreRequest {
-    key: Some("deployment_review".into()),
-    content: Some("Check migrations before rollout".into()),
-    ..Default::default()
-})?;
-memory.close()?;
-store.close()?;
+fn main() -> Result<(), Error> {
+    let store = Persistence::new().path("./data/agent-state.sqlite3");
+    let memory = Memory::new().persistence(&store).namespace("deployment-reviewer").default_scope("agent");
+    memory.store("deployment_review", "Check migrations before rollout")?;
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-path := "./data/agent-state.sqlite3"
-store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: &path})
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+package main
 
-handle, err := store.HandleID()
-if err != nil {
-	panic(err)
-}
-namespace, scope := "deployment-reviewer", "agent"
-memory, err := ish.MemoryStore{}.Create(client, ish.MemoryCreateRequest{
-	PersistenceHandle: &handle,
-	Namespace:         &namespace,
-	DefaultScope:      &scope,
-})
-if err != nil {
-	panic(err)
-}
-defer memory.Close()
+import (
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
 
-key, content := "deployment_review", "Check migrations before rollout"
-if err := memory.Store(ish.MemoryStoreRequest{Key: &key, Content: &content}); err != nil {
-	panic(err)
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	store := &ish.Persistence{Path: "./data/agent-state.sqlite3"}
+	memory := &ish.Memory{Persistence: store, Namespace: new("deployment-reviewer"), DefaultScope: new("agent")}
+	check(memory.Store("deployment_review", "Check migrations before rollout"))
 }
 ```
 
@@ -241,40 +205,31 @@ if err := memory.Store(ish.MemoryStoreRequest{Key: &key, Content: &content}); er
 ```csharp
 using Ish.Harness;
 
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/agent-state.sqlite3" });
-using var memory = MemoryStore.Create(client, new MemoryCreateRequest
-{
-    PersistenceHandle = store.HandleId(),
-    Namespace = "deployment-reviewer",
-    DefaultScope = "agent",
-});
-memory.Store(new MemoryStoreRequest { Key = "deployment_review", Content = "Check migrations before rollout" });
+var store = new Persistence { Path = "./data/agent-state.sqlite3" };
+var memory = new Memory { Persistence = store, Namespace = "deployment-reviewer", DefaultScope = "agent" };
+memory.Store("deployment_review", "Check migrations before rollout");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.MemoryCreateRequest;
-import io.github.ishharness.MemoryStore;
-import io.github.ishharness.MemoryStoreRequest;
-import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceStore;
+import io.github.ishharness.*;
 
-try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/agent-state.sqlite3"));
-     var memory = MemoryStore.create(client, new MemoryCreateRequest()
-         .withPersistenceHandle(store.handleId())
-         .withNamespace("deployment-reviewer")
-         .withDefaultScope("agent"))) {
-  memory.store(new MemoryStoreRequest().withKey("deployment_review").withContent("Check migrations before rollout"));
+public final class DurableMemory {
+  public static void main(String[] args) throws Exception {
+    var store = new Persistence().withPath("./data/agent-state.sqlite3");
+    var memory = new Memory().withPersistence(store).withNamespace("deployment-reviewer").withDefaultScope("agent");
+    memory.store("deployment_review", "Check migrations before rollout");
+  }
 }
 ```
 
   </TabItem>
 </Tabs>
 
-On a later process start, open the same database file and recreate the memory
-store with the same namespace to load the saved entries. The SQLite table is
+On a later process start, open the same database file and recreate the
+`Memory` with the same namespace to load the saved entries. The SQLite table is
 `app_records`; memory records use collection `memory_entries` and are keyed by
 namespace, scope, and entry key. A `StorageConnector` writes the same logical
 collection and keys to the database table or key space implemented by your
@@ -285,25 +240,26 @@ to classify entries within that agent's memory. User IDs may be part of a
 namespace when the application needs per-user isolation, but user-scoped memory
 is not required by the store.
 
-In every SDK the durable store is the same request: `MemoryCreateRequest` with
-`persistence_handle` (the handle of the `PersistenceStore`), `namespace` and
-`default_scope`. The handle comes from `store.handle_id()` (`handleId()` in
-TypeScript, `HandleId()` in C#, `HandleID()` in Go, `handleId()` in Java).
-Pass the same handle in the `persistence_handle` member of the agent request
-to save conversation messages in the same database.
+In every SDK the durable store is built from the same three members:
+`persistence` (the `Persistence` object), `namespace` and `default_scope`
+(`Persistence`, `Namespace`, `DefaultScope` in Go and C#; `withPersistence`,
+`withNamespace`, `withDefaultScope` in Java). Pass the same `Persistence`
+object as the agent's `persistence` member to save conversation messages in the
+same database.
 
 In-memory is still the default. Merely setting a namespace does
-not write to a database; a persistence store is required. Choose a namespace
+not write to a database; a `Persistence` object is required. Choose a namespace
 that matches the knowledge owner, such as one agent or project. Add a tenant or
 user boundary when your application requires that isolation.
 
 ## Agent-managed memory
 
-Give an agent a `MemoryStore`'s prompt block (a compact list of available
-memory keys) and its tools to recall or save entries. Long-term memory is then
-agent-managed during ordinary runs: the agent can recall relevant entries and
-save useful, reusable knowledge through `persist_memory`, without the user
-calling `MemoryStore.store()` for every interaction.
+Pass a `Memory` as the agent's `memory` member and Rust gives the agent the
+memory prompt block (a compact list of available memory keys) and its tools to
+recall or save entries. Long-term memory is then agent-managed during ordinary
+runs: the agent can recall relevant entries and save useful, reusable knowledge
+through `persist_memory`, without the user calling `Memory.store()` for every
+interaction.
 
 The application chooses the memory owner, namespace, persistence backend, and
 any applicable instructions or approval rules. This is an explicit memory-tool
@@ -315,12 +271,12 @@ Whether the model saves a particular fact depends on its instructions and
 response; tool availability does not guarantee that every useful fact will be
 stored. See [Agent Memory Tools](./scoped-memory#agent-memory-tools).
 
-- **`MemoryStore`** keeps entries by scope and key. By default it is
-  process-local; with a persistence store and namespace it reloads and saves
+- **`Memory`** keeps entries by scope and key. By default it is
+  process-local; with a `Persistence` object and namespace it reloads and saves
   entries through the shared Rust persistence engine. Scope separates kinds of
   knowledge within an agent's memory; the namespace separates agents, projects,
   or tenants.
-- **`AgentsMdMemory`** loads repository guidance from an `AGENTS.md` file.
+- **`AgentsMd`** loads repository guidance from an `AGENTS.md` file.
   `append_pitfall` writes deduplicated lessons to that file; ordinary appended
   notes remain in memory for the lifetime of the store.
 
@@ -336,19 +292,19 @@ flowchart LR
 
 ## Choosing the Right Store
 
-Unlike [`ContextStore`](../context), which manages shared task state, rooted
+Unlike [`Context`](../context), which manages shared task state, rooted
 artifact files, and relevance-ranked document search,
-`MemoryStore` and `AgentsMdMemory` focus on cross-turn recall and repository
+`Memory` and `AgentsMd` focus on cross-turn recall and repository
 conventions:
 
 | Need | Use | What it contains | Current persistence |
 | --- | --- | --- | --- |
-| Continue short-term dialogue | [Session history](./conversation-history) (`session_id` + persistence store) | User, assistant, and tool messages | SQLite `session_messages` table or configured `StorageConnector` when both are supplied |
-| Share working context | [`ContextStore`](../context) | Blackboard values and indexed documents | In memory by default; optionally SQLite `app_records` / `context_entries` or the connector's equivalent collection |
-| Recall long-term agent knowledge | `MemoryStore` | Searchable notes by scope and key | In memory by default; optionally SQLite `app_records` / `memory_entries` or the connector's equivalent collection |
-| Load project rules and record pitfalls | `AgentsMdMemory` | Repository instructions and pitfalls | `AGENTS.md` on disk; ordinary appended notes are process-local |
+| Continue short-term dialogue | [Session history](./conversation-history) (`session_id` + `Persistence` on the `Agent`) | User, assistant, and tool messages | SQLite `session_messages` table or configured `StorageConnector` when both are supplied |
+| Share working context | [`Context`](../context) | Blackboard values and indexed documents | In memory by default; optionally SQLite `app_records` / `context_entries` or the connector's equivalent collection |
+| Recall long-term agent knowledge | `Memory` | Searchable notes by scope and key | In memory by default; optionally SQLite `app_records` / `memory_entries` or the connector's equivalent collection |
+| Load project rules and record pitfalls | `AgentsMd` | Repository instructions and pitfalls | `AGENTS.md` on disk; ordinary appended notes are process-local |
 
-Do not store raw credentials or secrets in `MemoryStore` or `AGENTS.md`, and
+Do not store raw credentials or secrets in `Memory` or `AGENTS.md`, and
 treat recalled memories as hints that should be verified against current task
 inputs before mutating external systems.
 
@@ -360,8 +316,8 @@ inputs before mutating external systems.
 ## What is written to the database
 
 With SQLite persistence configured, ISH saves run details and conversation
-messages. It also saves `ContextStore` and `MemoryStore` entries when you pass
-them the persistence store and a namespace. Those stores are in memory by
+messages. It also saves `Context` and `Memory` entries when you pass
+them the `Persistence` object and a namespace. Those stores are in memory by
 default.
 
 With a `StorageConnector`, ISH sends the same

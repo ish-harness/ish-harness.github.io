@@ -30,88 +30,55 @@ that value. It needs an `OPENAI_API_KEY`.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextSetRequest,
-    ContextStore, IshClient, ModelConfig, ProviderKind,
-)
+from ish import Agent, Context
 
-client = IshClient.open(ClientOptions())
-with ContextStore.create(client, ContextCreateRequest()) as context:
-    context.set(ContextSetRequest(key="case_status", value="under_review", author="host"))
-    request = AgentRunRequest(
-        agent_name="reviewer",
-        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-        instructions="Summarize the active case status from context.",
-        user_prompt="What is the current case status?",
-        context_handle=context.handle_id(),
-    )
-    response = client.agent_run(request, AgentHandlers())
-    print(response.content)
-client.close()
+context = Context()
+context.set("case_status", "under_review", author="host")
+agent = Agent(
+    name="reviewer",
+    model="openai:gpt-4o-mini",
+    instructions="Summarize the active case status from context.",
+    context=context,
+)
+print(agent.run("What is the current case status?").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { AgentHandlers, ContextStore, IshClient } from "ish-harness";
+import { Agent, Context } from "ish-harness";
 
-const client = IshClient.open({});
-const context = ContextStore.create(client, {});
-try {
-  context.set({ key: "case_status", value: "under_review", author: "host" });
-  const response = client.agentRun(
-    {
-      agent_name: "reviewer",
-      model: { provider: "openai_chat", name: "gpt-4o-mini" },
-      instructions: "Summarize the active case status from context.",
-      user_prompt: "What is the current case status?",
-      context_handle: context.handleId(),
-    },
-    new AgentHandlers(),
-  );
-  console.log(response.content);
-} finally {
-  context.close();
-  client.close();
-}
+const context = new Context();
+context.set("case_status", "under_review", { author: "host" });
+const agent = new Agent({
+  name: "reviewer",
+  model: "openai:gpt-4o-mini",
+  instructions: "Summarize the active case status from context.",
+  context,
+});
+console.log(agent.run("What is the current case status?").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, ContextCreateRequest, ContextSetRequest,
-    ContextStore, Error, IshClient, ModelConfig,
-};
-use serde_json::Value;
+use ish_harness::errors::Error;
+use ish_harness::types::ContextSetRequest;
+use ish_harness::{Agent, Context};
+use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let context = ContextStore::create(&client, ContextCreateRequest::default())?;
-    context.set(ContextSetRequest {
-        key: Some("case_status".into()),
-        value: Some(Value::String("under_review".into())),
-        author: Some("host".into()),
-        ..Default::default()
-    })?;
-    let request = AgentRunRequest {
-        agent_name: Some("reviewer".into()),
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        instructions: Some("Summarize the active case status from context.".into()),
-        user_prompt: Some("What is the current case status?".into()),
-        context_handle: Some(context.handle_id()?.to_string()),
-        ..Default::default()
-    };
-    let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content.unwrap_or_default());
-    context.close()?;
-    client.close()
+    let context = Context::new();
+    context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("host"))?;
+    let agent = Agent::new()
+        .name("reviewer")
+        .model("openai:gpt-4o-mini")
+        .instructions("Summarize the active case status from context.")
+        .context(&context);
+    println!("{}", agent.run("What is the current case status?")?.content);
+    Ok(())
 }
 ```
 
@@ -125,42 +92,25 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func main() {
-	client, err := ish.NewIshClient(ish.ClientOptions{})
+	context := &ish.Context{}
+	if _, err := context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "host"}); err != nil {
+		panic(err)
+	}
+	agent := ish.Agent{
+		Name:         new("reviewer"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Summarize the active case status from context."),
+		Context:      context,
+	}
+	result, err := agent.Run("What is the current case status?")
 	if err != nil {
 		panic(err)
 	}
-	defer client.Close()
-
-	store, err := ish.ContextStore{}.Create(client, ish.ContextCreateRequest{})
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-	if _, err := store.Set(ish.ContextSetRequest{Key: new("case_status"), Value: "under_review", Author: new("host")}); err != nil {
-		panic(err)
-	}
-
-	handle, err := store.HandleID()
-	if err != nil {
-		panic(err)
-	}
-	response, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName: new("reviewer"),
-		Model: &ish.ModelConfig{
-			Provider: new(ish.ProviderKindOpenaiChat),
-			Name:     new("gpt-4o-mini"),
-		},
-		Instructions:  new("Summarize the active case status from context."),
-		UserPrompt:    new("What is the current case status?"),
-		ContextHandle: &handle,
-	}, ish.AgentHandlers{}, nil)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(*response.Content)
+	fmt.Println(result.Content)
 }
 ```
 
@@ -168,60 +118,38 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
-using var context = ContextStore.Create(client, new ContextCreateRequest());
-context.Set(new ContextSetRequest
+var context = new Context();
+context.Set("case_status", "under_review", author: "host");
+var agent = new Agent
 {
-    Key = "case_status",
-    Value = JsonSerializer.SerializeToElement("under_review"),
-    Author = "host",
-});
-var request = new AgentRunRequest
-{
-    AgentName = "reviewer",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Name = "reviewer",
+    Model = "openai:gpt-4o-mini",
     Instructions = "Summarize the active case status from context.",
-    UserPrompt = "What is the current case status?",
-    ContextHandle = context.HandleId(),
+    Context = context,
 };
-var response = client.AgentRun(request, new AgentHandlers());
-Console.WriteLine(response.Content);
+Console.WriteLine(agent.Run("What is the current case status?").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.node.TextNode;
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.ContextCreateRequest;
-import io.github.ishharness.ContextSetRequest;
-import io.github.ishharness.ContextStore;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Context;
+import io.github.ishharness.types.ContextSetRequest;
 
 public final class Overview {
   public static void main(String[] args) throws Exception {
-    try (IshClient client = IshClient.open(new ClientOptions());
-        ContextStore context = ContextStore.create(client, new ContextCreateRequest())) {
-      context.set(new ContextSetRequest()
-          .withKey("case_status")
-          .withValue(TextNode.valueOf("under_review"))
-          .withAuthor("host"));
-      var response = client.agentRun(new AgentRunRequest()
-          .withAgentName("reviewer")
-          .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-          .withInstructions("Summarize the active case status from context.")
-          .withUserPrompt("What is the current case status?")
-          .withContextHandle(context.handleId()), new AgentHandlers(), null);
-      System.out.println(response.getContent());
-    }
+    var context = new Context();
+    context.set("case_status", "under_review", new ContextSetRequest().withAuthor("host"));
+    var agent = new Agent()
+        .withName("reviewer")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Summarize the active case status from context.")
+        .withContext(context);
+    System.out.println(agent.run("What is the current case status?").getContent());
   }
 }
 ```
@@ -234,14 +162,15 @@ public final class Overview {
 ISH is a runtime for building tool-using agents and durable workflows. It gives
 your application two ways to run work:
 
-- **Agents** (`agent_run` on the client) let a model choose tools as it works through a request.
-- **Durable workflows** (`DurableWorkflow` in every SDK) run steps and branches
+- **Agents** (`Agent` and its `run` method) let a model choose tools as it works through a request.
+- **Durable workflows** (`Workflow` in every SDK) run steps and branches
   that your application defines.
 
 Both use the same Rust runtime and persistence engine. All six SDKs are
-generated from one description of the Rust core and have the same public API: an
-explicit `IshClient`, one typed request and one typed response per operation, a
-blocking and an async form of every call, and Rust's own error in every failure.
+generated from one description of the Rust core and have the same public API:
+plain values built from their members with no client to open, positional
+required members and named optional ones, bare results, a blocking and an async
+form where a call can wait, and Rust's own error in every failure.
 The Python, TypeScript, Go, C#, and Java SDKs call the core through one stable C
 ABI (4.0); the Rust SDK links it in process. Each SDK bridges host callbacks,
 transports, and resource lifetimes.
@@ -285,7 +214,7 @@ standalone `ish-server` binary.
 
 | Use | When | Who decides the next action? |
 | --- | --- | --- |
-| [Agent](./primitives/agents) (`agent_run`) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
+| [Agent](./primitives/agents) (`Agent.run`) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
 | [Durable workflow](./workflows) | The process has known steps, branches, approvals, or replay requirements | Your workflow definition |
 
 These are complementary: a workflow step can call an agent, and an agent can
@@ -331,10 +260,10 @@ These terms describe separate kinds of information an agent may use:
   and tool calls/results for one session. A persistence store plus a stable
   session ID writes it to the database. See [Short-Term Dialogue](./memory/conversation-history).
 - **Working context** is short-term task state that tools or collaborating
-  agents can read and update. `ContextStore` keeps JSON values and documents;
+  agents can read and update. `Context` keeps JSON values and documents;
   persistence is opt-in. See [Context](./context).
 - **Long-term memory** is searchable information intended to be recalled in
-  later conversations. `MemoryStore` is in memory by default and can be saved
+  later conversations. `Memory` is in memory by default and can be saved
   to a database with persistence enabled. See [Memory](./memory).
 - **Persistence store** is the configured SQLite database file or a
   `StorageConnector` that writes records to a database or service your

@@ -7,412 +7,39 @@ sidebar_position: 4
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-# Custom Storage Connectors (`StorageConnector`)
+# Custom Storage Connectors
 
 A storage connector lets an application keep ISH records in a database or service
-it already operates. You provide one `StorageHandler` that answers a request for
-each storage operation: reading, writing, searching, conditionally updating, and
-deleting records. ISH applies the same persistence rules regardless of which
-database stores those records. ISH does not bundle a driver for PostgreSQL, SQL
-Server, Redis, or another external database.
+it already operates. You provide one plain storage function that answers a
+request for each storage operation: reading, writing, searching, conditionally
+updating, and deleting records. ISH applies the same persistence rules
+regardless of which database stores those records. ISH does not bundle a driver
+for PostgreSQL, SQL Server, Redis, or another external database.
 
-The example below keeps the records in memory. A real connector answers the same
-requests from its database. Rust sends each request with an `op` member
-(`get`, `put`, `put_if`, `scan` or `query`, `delete`); dispatch on `op`.
+Open a connector with `Persistence.connect`, called on the class. It returns a `Persistence` value backed by your function instead of SQLite:
 
-<Tabs groupId="language" queryString>
-  <TabItem value="python" label="Python" default>
-
-```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest, PersistenceOpenConnectorRequest, ProviderKind, StorageHandler, WalMode
-
-records = {}
-
-
-def handle(request, cancellation):
-    key = (request.collection, getattr(request, "key", None))
-    if request.op == "get":
-        return records.get(key)
-    if request.op == "put":
-        records[key] = request.record
-        return None
-    if request.op == "put_if":
-        current = records.get(key)
-        if request.expected_revision is None and current is not None:
-            return False
-        if request.expected_revision is not None and (current is None or current.get("revision") != request.expected_revision):
-            return False
-        records[key] = request.record
-        return True
-    if request.op == "scan":
-        return [record for (collection, _), record in sorted(records.items()) if collection == request.collection]
-    return records.pop(key, None) is not None  # delete
-
-
-store = client.open_persistence_connector(
-    PersistenceOpenConnectorRequest(mode=WalMode.DISK_SYNC, scan_mode=True),
-    StorageHandler.blocking(handle),
-)
-response = client.agent_run(
-    AgentRunRequest(
-        agent_name="audited_assistant",
-        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-        persistence_handle=store.handle_id(),
-        user_prompt="Summarize today's deployment checklist.",
-    ),
-    AgentHandlers(),
-)
-store.flush(PersistenceFlushRequest())
-print(response.content, len(records))
-store.close()
+```text
+Persistence.connect(storage, storage_close=None, **options)
 ```
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+- `storage` is your storage function. Rust calls it with one request per
+  operation, a JSON object with an `op` member (`get`, `put`, `put_if`, `scan`
+  or `query`, `delete`), and the function returns the answer as plain JSON.
+  Dispatch on `op`.
+- `storage_close` is an optional function that Rust calls once when the store
+  is closed.
+- The options are `mode`, `capacity`, `overflow_policy`, `scan_mode`,
+  `connector_methods`, and `workflow_adapter`, with the same meaning as on
+  `Persistence`.
 
-```typescript
-import { StorageHandler } from "ish-harness";
-
-type Record_ = { op: string; collection: string; key: string; record: { revision?: number }; expected_revision?: number | null };
-const records = new Map<string, { revision?: number }>();
-
-const handler = StorageHandler.blocking((request) => {
-  const r = request as unknown as Record_;
-  const key = `${r.collection}/${r.key}`;
-  switch (r.op) {
-    case "get":
-      return records.get(key) ?? null;
-    case "put":
-      records.set(key, r.record);
-      return null;
-    case "put_if": {
-      const current = records.get(key);
-      if (r.expected_revision == null ? current !== undefined : current?.revision !== r.expected_revision) return false;
-      records.set(key, r.record);
-      return true;
-    }
-    case "scan":
-      return [...records].filter(([k]) => k.startsWith(`${r.collection}/`)).map(([, record]) => record);
-    default:
-      return records.delete(key);
-  }
-});
-
-const store = client.openPersistenceConnector({ mode: "DiskSync", scan_mode: true }, handler);
-const response = client.agentRun(
-  {
-    agent_name: "audited_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    persistence_handle: store.handleId(),
-    user_prompt: "Summarize today's deployment checklist.",
-  },
-  {},
-);
-store.flush({});
-console.log(response.content, records.size);
-store.close();
-```
-
-  </TabItem>
-  <TabItem value="rust" label="Rust">
-
-```rust
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, PersistenceFlushRequest};
-use ish_harness::{PersistenceOpenConnectorRequest, StorageHandler, StorageRequest};
-use serde_json::{json, Value};
-
-let records: Arc<Mutex<BTreeMap<(String, String), Value>>> = Arc::default();
-let shared = records.clone();
-let slot = |collection: Option<String>, key: Option<String>| (collection.unwrap_or_default(), key.unwrap_or_default());
-let handler = StorageHandler::blocking(move |request, _cancel| {
-    let mut records = shared.lock().unwrap();
-    Ok(match request {
-        StorageRequest::StorageGet(r) => records
-            .get(&slot(r.collection, r.key))
-            .cloned()
-            .unwrap_or(Value::Null),
-        StorageRequest::StoragePut(r) => {
-            records.insert(slot(r.collection, r.key), json!(r.record));
-            Value::Null
-        }
-        StorageRequest::StoragePutIf(r) => {
-            let slot = slot(r.collection, r.key);
-            let current = records.get(&slot).and_then(|record| record["revision"].as_i64());
-            if records.contains_key(&slot) != r.expected_revision.is_some() || current != r.expected_revision {
-                Value::Bool(false)
-            } else {
-                records.insert(slot, json!(r.record));
-                Value::Bool(true)
-            }
-        }
-        StorageRequest::StorageScan(r) => {
-            let collection = r.collection.unwrap_or_default();
-            Value::Array(
-                records
-                    .iter()
-                    .filter(|((c, _), _)| *c == collection)
-                    .map(|(_, record)| record.clone())
-                    .collect(),
-            )
-        }
-        StorageRequest::StorageDelete(r) => {
-            Value::Bool(records.remove(&slot(r.collection, r.key)).is_some())
-        }
-        _ => Value::Null,
-    })
-});
-
-let store = client.open_persistence_connector(
-    PersistenceOpenConnectorRequest {
-        mode: Some("DiskSync".into()),
-        scan_mode: Some(true),
-        ..Default::default()
-    },
-    handler,
-    None,
-)?;
-let response = client.agent_run(
-    AgentRunRequest {
-        agent_name: Some("audited_assistant".into()),
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        persistence_handle: Some(store.handle_id()?.to_string()),
-        user_prompt: Some("Summarize today's deployment checklist.".into()),
-        ..Default::default()
-    },
-    AgentHandlers::default(),
-    None,
-)?;
-store.flush(PersistenceFlushRequest::default())?;
-println!("{} {}", response.content.unwrap_or_default(), records.lock().unwrap().len());
-store.close()?;
-```
-
-  </TabItem>
-  <TabItem value="go" label="Go">
-
-```go
-var mu sync.Mutex
-records := map[string]*ish.StorageRecord{}
-text := func(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-slot := func(collection, key *string) string { return text(collection) + "/" + text(key) }
-
-handler := ish.StorageHandler{}.Blocking(func(request ish.StorageRequest, cancellation *ish.Cancellation) (any, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	switch r := request.(type) {
-	case ish.StorageGet:
-		if record, ok := records[slot(r.Collection, r.Key)]; ok {
-			return record, nil
-		}
-		return nil, nil
-	case ish.StoragePut:
-		records[slot(r.Collection, r.Key)] = r.Record
-		return nil, nil
-	case ish.StoragePutIf:
-		current, exists := records[slot(r.Collection, r.Key)]
-		if r.ExpectedRevision == nil && exists {
-			return false, nil
-		}
-		if r.ExpectedRevision != nil && (!exists || current.Revision == nil || *current.Revision != *r.ExpectedRevision) {
-			return false, nil
-		}
-		records[slot(r.Collection, r.Key)] = r.Record
-		return true, nil
-	case ish.StorageScan:
-		matches := []any{}
-		for key, record := range records {
-			if strings.HasPrefix(key, text(r.Collection)+"/") {
-				matches = append(matches, record)
-			}
-		}
-		return matches, nil
-	case ish.StorageDelete:
-		_, exists := records[slot(r.Collection, r.Key)]
-		delete(records, slot(r.Collection, r.Key))
-		return exists, nil
-	}
-	return nil, nil
-})
-
-store, err := client.OpenPersistenceConnector(ish.PersistenceOpenConnectorRequest{
-	Mode:     new(ish.WalModeDiskSync),
-	ScanMode: new(true),
-}, handler, nil)
-if err != nil {
-	panic(err)
-}
-defer store.Close()
-handle, err := store.HandleID()
-if err != nil {
-	panic(err)
-}
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:         new("audited_assistant"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	PersistenceHandle: &handle,
-	UserPrompt:        new("Summarize today's deployment checklist."),
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-if _, err := store.Flush(ish.PersistenceFlushRequest{}); err != nil {
-	panic(err)
-}
-fmt.Println(*response.Content, len(records))
-```
-
-  </TabItem>
-  <TabItem value="csharp" label="C#">
-
-```csharp
-using System.Text.Json;
-using Ish.Harness;
-
-var records = new Dictionary<string, StorageRecord?>();
-var gate = new object();
-
-var handler = StorageHandler.Blocking((request, cancellationToken) =>
-{
-    lock (gate)
-    {
-        switch (request)
-        {
-            case StorageGet get:
-                return JsonSerializer.SerializeToElement(records.GetValueOrDefault($"{get.Collection}/{get.Key}"));
-            case StoragePut put:
-                records[$"{put.Collection}/{put.Key}"] = put.Record;
-                return JsonSerializer.SerializeToElement<object?>(null);
-            case StoragePutIf putIf:
-            {
-                var slot = $"{putIf.Collection}/{putIf.Key}";
-                var exists = records.TryGetValue(slot, out var current);
-                var stale = putIf.ExpectedRevision is null
-                    ? exists
-                    : !exists || current!.Revision != putIf.ExpectedRevision;
-                if (!stale) records[slot] = putIf.Record;
-                return JsonSerializer.SerializeToElement(!stale);
-            }
-            case StorageScan scan:
-                return JsonSerializer.SerializeToElement(records
-                    .Where(entry => entry.Key.StartsWith($"{scan.Collection}/"))
-                    .Select(entry => entry.Value));
-            case StorageDelete delete:
-                return JsonSerializer.SerializeToElement(records.Remove($"{delete.Collection}/{delete.Key}"));
-            default:
-                return JsonSerializer.SerializeToElement<object?>(null);
-        }
-    }
-});
-
-using var store = client.OpenPersistenceConnector(
-    new PersistenceOpenConnectorRequest { Mode = WalMode.DiskSync, ScanMode = true },
-    handler);
-var response = client.AgentRun(new AgentRunRequest
-{
-    AgentName = "audited_assistant",
-    Model = new ModelConfig { Provider = ProviderKind.OpenaiChat, Name = "gpt-4o-mini" },
-    PersistenceHandle = store.HandleId(),
-    UserPrompt = "Summarize today's deployment checklist.",
-}, new AgentHandlers());
-store.Flush(new PersistenceFlushRequest());
-Console.WriteLine($"{response.Content} {records.Count}");
-```
-
-  </TabItem>
-  <TabItem value="java" label="Java">
-
-```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
-import io.github.ishharness.PersistenceFlushRequest;
-import io.github.ishharness.PersistenceOpenConnectorRequest;
-import io.github.ishharness.WalMode;
-import io.github.ishharness.StorageDelete;
-import io.github.ishharness.StorageGet;
-import io.github.ishharness.StorageHandler;
-import io.github.ishharness.StoragePut;
-import io.github.ishharness.StoragePutIf;
-import io.github.ishharness.StorageScan;
-import io.github.ishharness.StorageRecord;
-import java.util.ArrayList;
-import java.util.Map;
-import java.util.TreeMap;
-
-var mapper = new ObjectMapper();
-Map<String, StorageRecord> records = new TreeMap<>();
-
-var handler = StorageHandler.blocking((request, cancel) -> {
-  synchronized (records) {
-    if (request instanceof StorageGet get) {
-      var record = records.get(get.getCollection() + "/" + get.getKey());
-      return record == null ? mapper.nullNode() : mapper.valueToTree(record);
-    }
-    if (request instanceof StoragePut put) {
-      records.put(put.getCollection() + "/" + put.getKey(), put.getRecord());
-      return mapper.nullNode();
-    }
-    if (request instanceof StoragePutIf putIf) {
-      var slot = putIf.getCollection() + "/" + putIf.getKey();
-      var current = records.get(slot);
-      boolean stale = putIf.getExpectedRevision() == null
-          ? current != null
-          : current == null || !putIf.getExpectedRevision().equals(current.getRevision());
-      if (!stale) {
-        records.put(slot, putIf.getRecord());
-      }
-      return mapper.valueToTree(!stale);
-    }
-    if (request instanceof StorageScan scan) {
-      var matches = new ArrayList<StorageRecord>();
-      records.forEach((slot, record) -> {
-        if (slot.startsWith(scan.getCollection() + "/")) {
-          matches.add(record);
-        }
-      });
-      return mapper.valueToTree(matches);
-    }
-    if (request instanceof StorageDelete delete) {
-      return mapper.valueToTree(records.remove(delete.getCollection() + "/" + delete.getKey()) != null);
-    }
-    return mapper.nullNode();
-  }
-});
-
-try (var store = client.openPersistenceConnector(
-    new PersistenceOpenConnectorRequest().withMode(WalMode.DISK_SYNC).withScanMode(true),
-    handler)) {
-  var response = client.agentRun(new AgentRunRequest()
-      .withAgentName("audited_assistant")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withPersistenceHandle(store.handleId())
-      .withUserPrompt("Summarize today's deployment checklist."), new AgentHandlers(), null);
-  store.flush(new PersistenceFlushRequest());
-  System.out.println(response.getContent() + " " + records.size());
-}
-```
-
-  </TabItem>
-</Tabs>
+A real connector answers each request from its database; the contract below
+lists every request and the answer Rust expects.
 
 ## Connector contract
 
 Answer the storage operations for the logical collections used by the runtime.
 Records are JSON objects and keys are opaque strings. Rust sends one request per
-operation, and your handler returns the response as plain JSON:
+operation, and your storage function returns the response as plain JSON:
 
 | `op` | Request members | Return |
 | --- | --- | --- |
@@ -423,10 +50,10 @@ operation, and your handler returns the response as plain JSON:
 | `query` | `collection`, `filters`, `order_by`, `descending`, `limit` | The matching records, as an array |
 | `delete` | `collection`, `key` | `true` when a record was removed |
 
-Open the connector with `scan_mode` set (as above) when it only implements `scan`:
+Open the connector with `scan_mode` set when it only implements `scan`:
 Rust then never sends `query` and applies the filters, ordering, and limit to the
 records your `scan` returns. Without `scan_mode`, implement `query` as well.
-`connector_methods` lets the host declare which operations it implements
+`connector_methods` lets the application declare which operations it implements
 (`get`, `put`, `put_if`, `delete`, and `query` or `scan`); Rust then chooses scan
 mode itself and refuses a connector that lacks a required operation with the
 same error in every SDK.
@@ -443,20 +70,16 @@ Use a transaction or the database's compare-and-set primitive. Do not implement 
 
 ## Register a connector
 
-`open_persistence_connector(request, storage_handler, close_handler)`
-(`openPersistenceConnector`, `OpenPersistenceConnector`) takes a
-`PersistenceOpenConnectorRequest` (`mode`, `capacity`, `overflow_policy`,
-`scan_mode`, `connector_methods`, `workflow_adapter`), your storage handler, and an optional
-`StorageCloseHandler`. It returns a `PersistenceStore`, whose handle agents,
-durable workflows, approval snapshots, and saved run progress use through the
-same persistence rules as SQLite.
+`Persistence.connect` takes your storage function, an optional close function,
+and the connector options (`mode`, `capacity`, `overflow_policy`, `scan_mode`,
+`connector_methods`, `workflow_adapter`). The `Persistence` value it returns is
+used like any other: pass it to an `Agent` as its `persistence` member, or to
+`ApprovalSession` and `SideEffect`. Approval snapshots, saved run progress, and
+recorded external actions then follow the same persistence rules as SQLite.
 
-The connector must be safe for concurrent calls. Build the handler with
-`StorageHandler.blocking(...)` for a blocking connector or
-`StorageHandler.asynchronous(...)` for one that awaits a database driver (use the
-`_async` form of the call with asynchronous handlers). Close the persistence
-store when its users are finished; this releases the native callback
-registration and invokes the close handler once.
+The connector must be safe for concurrent calls. Close the `Persistence` value
+when its users are finished; this releases the native callback registration and
+calls the close function once.
 
 ## PostgreSQL with `pg`
 
@@ -472,10 +95,11 @@ CREATE TABLE ish_records (
 );
 ```
 
+The function below answers the contract from a `pg` pool. It is written as a
+factory that takes the pool and returns the storage function.
+
 {/* ish:no-run: needs a PostgreSQL server and a connection pool */}
 ```typescript
-import { StorageHandler } from "ish-harness";
-
 // The shape of the `pg` Pool used here; a `pg` Pool satisfies it.
 interface Pool {
   query(text: string, values?: unknown[]): Promise<{ rows: { record: Record<string, unknown> }[]; rowCount: number | null }>;
@@ -493,8 +117,8 @@ type Request = {
   limit?: number | null;
 };
 
-export function postgresHandler(pool: Pool): StorageHandler {
-  return StorageHandler.asynchronous(async (request) => {
+export function postgresStorage(pool: Pool) {
+  return async (request: Record<string, unknown>) => {
     const r = request as unknown as Request;
     switch (r.op) {
       case "get": {
@@ -552,7 +176,7 @@ export function postgresHandler(pool: Pool): StorageHandler {
         return deleted.rowCount === 1;
       }
     }
-  });
+  };
 }
 ```
 
@@ -614,7 +238,7 @@ For insertion, use `SET key json NX` and map a nil reply to `false`. Implement `
 
 ## Choosing SQLite or a connector
 
-The built-in SQLite backend (`PersistenceStore.create` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
+The built-in SQLite backend (`Persistence` with a `path` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
 storage connector when an existing external database or connection pool should
 own persistence records.
 

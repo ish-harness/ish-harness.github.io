@@ -16,23 +16,20 @@ The integration layer connects agents to external models, tools, sandboxes, dura
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore, WalMode, ProviderKind
-from ish import Sandbox, SandboxCreateRequest, SandboxToolsRequest
+from ish import Agent, Persistence, Sandbox
 
-sandbox = Sandbox.create(client, SandboxCreateRequest(root_dir="./workspace"))
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.db", mode=WalMode.DISK_SYNC))
-request = AgentRunRequest(
-    agent_name="workspace_assistant",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
+sandbox = Sandbox(root_dir="./workspace")
+persistence = Persistence(path="./data/traces.db")
+agent = Agent(
+    name="workspace_assistant",
+    model="openai:gpt-4o-mini",
     instructions="Inspect workspace files and summarize changes.",
-    user_prompt="List files in the workspace.",
-    tools=sandbox.agent_tools(SandboxToolsRequest()).tools,
-    persistence_handle=store.handle_id(),
+    sandbox=sandbox,
+    persistence=persistence,
     max_turns=4,
 )
-response = client.agent_run(request, AgentHandlers())
-print(response.content)
-store.close()
+print(agent.run("List files in the workspace.").content)
+persistence.close()
 sandbox.close()
 ```
 
@@ -40,28 +37,20 @@ sandbox.close()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { AgentHandlers, PersistenceStore, Sandbox } from "ish-harness";
+import { Agent, Persistence, Sandbox } from "ish-harness";
 
-const sandbox = Sandbox.create(
-  client,
-  { root_dir: "./workspace" },
-);
-const store = PersistenceStore.create(
-  client,
-  { path: "./data/traces.db", mode: "DiskSync" },
-);
-const handlers = new AgentHandlers();
-const response = client.agentRun({
-  agent_name: "workspace_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+const sandbox = new Sandbox({ root_dir: "./workspace" });
+const persistence = new Persistence({ path: "./data/traces.db" });
+const agent = new Agent({
+  name: "workspace_assistant",
+  model: "openai:gpt-4o-mini",
   instructions: "Inspect workspace files and summarize changes.",
-  user_prompt: "List files in the workspace.",
-  tools: sandbox.agentTools({}).tools,
-  persistence_handle: store.handleId(),
+  sandbox,
+  persistence,
   max_turns: 4,
-}, handlers);
-console.log(response.content);
-store.close();
+});
+console.log(agent.run("List files in the workspace.").content);
+persistence.close();
 sandbox.close();
 ```
 
@@ -69,29 +58,19 @@ sandbox.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore};
-use ish_harness::{Sandbox, SandboxCreateRequest, SandboxToolsRequest};
+use ish_harness::{Agent, Persistence, Sandbox};
 
-let sandbox = Sandbox::create(&client, SandboxCreateRequest { root_dir: Some("./workspace".into()), ..Default::default() })?;
-let store = PersistenceStore::create(&client, PersistenceCreateRequest {
-    path: Some("./data/traces.db".into()),
-    mode: Some("DiskSync".into()),
-    ..Default::default()
-})?;
-let tools = sandbox.agent_tools(SandboxToolsRequest::default())?.tools;
-let request = AgentRunRequest {
-    agent_name: Some("workspace_assistant".into()),
-    model: Some(ModelConfig { provider: Some("openai_chat".into()), name: Some("gpt-4o-mini".into()), ..Default::default() }),
-    instructions: Some("Inspect workspace files and summarize changes.".into()),
-    user_prompt: Some("List files in the workspace.".into()),
-    tools,
-    persistence_handle: Some(store.handle_id()?.to_string()),
-    max_turns: Some(4),
-    ..Default::default()
-};
-let response = client.agent_run(request, AgentHandlers::default(), None)?;
-println!("{}", response.content.unwrap_or_default());
-store.close()?;
+let sandbox = Sandbox::new().root_dir("./workspace");
+let persistence = Persistence::new().path("./data/traces.db");
+let agent = Agent::new()
+    .name("workspace_assistant")
+    .model("openai:gpt-4o-mini")
+    .instructions("Inspect workspace files and summarize changes.")
+    .sandbox(&sandbox)
+    .persistence(&persistence)
+    .max_turns(4);
+println!("{}", agent.run("List files in the workspace.")?.content);
+persistence.close()?;
 sandbox.close()?;
 ```
 
@@ -105,66 +84,44 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox, err := ish.Sandbox{}.Create(client, ish.SandboxCreateRequest{RootDir: new("./workspace")})
-if err != nil {
-	panic(err)
-}
+sandbox := &ish.Sandbox{RootDir: new("./workspace")}
 defer sandbox.Close()
-store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{
-	Path: new("./data/traces.db"),
-	Mode: new(ish.WalModeDiskSync),
-})
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+persistence := &ish.Persistence{Path: "./data/traces.db"}
+defer persistence.Close()
 
-listed, err := sandbox.AgentTools(ish.SandboxToolsRequest{})
+agent := ish.Agent{
+	Name:         new("workspace_assistant"),
+	Model:        "openai:gpt-4o-mini",
+	Instructions: new("Inspect workspace files and summarize changes."),
+	Sandbox:      sandbox,
+	Persistence:  persistence,
+	MaxTurns:     new(4),
+}
+result, err := agent.Run("List files in the workspace.")
 if err != nil {
 	panic(err)
 }
-tools := listed.Tools
-handle, err := store.HandleID()
-if err != nil {
-	panic(err)
-}
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:         new("workspace_assistant"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	Instructions:      new("Inspect workspace files and summarize changes."),
-	UserPrompt:        new("List files in the workspace."),
-	Tools:             tools,
-	PersistenceHandle: &handle,
-	MaxTurns:          new(int64(4)),
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(*response.Content)
+fmt.Println(result.Content)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var sandbox = Sandbox.Create(client, new SandboxCreateRequest { RootDir = "./workspace" });
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/traces.db", Mode = "DiskSync" });
-var listed = sandbox.AgentTools(new SandboxToolsRequest()).Tools;
-var tools = listed;
-var response = client.AgentRun(new AgentRunRequest
+using var sandbox = new Sandbox { RootDir = "./workspace" };
+using var persistence = new Persistence { Path = "./data/traces.db" };
+var agent = new Agent
 {
-    AgentName = "workspace_assistant",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Name = "workspace_assistant",
+    Model = "openai:gpt-4o-mini",
     Instructions = "Inspect workspace files and summarize changes.",
-    UserPrompt = "List files in the workspace.",
-    Tools = tools,
-    PersistenceHandle = store.HandleId(),
+    Sandbox = sandbox,
+    Persistence = persistence,
     MaxTurns = 4,
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+};
+Console.WriteLine(agent.Run("List files in the workspace.").Content);
 ```
 
 </TabItem>
@@ -172,22 +129,17 @@ Console.WriteLine(response.Content);
 
 ```java
 import io.github.ishharness.*;
-import java.util.List;
 
-try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir("./workspace"));
-     var store = PersistenceStore.create(client, new PersistenceCreateRequest()
-         .withPath("./data/traces.db")
-         .withMode(WalMode.DISK_SYNC))) {
-  List<ToolDescriptor> tools = sandbox.agentTools(new SandboxToolsRequest()).getTools();
-  var request = new AgentRunRequest()
-      .withAgentName("workspace_assistant")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
+try (var sandbox = new Sandbox().withRootDir("./workspace");
+     var persistence = new Persistence().withPath("./data/traces.db")) {
+  var agent = new Agent()
+      .withName("workspace_assistant")
+      .withModel("openai:gpt-4o-mini")
       .withInstructions("Inspect workspace files and summarize changes.")
-      .withUserPrompt("List files in the workspace.")
-      .withTools(tools)
-      .withPersistenceHandle(store.handleId())
-      .withMaxTurns(4L);
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
+      .withSandbox(sandbox)
+      .withPersistence(persistence)
+      .withMaxTurns(4);
+  System.out.println(agent.run("List files in the workspace.").getContent());
 }
 ```
 
@@ -196,14 +148,14 @@ try (var sandbox = Sandbox.create(client, new SandboxCreateRequest().withRootDir
 
 | Integration | Purpose | Link |
 | :--- | :--- | :--- |
-| Models | OpenAI-compatible, Anthropic, Gemini, host model callbacks, and `model.decide` | [Model Providers](./models) |
+| Models | Model strings and `ModelConfig` for OpenAI-compatible, Anthropic, and Gemini providers, host model functions, `Model.generate`, and `Decisions.decide` | [Model Providers](./models) |
 | Protocols | MCP, A2A, ACP, and AG-UI event streaming | [Protocol Stack](./protocols/) |
 | Sandboxes | Local workspace sandboxes, kernel isolation, WASI, and path permissions | [Sandboxes](./sandboxes) |
 | Persistence | SQLite WAL, execution logs, snapshots, and enterprise SQL | [Persistence](../persistence/) |
-| HTTP server and Control Plane | Host-native agent HTTP adapters, shared policy validation, and the optional control plane (in-process `ControlPlaneServer` or `ish-server`) | [HTTP Server](./server), [Control Plane](./control-plane) |
+| HTTP server and Control Plane | The agent HTTP server (`HttpServer`), its shared Rust request checks, and the optional control plane (in-process `ControlPlaneServer` or `ish-server`) | [HTTP Server](./server), [Control Plane](./control-plane) |
 
 ## Unified runtime integration
 
-In every SDK, `Sandbox.agent_tools` returns ready-made tool descriptors bound to the sandbox handle, and Rust runs each tool's operation. The example above puts them in the run's `tools` and attaches the persistence store with `persistence_handle`.
+Objects are members of the agent. In every SDK, `sandbox` gives the agent the sandbox's file and process tools, bound to that sandbox, and Rust runs each tool's operation against it. `persistence` records the run's traces and spans in the store. The agent uses both objects without closing them; close each one when you are done with it.
 
-Persistence is configured separately and attached to a run by its handle. See [Sandboxes](./sandboxes) and [SQLite WAL](../persistence/sqlite-wal) for full setup details.
+See [Sandboxes](./sandboxes) and [SQLite WAL](../persistence/sqlite-wal) for full setup details.
