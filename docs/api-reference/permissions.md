@@ -12,76 +12,66 @@ import TabItem from '@theme/TabItem';
 
 The SDKs expose four policy helpers:
 
-- **Path permissions** with `PermissionsManager`.
-- **Data access and redaction policies** with `DataPlanePolicy`.
-- **Hostname allowlist decisions** with the `security.check_domain`
-  operation: `client.security_check_domain(...)` in every SDK
-  (`SecurityCheckDomain` in Go and C#, `securityCheckDomain` in TypeScript and
-  Java).
+- **Path permissions** with `Permissions`.
+- **Data access and redaction policies** with `DataPolicy`.
+- **Hostname allowlist decisions** with the static `Security.check_domain`
+  method (`Security.checkDomain` in TypeScript and Java, `Security.CheckDomain`
+  in Go and C#).
 - **Credential tokenization** with `SecretMasker` in every SDK, which issues
   `[SECRET:...]` references.
 
 These APIs do not automatically intercept arbitrary network or filesystem calls
 inside custom application code.
 
-## Path permissions (`PermissionsManager`)
+## Path permissions (`Permissions`)
 
-`PermissionsManager.create(client, request)` takes a `default_mode` and an
-ordered list of `PermissionRule` items (`paths`, `operations`, `mode`).
-`explain(...)` answers whether an operation on a path is allowed and why;
-`check_file_tool(...)`, `explain_file_tool(...)`, and `check_tool_call(...)` decide
-for a named file tool or a proposed tool call, and `describe(...)` returns the
-configured rules. See [Deterministic guardrails](../interceptors/guardrails#filesystem-permission-decisions)
+`Permissions` is built from a `default_mode` and an ordered list of
+`PermissionRule` items (`paths`, `operations`, `mode`).
+`check(path, operation=...)` answers whether an operation on a path is allowed
+and why; `check_file_tool(tool_name, path)` and
+`check_tool_call(tool_name, input_payload)` return the decision for a named
+file tool or a proposed tool call, and `describe()` returns the configured
+rules. See [Deterministic guardrails](../interceptors/guardrails#filesystem-permission-decisions)
 for a complete example in all six SDKs.
 
-## Data-plane policy (`DataPlanePolicy`)
+## Data-plane policy (`DataPolicy`)
 
-`DataPlanePolicy` restricts `$DATA:` / `$SOURCE_DATA:` cross-tool transfers and
-can mask secrets or PII in handled payloads:
+`DataPolicy` restricts `$DATA:` / `$SOURCE_DATA:` cross-tool transfers and
+can mask secrets or PII in handled payloads. `check(source_tool, target_tool)`
+returns the decision for one transfer; `sanitize(payload)`, `describe()` and
+`payload_length(payload)` cover the rest of the policy:
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, DataPlanePolicy, DataPolicyCheckRequest, DataPolicyCreateRequest
-from ish import ModelConfig, RegisterAccessRule, ProviderKind
+from ish import Agent, DataPolicy
 
-policy = DataPlanePolicy.create(
-    client,
-    DataPolicyCreateRequest(
-        rules=[
-            RegisterAccessRule(
-                agent_pattern="public_*",
-                source_tool_pattern="*",
-                target_tool_pattern="private_*",
-                mode="deny",
-            )
-        ],
-        default_mode="allow",
-        mask_secrets=True,
-    ),
+policy = DataPolicy(
+    rules=[
+        {
+            "agent_pattern": "public_*",
+            "source_tool_pattern": "*",
+            "target_tool_pattern": "private_*",
+            "mode": "deny",
+        }
+    ],
+    default_mode="allow",
+    mask_secrets=True,
 )
-check = DataPolicyCheckRequest(agent_name="public_worker", source_tool="read_logs", target_tool="private_sink")
-print("Allowed:", policy.check(check).allowed)
+print("Decision:", policy.check("read_logs", "private_sink", agent_name="public_worker"))
 
-request = AgentRunRequest(
-    agent_name="reviewer",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    user_prompt="Review the latest logs.",
-    data_policy_handle=policy.handle_id(),
-)
-print(client.agent_run(request, AgentHandlers()).content)
-policy.close()
+agent = Agent(name="reviewer", model="openai:gpt-4o-mini", data_policy=policy)
+print(agent.run("Review the latest logs.").content)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DataPlanePolicy, IshClient } from "ish-harness";
+import { Agent, DataPolicy } from "ish-harness";
 
-const client = IshClient.open({});
-const policy = DataPlanePolicy.create(client, {
+const policy = new DataPolicy({
   rules: [
     {
       agent_pattern: "public_*",
@@ -93,109 +83,79 @@ const policy = DataPlanePolicy.create(client, {
   default_mode: "allow",
   mask_secrets: true,
 });
-console.log("Allowed:", policy.check({ agent_name: "public_worker", source_tool: "read_logs", target_tool: "private_sink" }).allowed);
+console.log("Decision:", policy.check("read_logs", "private_sink", { agent_name: "public_worker" }));
 
-const response = client.agentRun(
-  {
-    agent_name: "reviewer",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    user_prompt: "Review the latest logs.",
-    data_policy_handle: policy.handleId(),
-  },
-  {},
-);
-console.log(response.content);
-policy.close();
-client.close();
+const agent = new Agent({ name: "reviewer", model: "openai:gpt-4o-mini", data_policy: policy });
+console.log(agent.run("Review the latest logs.").content);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, DataPlanePolicy, DataPolicyCheckRequest, DataPolicyCreateRequest};
-use ish_harness::{ModelConfig, RegisterAccessRule};
+use ish_harness::errors::Error;
+use ish_harness::types::{DataPolicyEngineCheckRequest, RegisterAccessRule};
+use ish_harness::{Agent, DataPolicy};
 
-let policy = DataPlanePolicy::create(
-    &client,
-    DataPolicyCreateRequest {
-        rules: Some(vec![RegisterAccessRule {
-            agent_pattern: Some("public_*".into()),
-            source_tool_pattern: Some("*".into()),
-            target_tool_pattern: Some("private_*".into()),
-            mode: Some("deny".into()),
-        }]),
-        default_mode: Some("allow".into()),
-        mask_secrets: Some(true),
-        ..Default::default()
-    },
-)?;
-let check = policy.check(DataPolicyCheckRequest {
-    agent_name: Some("public_worker".into()),
-    source_tool: Some("read_logs".into()),
-    target_tool: Some("private_sink".into()),
-    ..Default::default()
-})?;
-println!("Allowed: {:?}", check.allowed);
+fn main() -> Result<(), Error> {
+    let policy = DataPolicy::new()
+        .rules([RegisterAccessRule::new()
+            .agent_pattern("public_*")
+            .source_tool_pattern("*")
+            .target_tool_pattern("private_*")
+            .mode("deny")])
+        .default_mode("allow")
+        .mask_secrets(true);
+    let decision = policy.check_with(
+        "read_logs",
+        "private_sink",
+        DataPolicyEngineCheckRequest::new().agent_name("public_worker"),
+    )?;
+    println!("Decision: {decision:?}");
 
-let request = AgentRunRequest {
-    agent_name: Some("reviewer".into()),
-    model: Some(ModelConfig {
-        provider: Some("openai_chat".into()),
-        name: Some("gpt-4o-mini".into()),
-        ..Default::default()
-    }),
-    user_prompt: Some("Review the latest logs.".into()),
-    data_policy_handle: Some(policy.handle_id()?.to_string()),
-    ..Default::default()
-};
-println!("{}", client.agent_run(request, AgentHandlers::default(), None)?.content.unwrap_or_default());
-policy.close()?;
+    let agent = Agent::new().name("reviewer").model("openai:gpt-4o-mini").data_policy(&policy);
+    println!("{}", agent.run("Review the latest logs.")?.content);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-policy, err := ish.DataPlanePolicy{}.Create(client, ish.DataPolicyCreateRequest{
-	Rules: []ish.RegisterAccessRule{{
-		AgentPattern:      new("public_*"),
-		SourceToolPattern: new("*"),
-		TargetToolPattern: new("private_*"),
-		Mode:              new("deny"),
-	}},
-	DefaultMode: new("allow"),
-	MaskSecrets: new(true),
-})
-if err != nil {
-	panic(err)
-}
-defer policy.Close()
-check, err := policy.Check(ish.DataPolicyCheckRequest{
-	AgentName:  new("public_worker"),
-	SourceTool: new("read_logs"),
-	TargetTool: new("private_sink"),
-})
-if err != nil {
-	panic(err)
-}
-fmt.Println("Allowed:", *check.Allowed)
+package main
 
-handle, err := policy.HandleID()
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:        new("reviewer"),
-	Model:            &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	UserPrompt:       new("Review the latest logs."),
-	DataPolicyHandle: &handle,
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-if response.Content != nil {
-	fmt.Println(*response.Content)
+
+func main() {
+	policy := &ish.DataPolicy{
+		Rules: []types.RegisterAccessRule{{
+			AgentPattern:      "public_*",
+			SourceToolPattern: "*",
+			TargetToolPattern: new("private_*"),
+			Mode:              "deny",
+		}},
+		DefaultMode: new("allow"),
+		MaskSecrets: true,
+	}
+	decision := must(policy.CheckWith("read_logs", "private_sink",
+		types.DataPolicyEngineCheckRequest{AgentName: new("public_worker")}))
+	fmt.Println("Decision:", decision)
+
+	agent := ish.Agent{Name: new("reviewer"), Model: "openai:gpt-4o-mini", DataPolicy: policy}
+	fmt.Println(must(agent.Run("Review the latest logs.")).Content)
 }
 ```
 
@@ -204,8 +164,9 @@ if response.Content != nil {
 
 ```csharp
 using Ish.Harness;
+using Ish.Harness.Types;
 
-using var policy = DataPlanePolicy.Create(client, new DataPolicyCreateRequest
+var policy = new DataPolicy
 {
     Rules =
     [
@@ -219,23 +180,11 @@ using var policy = DataPlanePolicy.Create(client, new DataPolicyCreateRequest
     ],
     DefaultMode = "allow",
     MaskSecrets = true,
-});
-var check = policy.Check(new DataPolicyCheckRequest
-{
-    AgentName = "public_worker",
-    SourceTool = "read_logs",
-    TargetTool = "private_sink",
-});
-Console.WriteLine($"Allowed: {check.Allowed}");
+};
+Console.WriteLine($"Decision: {policy.Check("read_logs", "private_sink", agentName: "public_worker")}");
 
-var response = client.AgentRun(new AgentRunRequest
-{
-    AgentName = "reviewer",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Review the latest logs.",
-    DataPolicyHandle = policy.HandleId(),
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+var agent = new Agent { Name = "reviewer", Model = "openai:gpt-4o-mini", DataPolicy = policy };
+Console.WriteLine(agent.Run("Review the latest logs.").Content);
 ```
 
 </TabItem>
@@ -243,28 +192,26 @@ Console.WriteLine(response.Content);
 
 ```java
 import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-try (var policy = DataPlanePolicy.create(client, new DataPolicyCreateRequest()
-    .withRules(List.of(new RegisterAccessRule()
-        .withAgentPattern("public_*")
-        .withSourceToolPattern("*")
-        .withTargetToolPattern("private_*")
-        .withMode("deny")))
-    .withDefaultMode("allow")
-    .withMaskSecrets(true))) {
-  var check = policy.check(new DataPolicyCheckRequest()
-      .withAgentName("public_worker")
-      .withSourceTool("read_logs")
-      .withTargetTool("private_sink"));
-  System.out.println("Allowed: " + check.getAllowed());
+public final class DataPolicyExample {
+    public static void main(String[] argv) throws Exception {
+        var policy = new DataPolicy()
+            .withRules(List.of(new RegisterAccessRule()
+                .withAgentPattern("public_*")
+                .withSourceToolPattern("*")
+                .withTargetToolPattern("private_*")
+                .withMode("deny")))
+            .withDefaultMode("allow")
+            .withMaskSecrets(true);
+        var decision = policy.check("read_logs", "private_sink",
+            new DataPolicyEngineCheckRequest().withAgentName("public_worker"));
+        System.out.println("Decision: " + decision);
 
-  var request = new AgentRunRequest()
-      .withAgentName("reviewer")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withUserPrompt("Review the latest logs.")
-      .withDataPolicyHandle(policy.handleId());
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
+        var agent = new Agent().withName("reviewer").withModel("openai:gpt-4o-mini").withDataPolicy(policy);
+        System.out.println(agent.run("Review the latest logs.").getContent());
+    }
 }
 ```
 
@@ -274,9 +221,10 @@ try (var policy = DataPlanePolicy.create(client, new DataPolicyCreateRequest()
 Review rule precedence and defaults for your use case. A policy that defaults
 to `allow` needs explicit `deny` rules for restricted paths.
 
-To enforce a policy during an agent run, pass its handle on the run request:
-`data_policy_handle` in Python, TypeScript, and Rust, `DataPolicyHandle` in Go and
-C#, and `withDataPolicyHandle(...)` in Java.
+To enforce a policy during an agent run, set it as the agent's `data_policy`
+member: `data_policy` in Python, TypeScript, and Rust, `DataPolicy` in Go and
+C#, and `withDataPolicy(...)` in Java. The agent takes the object itself; there
+is no handle to pass.
 
 ## Network checks and secret masking
 
@@ -290,12 +238,12 @@ port and does not make a request, resolve DNS, or enforce the decision on later
 requests. Your application must check the result before connecting.
 
 The helper is not a substitute for an egress firewall or the separate SSRF
-protections in `web.fetch_page`. That Rust-managed fetch path:
+protections in `Web.fetch_page`. That Rust-managed fetch path:
 
 - resolves and pins destination addresses and validates each redirect;
 - rejects non-public and reserved-use address ranges by default (direct
-  operation callers can set `allow_private_hosts`; the model-facing tool does
-  not expose that option);
+  callers of `Web.fetch_page` can set `allow_private_hosts`; the model-facing
+  tool does not expose that option);
 - bypasses environment-configured proxies to preserve the pinned destination
   address, but accepts any valid destination port.
 
@@ -315,105 +263,75 @@ Patterns are case-insensitive hostname patterns:
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    SecretMasker,
-    SecurityCheckDomainRequest,
-    SecurityMaskerCreateRequest,
-    SecurityMaskerMaskRequest,
-    SecurityMaskerRegisterRequest,
-)
+from ish import SecretMasker, Security
 
-domain = client.security_check_domain(
-    SecurityCheckDomainRequest(
-        url="https://api.example.com/v1/status",
-        allowed_domains=["api.example.com"],
-        default_allow=False,
-    )
-)
+allowed = Security.check_domain("https://api.example.com/v1/status", ["api.example.com"])
 
-masker = SecretMasker.create(client, SecurityMaskerCreateRequest())
-reference = masker.register(SecurityMaskerRegisterRequest(secret="example-secret", provenance="application"))
-masked = masker.mask(SecurityMaskerMaskRequest(text="credential: example-secret", provenance="application"))
-print(domain.allowed, reference.reference, masked.text)
-masker.close()
+masker = SecretMasker()
+reference = masker.register("example-secret")
+masked = masker.mask("credential: example-secret")
+print(allowed, reference, masked)
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, SecretMasker } from "ish-harness";
+import { SecretMasker, Security } from "ish-harness";
 
-const client = IshClient.open({});
-const domain = client.securityCheckDomain({
-  url: "https://api.example.com/v1/status",
-  allowed_domains: ["api.example.com"],
-  default_allow: false,
-});
+const allowed = Security.checkDomain("https://api.example.com/v1/status", ["api.example.com"]);
 
-const masker = SecretMasker.create(client, {});
-const reference = masker.register({ secret: "example-secret", provenance: "application" });
-const masked = masker.mask({ text: "credential: example-secret", provenance: "application" });
-console.log(domain.allowed, reference.reference, masked.text);
-masker.close();
-client.close();
+const masker = new SecretMasker();
+const reference = masker.register("example-secret");
+const masked = masker.mask("credential: example-secret");
+console.log(allowed, reference, masked);
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{SecretMasker, SecurityCheckDomainRequest, SecurityMaskerCreateRequest};
-use ish_harness::{SecurityMaskerMaskRequest, SecurityMaskerRegisterRequest};
+use ish_harness::errors::Error;
+use ish_harness::{SecretMasker, Security};
 
-let domain = client.security_check_domain(SecurityCheckDomainRequest {
-    url: Some("https://api.example.com/v1/status".into()),
-    allowed_domains: Some(vec!["api.example.com".into()]),
-    default_allow: Some(false),
-})?;
+fn main() -> Result<(), Error> {
+    let allowed = Security::check_domain("https://api.example.com/v1/status", ["api.example.com"])?;
 
-let masker = SecretMasker::create(&client, SecurityMaskerCreateRequest::default())?;
-let reference = masker.register(SecurityMaskerRegisterRequest {
-    secret: Some("example-secret".into()),
-    provenance: Some("application".into()),
-    ..Default::default()
-})?;
-let masked = masker.mask(SecurityMaskerMaskRequest {
-    text: Some("credential: example-secret".into()),
-    provenance: Some("application".into()),
-    ..Default::default()
-})?;
-println!("{:?} {:?} {:?}", domain.allowed, reference.reference, masked.text);
-masker.close()?;
+    let masker = SecretMasker::new();
+    let reference = masker.register("example-secret")?;
+    let masked = masker.mask("credential: example-secret")?;
+    println!("{allowed} {reference} {masked}");
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-domain, err := client.SecurityCheckDomain(ish.SecurityCheckDomainRequest{
-	Url:            new("https://api.example.com/v1/status"),
-	AllowedDomains: []string{"api.example.com"},
-	DefaultAllow:   new(false),
-})
-if err != nil {
-	panic(err)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-masker, err := ish.SecretMasker{}.Create(client, ish.SecurityMaskerCreateRequest{})
-if err != nil {
-	panic(err)
+func main() {
+	allowed := must(ish.Security.CheckDomain("https://api.example.com/v1/status", []string{"api.example.com"}))
+
+	masker := &ish.SecretMasker{}
+	reference := must(masker.Register("example-secret"))
+	masked := must(masker.Mask("credential: example-secret"))
+	fmt.Println(allowed, reference, masked)
 }
-defer masker.Close()
-reference, err := masker.Register(ish.SecurityMaskerRegisterRequest{Secret: new("example-secret"), Provenance: new("application")})
-if err != nil {
-	panic(err)
-}
-masked, err := masker.Mask(ish.SecurityMaskerMaskRequest{Text: new("credential: example-secret"), Provenance: new("application")})
-if err != nil {
-	panic(err)
-}
-fmt.Println(*domain.Allowed, *reference.Reference, *masked.Text)
 ```
 
 </TabItem>
@@ -422,17 +340,12 @@ fmt.Println(*domain.Allowed, *reference.Reference, *masked.Text)
 ```csharp
 using Ish.Harness;
 
-var domain = client.SecurityCheckDomain(new SecurityCheckDomainRequest
-{
-    Url = "https://api.example.com/v1/status",
-    AllowedDomains = ["api.example.com"],
-    DefaultAllow = false,
-});
+var allowed = Security.CheckDomain("https://api.example.com/v1/status", ["api.example.com"]);
 
-using var masker = SecretMasker.Create(client, new SecurityMaskerCreateRequest());
-var reference = masker.Register(new SecurityMaskerRegisterRequest { Secret = "example-secret", Provenance = "application" });
-var masked = masker.Mask(new SecurityMaskerMaskRequest { Text = "credential: example-secret", Provenance = "application" });
-Console.WriteLine($"{domain.Allowed} {reference.Reference} {masked.Text}");
+var masker = new SecretMasker();
+var reference = masker.Register("example-secret");
+var masked = masker.Mask("credential: example-secret");
+Console.WriteLine($"{allowed} {reference} {masked}");
 ```
 
 </TabItem>
@@ -442,28 +355,25 @@ Console.WriteLine($"{domain.Allowed} {reference.Reference} {masked.Text}");
 import io.github.ishharness.*;
 import java.util.List;
 
-try (var masker = SecretMasker.create(client, new SecurityMaskerCreateRequest())) {
-  var domain = client.securityCheckDomain(new SecurityCheckDomainRequest()
-      .withUrl("https://api.example.com/v1/status")
-      .withAllowedDomains(List.of("api.example.com"))
-      .withDefaultAllow(false));
-  var reference = masker.register(new SecurityMaskerRegisterRequest()
-      .withSecret("example-secret")
-      .withProvenance("application"));
-  var masked = masker.mask(new SecurityMaskerMaskRequest()
-      .withText("credential: example-secret")
-      .withProvenance("application"));
-  System.out.println(domain.getAllowed() + " " + reference.getReference() + " " + masked.getText());
+public final class DomainAndMasking {
+    public static void main(String[] argv) throws Exception {
+        var allowed = Security.checkDomain("https://api.example.com/v1/status", List.of("api.example.com"));
+
+        var masker = new SecretMasker();
+        var reference = masker.register("example-secret");
+        var masked = masker.mask("credential: example-secret");
+        System.out.println(allowed + " " + reference + " " + masked);
+    }
 }
 ```
 
 </TabItem>
 </Tabs>
 
-`security_check_domain` answers with a response whose `allowed` member is the
-decision. Neither it nor the equivalent helpers in other SDKs filters outbound
-traffic.
+`Security.check_domain` returns the decision as a boolean. It does not filter
+outbound traffic. `SecretMasker.register` returns the `[SECRET:...]` reference
+and `mask` returns the masked text.
 
-See [Deterministic guardrails](../interceptors/guardrails) for `PermissionsManager`
+See [Deterministic guardrails](../interceptors/guardrails) for `Permissions`
 filesystem rules across all six SDKs, and each SDK README for error types and
 secret restoration parameters.

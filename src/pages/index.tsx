@@ -12,114 +12,77 @@ import CodeBlock from '@theme/CodeBlock';
 
 import styles from './index.module.css';
 
-const PYTHON_QUICKSTART = `from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelConfig, ProviderKind
+const PYTHON_QUICKSTART = `from ish import Agent
 
-client = IshClient.open(ClientOptions())
-request = AgentRunRequest(
-    agent_name="assistant",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
+agent = Agent(
+    name="assistant",
+    model="openai:gpt-4o-mini",
     instructions="Answer clearly and briefly.",
-    user_prompt="Explain a Rust ownership rule in one sentence.",
 )
-response = client.agent_run(request, AgentHandlers())
-print(response.content)
-client.close()`;
+print(agent.run("Explain a Rust ownership rule in one sentence.").content)`;
 
-const TYPESCRIPT_QUICKSTART = `import { AgentHandlers, IshClient } from "ish-harness";
+const TYPESCRIPT_QUICKSTART = `import { Agent } from "ish-harness";
 
-const client = IshClient.open({});
-try {
-  const response = client.agentRun(
-    {
-      agent_name: "assistant",
-      model: { provider: "openai_chat", name: "gpt-4o-mini" },
-      instructions: "Answer clearly and briefly.",
-      user_prompt: "Explain a Rust ownership rule in one sentence.",
-    },
-    new AgentHandlers(),
-  );
-  console.log(response.content);
-} finally {
-  client.close();
-}`;
+const agent = new Agent({
+  name: "assistant",
+  model: "openai:gpt-4o-mini",
+  instructions: "Answer clearly and briefly.",
+});
+console.log(agent.run("Explain a Rust ownership rule in one sentence.").content);`;
 
-const RUST_QUICKSTART = `use ish_harness::{AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelConfig};
+const RUST_QUICKSTART = `use ish_harness::errors::Error;
+use ish_harness::Agent;
 
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let request = AgentRunRequest {
-        agent_name: Some("assistant".into()),
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        instructions: Some("Answer clearly and briefly.".into()),
-        user_prompt: Some("Explain a Rust ownership rule in one sentence.".into()),
-        ..Default::default()
-    };
-    let response = client.agent_run(request, AgentHandlers::default(), None)?;
-    println!("{}", response.content.unwrap_or_default());
-    client.close()
+    let agent = Agent::new()
+        .name("assistant")
+        .model("openai:gpt-4o-mini")
+        .instructions("Answer clearly and briefly.");
+    println!("{}", agent.run("Explain a Rust ownership rule in one sentence.")?.content);
+    Ok(())
 }`;
 
 const GO_QUICKSTART = `package main
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 func main() {
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		log.Fatal(err)
+	agent := ish.Agent{
+		Name:         "assistant",
+		Model:        "openai:gpt-4o-mini",
+		Instructions: "Answer clearly and briefly.",
 	}
-	defer client.Close()
-
-	response, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName: new("assistant"),
-		Model: &ish.ModelConfig{
-			Provider: new(ish.ProviderKindOpenaiChat),
-			Name:     new("gpt-4o-mini"),
-		},
-		Instructions: new("Answer clearly and briefly."),
-		UserPrompt:   new("Explain a Rust ownership rule in one sentence."),
-	}, ish.AgentHandlers{}, nil)
+	result, err := agent.Run("Explain a Rust ownership rule in one sentence.")
 	if err != nil {
-		log.Fatal(err)
+		panic(err)
 	}
-	fmt.Println(*response.Content)
+	fmt.Println(result.Content)
 }`;
 
 const CSHARP_QUICKSTART = `using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
-var response = client.AgentRun(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "assistant",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Name = "assistant",
+    Model = "openai:gpt-4o-mini",
     Instructions = "Answer clearly and briefly.",
-    UserPrompt = "Explain a Rust ownership rule in one sentence.",
-}, new AgentHandlers());
-Console.WriteLine(response.Content);`;
+};
+Console.WriteLine(agent.Run("Explain a Rust ownership rule in one sentence.").Content);`;
 
-const JAVA_QUICKSTART = `import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
+const JAVA_QUICKSTART = `import io.github.ishharness.Agent;
 
-try (IshClient client = IshClient.open(new ClientOptions())) {
-  var request = new AgentRunRequest()
-      .withAgentName("assistant")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withInstructions("Answer clearly and briefly.")
-      .withUserPrompt("Explain a Rust ownership rule in one sentence.");
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
+public final class Quickstart {
+  public static void main(String[] args) throws Exception {
+    var agent = new Agent()
+        .withName("assistant")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Answer clearly and briefly.");
+    System.out.println(agent.run("Explain a Rust ownership rule in one sentence.").getContent());
+  }
 }`;
 
 function HomepageHeader() {

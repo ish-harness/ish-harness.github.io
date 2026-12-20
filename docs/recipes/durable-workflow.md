@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 When a multi-step job calls external APIs or writes state, restarting from scratch can duplicate side effects. A durable workflow persists each completed step (`workflow_id` + step identity + input) to SQLite WAL. Re-running after a crash replays the saved outputs without re-executing completed steps.
 
-Every SDK describes the pipeline as a `WorkflowGraph` and runs it with `DurableWorkflow.run_graph` (`runGraph`, `RunGraph`) on a persistence store. Running the same graph again with the same `workflow_id` on the same store replays every completed step, so its handler does not run a second time. For a single saved step, use `run_host_step` as shown in [Durable Replay](../workflows/durable-replay).
+Every SDK describes the pipeline as a `Graph` whose nodes are plain functions and runs it with `Workflow.run_graph` (`runGraph`, `RunGraph`). A `Workflow` is built from its `workflow_id` and the database `path`. Running the same graph again with the same `workflow_id` on the same database replays every completed step, so its function does not run a second time. For a single saved step, use `Workflow.run_step` as shown in [Durable Replay](../workflows/durable-replay).
 
 ```mermaid
 flowchart LR
@@ -31,174 +31,116 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-import os
-
-from ish import (
-    ClientOptions,
-    DurableWorkflow,
-    DurableWorkflowOptions,
-    GraphNode,
-    IshClient,
-    PersistenceCreateRequest,
-    PersistenceStore,
-    ToolHandler,
-    WorkflowGraph,
-    WorkflowGraphRunRequest,
-)
+from ish import Graph, Workflow
 
 calls = 0
 
 
-async def load_record(name, state, cancellation):
+def load_record(state, cancellation):
     # Runs once per workflow_id; on replay the saved output is returned instead.
     global calls
     calls += 1
     return {"record": {"id": state["record_id"], "status": "ready"}}
 
 
-async def main() -> None:
-    os.makedirs("./data", exist_ok=True)
-    client = IshClient.open(ClientOptions())
-    store = await PersistenceStore.create_async(client, PersistenceCreateRequest(path="./data/workflow.db"))
-    graph = WorkflowGraph(
-        entry="load_record",
-        nodes=[GraphNode(id="load_record", handler="load_record")],
-        edges={"load_record": ["END"]},
-    )
-    request = WorkflowGraphRunRequest(graph=graph, initial_state={"record_id": "rec-123"})
-    handlers = {"load_record": ToolHandler.asynchronous(load_record)}
-    try:
-        results = []
-        for _ in range(2):
-            # A restarted process reopens the same store and workflow_id and replays saved steps.
-            workflow = DurableWorkflow.borrow(client, store.handle_id(), DurableWorkflowOptions(workflow_id="run-123"))
-            results.append(await workflow.run_graph_async(request, handlers))
-        print("First run:", results[0].state)
-        print("Replayed run:", results[1].state)
-        print("load_record executed", calls, "time(s)")
-    finally:
-        await store.close_async()
-        client.close()
+def publish_record(state, cancellation):
+    return {"published": True}
 
 
-asyncio.run(main())
+graph = Graph(entry="load_record")
+graph.add_node("load_record", load_record)
+graph.add_node("publish_record", publish_record)
+graph.add_edge("load_record", "publish_record")
+graph.add_edge("publish_record", "END")
+
+states = []
+for _ in range(2):
+    # A restarted process opens the same database and workflow_id and replays saved steps.
+    workflow = Workflow("run-123", path="workflow.db")
+    states.append(workflow.run_graph(graph, {"record_id": "rec-123"}).state)
+    workflow.close()
+
+print("First run:", states[0])
+print("Replayed run:", states[1])
+print("load_record executed", calls, "time(s)")
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import fs from "node:fs";
-import { DurableWorkflow, IshClient, PersistenceStore, ToolHandler, type WorkflowGraph } from "ish-harness";
+import { Graph, Workflow } from "ish-harness";
 
 let calls = 0;
 
-async function main(): Promise<void> {
-  fs.mkdirSync("./data", { recursive: true });
-  const client = IshClient.open({});
-  const store = await PersistenceStore.createAsync(client, { path: "./data/workflow.db" });
-  const graph: WorkflowGraph = {
-    entry: "load_record",
-    nodes: [{ id: "load_record", handler: "load_record" }],
-    edges: { load_record: ["END"] },
-  };
-  const request = { graph, initial_state: { record_id: "rec-123" } };
-  const handlers = {
-    load_record: ToolHandler.asynchronous(async (_name, state) => {
-      // Runs once per workflow_id; on replay the saved output is returned instead.
-      calls += 1;
-      return { record: { id: (state as { record_id: string }).record_id, status: "ready" } };
-    }),
-  };
+const loadRecord = (state: Record<string, unknown>) => {
+  // Runs once per workflow_id; on replay the saved output is returned instead.
+  calls += 1;
+  return { record: { id: state.record_id, status: "ready" } };
+};
+const publishRecord = () => ({ published: true });
 
-  try {
-    const results = [];
-    for (let run = 0; run < 2; run++) {
-      // A restarted process reopens the same store and workflow_id and replays saved steps.
-      const workflow = DurableWorkflow.borrow(client, store.handleId(), { workflow_id: "run-123" });
-      results.push(await workflow.runGraphAsync(request, handlers));
-    }
-    console.log("First run:", results[0].state);
-    console.log("Replayed run:", results[1].state);
-    console.log("load_record executed", calls, "time(s)");
-  } finally {
-    await store.closeAsync();
-    client.close();
-  }
+const graph = new Graph({ entry: "load_record" });
+graph.addNode("load_record", loadRecord);
+graph.addNode("publish_record", publishRecord);
+graph.addEdge("load_record", "publish_record");
+graph.addEdge("publish_record", "END");
+
+const states: unknown[] = [];
+for (let run = 0; run < 2; run++) {
+  // A restarted process opens the same database and workflow_id and replays saved steps.
+  const workflow = new Workflow("run-123", { path: "workflow.db" });
+  states.push(workflow.runGraph(graph, { record_id: "rec-123" }).state);
+  workflow.close();
 }
 
-main().catch(console.error);
+console.log("First run:", states[0]);
+console.log("Replayed run:", states[1]);
+console.log("load_record executed", calls, "time(s)");
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::collections::BTreeMap;
-use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
-use ish_harness::{
-    ClientOptions, DurableWorkflow, DurableWorkflowOptions, GraphNode, IshClient,
-    PersistenceCreateRequest, PersistenceStore, ToolHandler, WorkflowGraph, WorkflowGraphRunRequest,
-};
+use ish_harness::errors::Error;
+use ish_harness::{Cancellation, Graph, Workflow};
+use serde_json::{json, Map, Value};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    fs::create_dir_all("./data")?;
-    let client = IshClient::open(ClientOptions::default())?;
-    let store = PersistenceStore::create(
-        &client,
-        PersistenceCreateRequest {
-            path: Some("./data/workflow.db".into()),
-            ..Default::default()
-        },
-    )?;
-    let graph = WorkflowGraph {
-        entry: Some("load_record".into()),
-        nodes: Some(vec![GraphNode {
-            id: Some("load_record".into()),
-            handler: Some("load_record".into()),
-            ..Default::default()
-        }]),
-        edges: Some(BTreeMap::from([("load_record".to_string(), vec!["END".to_string()])])),
-        ..Default::default()
-    };
-    let request = WorkflowGraphRunRequest {
-        graph: Some(graph),
-        initial_state: Some(serde_json::json!({ "record_id": "rec-123" })),
-        ..Default::default()
-    };
+type Args = Map<String, Value>;
 
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut results = Vec::new();
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+fn load_record(state: Args, _: Cancellation) -> Result<Value, Error> {
+    // Runs once per workflow_id; on replay the saved output is returned instead.
+    CALLS.fetch_add(1, Ordering::SeqCst);
+    Ok(json!({"record": {"id": state["record_id"], "status": "ready"}}))
+}
+
+fn publish_record(_: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"published": true}))
+}
+
+fn main() -> Result<(), Error> {
+    let graph = Graph::new().entry("load_record");
+    graph.add_node("load_record", load_record)?;
+    graph.add_node("publish_record", publish_record)?;
+    graph.add_edge("load_record", "publish_record")?;
+    graph.add_edge("publish_record", "END")?;
+
+    let mut states = Vec::new();
     for _ in 0..2 {
-        let counter = Arc::clone(&calls);
-        // Runs once per workflow_id; on replay the saved output is returned instead.
-        let handlers = BTreeMap::from([(
-            "load_record".to_string(),
-            ToolHandler::blocking(move |_name, state, _cancel| {
-                counter.fetch_add(1, Ordering::SeqCst);
-                Ok(serde_json::json!({ "record": { "id": state["record_id"], "status": "ready" } }))
-            }),
-        )]);
-        // A restarted process reopens the same store and workflow_id and replays saved steps.
-        let workflow = DurableWorkflow::borrow(
-            &client,
-            store.handle_id()?,
-            DurableWorkflowOptions {
-                workflow_id: Some("run-123".into()),
-            },
-        );
-        results.push(workflow.run_graph(request.clone(), handlers, None, None)?);
+        // A restarted process opens the same database and workflow_id and replays saved steps.
+        let workflow = Workflow::new("run-123").path("workflow.db");
+        states.push(workflow.run_graph(&graph, json!({"record_id": "rec-123"}))?.state);
+        workflow.close()?;
     }
-    println!("First run: {:?}", results[0].state);
-    println!("Replayed run: {:?}", results[1].state);
-    println!("load_record executed {} time(s)", calls.load(Ordering::SeqCst));
 
-    store.close()?;
-    client.close()?;
+    println!("First run: {:?}", states[0]);
+    println!("Replayed run: {:?}", states[1]);
+    println!("load_record executed {} time(s)", CALLS.load(Ordering::SeqCst));
     Ok(())
 }
 ```
@@ -211,61 +153,47 @@ package main
 
 import (
 	"fmt"
-	"log"
-	"os"
 	"sync/atomic"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+var calls atomic.Int64
+
+func loadRecord(state map[string]any, _ *ish.Cancellation) (any, error) {
+	// Runs once per workflow_id; on replay the saved output is returned instead.
+	calls.Add(1)
+	return map[string]any{"record": map[string]any{"id": state["record_id"], "status": "ready"}}, nil
+}
+
+func publishRecord(map[string]any, *ish.Cancellation) (any, error) {
+	return map[string]any{"published": true}, nil
+}
+
 func main() {
-	if err := os.MkdirAll("./data", 0o755); err != nil {
-		log.Fatal(err)
-	}
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer client.Close()
-	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/workflow.db")})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer store.Close()
-	handle, err := store.HandleID()
-	if err != nil {
-		log.Fatal(err)
-	}
+	graph := &ish.Graph{Entry: new("load_record")}
+	must(graph.AddNode("load_record", loadRecord))
+	must(graph.AddNode("publish_record", publishRecord))
+	must(graph.AddEdge("load_record", "publish_record"))
+	must(graph.AddEdge("publish_record", "END"))
 
-	graph := ish.WorkflowGraph{
-		Entry: new("load_record"),
-		Nodes: []ish.GraphNode{{Id: new("load_record"), Handler: new("load_record")}},
-		Edges: map[string][]string{"load_record": {"END"}},
-	}
-	request := ish.WorkflowGraphRunRequest{Graph: &graph, InitialState: map[string]any{"record_id": "rec-123"}}
-
-	var calls atomic.Int64
-	handlers := map[string]ish.ToolHandler{
-		"load_record": ish.ToolHandler{}.Blocking(func(name string, state any, cancellation *ish.Cancellation) (any, error) {
-			// Runs once per workflow_id; on replay the saved output is returned instead.
-			calls.Add(1)
-			record := state.(map[string]any)["record_id"]
-			return map[string]any{"record": map[string]any{"id": record, "status": "ready"}}, nil
-		}),
-	}
-
-	var results []ish.WorkflowGraphRunResponse
+	var states []any
 	for range 2 {
-		// A restarted process reopens the same store and workflow_id and replays saved steps.
-		workflow := ish.DurableWorkflow{}.Borrow(client, handle, ish.DurableWorkflowOptions{WorkflowId: new("run-123")})
-		result, err := workflow.RunGraph(request, handlers, nil, nil)
-		if err != nil {
-			log.Fatal(err)
-		}
-		results = append(results, result)
+		// A restarted process opens the same database and workflow_id and replays saved steps.
+		workflow := &ish.Workflow{WorkflowID: "run-123", Path: "workflow.db"}
+		states = append(states, must(workflow.RunGraph(graph, map[string]any{"record_id": "rec-123"})).State)
+		workflow.Close()
 	}
-	fmt.Println("First run:", results[0].State)
-	fmt.Println("Replayed run:", results[1].State)
+
+	fmt.Println("First run:", states[0])
+	fmt.Println("Replayed run:", states[1])
 	fmt.Println("load_record executed", calls.Load(), "time(s)")
 }
 ```
@@ -274,46 +202,33 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-Directory.CreateDirectory("./data");
-using var client = IshClient.Open(new ClientOptions());
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/workflow.db" });
-
-var graph = new WorkflowGraph
-{
-    Entry = "load_record",
-    Nodes = [new GraphNode { Id = "load_record", Handler = "load_record" }],
-    Edges = new Dictionary<string, IReadOnlyList<string>> { ["load_record"] = ["END"] },
-};
-var request = new WorkflowGraphRunRequest
-{
-    Graph = graph,
-    InitialState = JsonSerializer.SerializeToElement(new { record_id = "rec-123" }),
-};
-
 var calls = 0;
-var handlers = new Dictionary<string, ToolHandler>
-{
-    ["load_record"] = ToolHandler.Blocking((name, state, cancel) =>
-    {
-        // Runs once per workflow_id; on replay the saved output is returned instead.
-        Interlocked.Increment(ref calls);
-        var record = new { id = state.GetProperty("record_id").GetString(), status = "ready" };
-        return JsonSerializer.SerializeToElement(new { record });
-    }),
-};
 
-var results = new List<WorkflowGraphRunResponse>();
+var graph = new Graph { Entry = "load_record" };
+graph.AddNode("load_record", (JsonObject state, Cancellation c) =>
+{
+    // Runs once per workflow_id; on replay the saved output is returned instead.
+    calls++;
+    return new { record = new { id = (string?)state["record_id"], status = "ready" } };
+});
+graph.AddNode("publish_record", (JsonObject state, Cancellation c) => new { published = true });
+graph.AddEdge("load_record", "publish_record");
+graph.AddEdge("publish_record", "END");
+
+var states = new List<object?>();
 for (var run = 0; run < 2; run++)
 {
-    // A restarted process reopens the same store and workflow_id and replays saved steps.
-    using var workflow = DurableWorkflow.Borrow(client, store.HandleId(), new DurableWorkflowOptions { WorkflowId = "run-123" });
-    results.Add(workflow.RunGraph(request, handlers));
+    // A restarted process opens the same database and workflow_id and replays saved steps.
+    var workflow = new Workflow("run-123") { Path = "workflow.db" };
+    states.Add(workflow.RunGraph(graph, new { record_id = "rec-123" }).State);
+    workflow.Close();
 }
-Console.WriteLine($"First run: {results[0].State}");
-Console.WriteLine($"Replayed run: {results[1].State}");
+
+Console.WriteLine($"First run: {states[0]}");
+Console.WriteLine($"Replayed run: {states[1]}");
 Console.WriteLine($"load_record executed {calls} time(s)");
 ```
 
@@ -321,44 +236,33 @@ Console.WriteLine($"load_record executed {calls} time(s)");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.*;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-Files.createDirectories(Path.of("./data"));
-var mapper = new ObjectMapper();
 var calls = new AtomicInteger();
-try (var client = IshClient.open(new ClientOptions());
-     var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/workflow.db"))) {
-  var graph = new WorkflowGraph()
-      .withEntry("load_record")
-      .withNodes(List.of(new GraphNode().withId("load_record").withHandler("load_record")))
-      .withEdges(Map.of("load_record", List.of("END")));
-  var request = new WorkflowGraphRunRequest()
-      .withGraph(graph)
-      .withInitialState(mapper.valueToTree(Map.of("record_id", "rec-123")));
-  var handlers = Map.of("load_record", ToolHandler.blocking((name, state, cancel) -> {
-    // Runs once per workflow_id; on replay the saved output is returned instead.
-    calls.incrementAndGet();
-    return mapper.valueToTree(Map.of("record", Map.of("id", state.get("record_id").asText(), "status", "ready")));
-  }));
+var graph = new Graph().withEntry("load_record");
+graph.addNode("load_record", (state, c) -> {
+  // Runs once per workflow_id; on replay the saved output is returned instead.
+  calls.incrementAndGet();
+  return Map.of("record", Map.of("id", state.get("record_id").asText(), "status", "ready"));
+});
+graph.addNode("publish_record", (state, c) -> Map.of("published", true));
+graph.addEdge("load_record", "publish_record");
+graph.addEdge("publish_record", "END");
 
-  var results = new ArrayList<WorkflowGraphRunResponse>();
-  for (int run = 0; run < 2; run++) {
-    // A restarted process reopens the same store and workflow_id and replays saved steps.
-    try (var workflow = DurableWorkflow.borrow(client, store.handleId(), new DurableWorkflowOptions().withWorkflowId("run-123"))) {
-      results.add(workflow.runGraph(request, handlers));
-    }
-  }
-  System.out.println("First run: " + results.get(0).getState());
-  System.out.println("Replayed run: " + results.get(1).getState());
-  System.out.println("load_record executed " + calls.get() + " time(s)");
+var states = new ArrayList<Object>();
+for (int run = 0; run < 2; run++) {
+  // A restarted process opens the same database and workflow_id and replays saved steps.
+  var workflow = new Workflow("run-123").withPath("workflow.db");
+  states.add(workflow.runGraph(graph, Map.of("record_id", "rec-123")).getState());
+  workflow.close();
 }
+
+System.out.println("First run: " + states.get(0));
+System.out.println("Replayed run: " + states.get(1));
+System.out.println("load_record executed " + calls.get() + " time(s)");
 ```
 
 </TabItem>

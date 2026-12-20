@@ -14,17 +14,18 @@ package lets you use the same agent and workflow features from your language.
 Functions that you register as tools run in your application.
 
 All six SDKs are generated from one description of the Rust core, so they have
-the same public surface and behavior: an explicit `IshClient` opened with a
-factory, one typed request in and one typed response out for every operation,
-a blocking form and an async form of every call, and Rust's own error code and
-message in every failure. The five non-Rust SDKs call the stable C ABI 4.0
+the same public surface and behavior: plain values built from their members
+(`Agent`, `Tool`, `Context`, `Sandbox` and the rest) with no client to open,
+required members as positional arguments and optional ones as named arguments,
+bare results, a blocking form and an async form where the call can wait, and
+Rust's own error code and message in every failure. The five non-Rust SDKs call the stable C ABI 4.0
 (`sdks/c/include/ish.h`): Python loads it with `ctypes`, TypeScript with a
 Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 & Memory API. The Rust SDK links `ish-core` in process.
 
 ## Install a release
 
-The current SDK release is **0.1.8**. Registry versions can differ while a
+The current SDK release is **0.2.0**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -32,35 +33,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.1.8
+pip install ish-harness==0.2.0
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.1.8
+npm install ish-harness@0.2.0
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.1.8
+cargo add ish-harness@0.2.0
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.1.8
+go get github.com/ish-harness/ish-harness/sdks/go@v0.2.0
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.1.8
+dotnet add package Ish.Harness --version 0.2.0
 ```
 
   </TabItem>
@@ -70,7 +71,7 @@ dotnet add package Ish.Harness --version 0.1.8
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.8</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 
@@ -109,9 +110,9 @@ on macOS, `libish_core.so` on Linux, and `ish_core.dll` on Windows.
 
 The bundled builds cover Linux x86-64, Linux ARM64, macOS ARM64, and Windows
 x86-64. On any other platform, build the library from source and set
-`ISH_NATIVE_LIBRARY`. Every non-Rust SDK looks for the library in the same order: an
-explicit path in `ClientOptions`, then `ISH_NATIVE_LIBRARY`, then the bundled
-copy, then the system loader.
+`ISH_NATIVE_LIBRARY`. Every non-Rust SDK looks for the library in the same order: the
+`ISH_NATIVE_LIBRARY` environment variable comes first, then the bundled copy,
+then the system loader.
 
 ## Build from a source checkout
 
@@ -133,7 +134,7 @@ python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 export ISH_NATIVE_LIBRARY="$(pwd)/target/release/libish_core.dylib"
 uv sync --locked --directory sdks/python --extra dev
-uv run --directory sdks/python python -c "import ish; print(ish.IshClient.open(ish.ClientOptions()).crypto_info(ish.CryptoInfoRequest()))"
+uv run --directory sdks/python python -c "import ish; print(ish.CodeEvaluator.eval('2 + 2'))"
 ```
 
 A source checkout has no bundled library, so `import ish` needs
@@ -197,7 +198,8 @@ cd sdks/java && mvn test
 </Tabs>
 
 The [adopter guide](../adopter-guide) gives a no-key Python check you can run
-after installing.
+after installing. For a quick check in any language, `CodeEvaluator.eval("2 + 2")`
+needs no model provider.
 
 ## Read the language guide
 
@@ -211,8 +213,9 @@ setup for that language:
 - [C# SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
-If you are upgrading from an earlier release, the [changelog](../changelog)
-lists the names each release renamed or removed.
+If you are upgrading from 0.1.x, [Migrating from 0.1.x](../migration) lists
+what every removed symbol became, and the [changelog](../changelog) lists the
+names each release renamed or removed.
 
 ## What differs between the SDKs
 
@@ -224,14 +227,15 @@ of the SDK README. The ones you meet first:
 
 | Area | Python | TypeScript | Rust | Go | C# | Java |
 | --- | --- | --- | --- | --- | --- | --- |
-| Building a request | keyword arguments | object literals | `Option` fields with `..Default::default()` | pointer fields | object initializers | `new T().withX(...)` |
+| Building a value | keyword arguments | `new T({ ... })` | chained setters, `T::new().x(...)` | struct literal | object initializer | `new T().withX(...)` |
+| Optional call arguments | named arguments | options object | `x_with(req)` | `XWith(req)` | named arguments | request builder |
 | Async form | `async`/`await` | `Promise` | `async fn` (Tokio) | `*Future[T]` with `Wait()` | `Task<T>` | `CompletableFuture<T>` |
 | Errors | exception subclasses | `Error` subclasses | `Error` with typed conversion | wrapper structs, checked with `errors.As` | exception subclasses | exception subclasses |
 | Large integers | `int` | `number`, or `bigint` above 2^53 | `i64` or `Number` | `int64` or `*big.Int` | `long` or `Number` | `Long` or `BigInteger` |
 | Cleanup | `with` / `async with` | `using` / `Symbol.dispose` | `Drop` | `defer Close()` | `using` | try-with-resources |
 
-In every SDK an unset request member is not sent, and Rust answers
-`invalid_argument` when a required member is missing. `Cancellation.wait`
+In every SDK an unset optional member is not sent, and a required member is a
+positional argument. `Cancellation.wait`
 returns a `Promise` in TypeScript and blocks elsewhere. Anything not in the
 host-ergonomics table is treated as a bug, not as a language idiom.
 

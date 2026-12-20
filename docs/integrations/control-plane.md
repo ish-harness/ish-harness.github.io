@@ -25,7 +25,7 @@ The separate `ish` task runner (`cargo install ish-cli`) accepts `--model` and r
 
 ## In-process control plane
 
-`ish-core` includes the control plane through its default `server` cargo feature. Every SDK exposes it as `ControlPlaneServer`, which you create with `ControlPlaneServer.create(client, request)` and which calls three operations:
+`ish-core` includes the control plane through its default `server` cargo feature. Every SDK exposes it as `ControlPlaneServer`, which you build from its start options (`ControlPlaneServer(port=0)` in Python) and which calls three operations:
 
 | Operation | Request | Response |
 | --- | --- | --- |
@@ -33,32 +33,32 @@ The separate `ish` task runner (`cargo install ish-cli`) accepts `--model` and r
 | `control_plane.status` | `handle` | `handle`, `host`, `port`, `address`, `url`, `running`, `uptime_seconds` |
 | `control_plane.stop` | `handle`, `timeout_ms?` | `stopped`, `drained` |
 
-The same three operations are methods of the client (`control_plane_start`, `control_plane_status`, `control_plane_stop`); the class keeps the handle for you, answers the start result through accessor methods (`url`, `address`, `host`, `port`, `database_path`, `workspace`, `admin_api_key`, each spelled in the SDK's naming style), and releases the handle with `close()`.
+The start options are the named options of the constructor. The object keeps the handle for you: `status()` reports the bound `url`, `address`, `host`, and `port` with `running` and `uptime_seconds`, `stop()` takes the optional `timeout_ms`, and `close()` releases the handle.
 
 Unset start options use Rust's defaults:
 
 - `host` is `127.0.0.1`, and `port` 0 binds a free port.
 - `workspace` is the current directory, and `database_path` is `ish-control-plane.sqlite3` inside it. Relative paths resolve against the workspace.
 - `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. A key you supply must contain at least 32 non-whitespace characters; a shorter one fails with code `invalid_argument`.
-- With neither set, Rust generates a random 64-character key and returns it as `admin_api_key` in the start response. Every SDK exposes it on the server object: `server.admin_api_key()` (Python), `server.adminApiKey()` (TypeScript), `server.admin_api_key()` (Rust), `server.AdminApiKey()` (Go), `server.AdminApiKey()` (C#), `server.getAdminApiKey()` (Java). A key you supply is never echoed back.
+- With neither set, Rust generates a random 64-character key for the server. A key you supply is never echoed back. To call the admin API, supply the key yourself, through `admin_api_key` or `ISH_ADMIN_API_KEY`.
 - `cors_origin`, `rate_limit_enabled`, `default_rate_limit`, `decisions_rate_limit`, and `blob_dir` fall back to the `ISH_CORS_ORIGIN`, `ISH_ENABLE_RATE_LIMIT`, `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT`, and `ISH_BLOB_DIR` environment variables. `max_body_bytes` defaults to 1 MiB, and larger bodies are answered 413.
 - `provider_api_keys` holds server-side model provider keys by provider name; each provider you do not give falls back to its usual environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and so on).
 
-`stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). Stopping an unknown or already stopped handle returns `stopped: false`. Calling `status` on such a handle fails with code `invalid_argument`.
+`stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). Stopping a server that is already stopped returns `stopped: false`. Calling `status` on a stopped server fails with code `invalid_argument`.
 
-The examples below run as written: with no key set, the server generates one. Send it as the `X-Ish-Key` header on admin API requests.
+The examples below run as written: with no key set, the server generates one. Send the administrator key as the `X-Ish-Key` header on admin API requests.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ControlPlaneServer, ControlPlaneStartRequest, ControlPlaneStatusRequest, ControlPlaneStopRequest
+from ish import ControlPlaneServer
 
-server = ControlPlaneServer.create(client, ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
-print("Control plane at", server.url())
-status = server.status(ControlPlaneStatusRequest())
+server = ControlPlaneServer(port=0, database_path="control.sqlite3")
+status = server.status()
+print("Control plane at", status.url)
 print(status.running, status.uptime_seconds)
-print(server.stop(ControlPlaneStopRequest()))  # ControlPlaneStopResult(stopped=True, drained=True)
+print(server.stop())  # stopped=True, drained=True
 server.close()
 ```
 
@@ -68,14 +68,11 @@ server.close()
 ```typescript
 import { ControlPlaneServer } from "ish-harness";
 
-const server = ControlPlaneServer.create(
-  client,
-  { port: 0, database_path: "control.sqlite3" },
-);
-console.log("Control plane at", server.url());
-const status = server.status({});
+const server = new ControlPlaneServer({ port: 0, database_path: "control.sqlite3" });
+const status = server.status();
+console.log("Control plane at", status.url);
 console.log(status.running, status.uptime_seconds);
-console.log(server.stop({})); // { stopped: true, drained: true }
+console.log(server.stop()); // { stopped: true, drained: true }
 server.close();
 ```
 
@@ -83,20 +80,13 @@ server.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ControlPlaneServer, ControlPlaneStartRequest, ControlPlaneStatusRequest, ControlPlaneStopRequest};
+use ish_harness::ControlPlaneServer;
 
-let server = ControlPlaneServer::create(
-    &client,
-    ControlPlaneStartRequest {
-        port: Some(0),
-        database_path: Some("control.sqlite3".into()),
-        ..Default::default()
-    },
-)?;
-println!("Control plane at {:?}", server.url());
-let status = server.status(ControlPlaneStatusRequest::default())?;
+let server = ControlPlaneServer::new().port(0).database_path("control.sqlite3");
+let status = server.status()?;
+println!("Control plane at {:?}", status.url);
 println!("{:?} {:?}", status.running, status.uptime_seconds);
-println!("{:?}", server.stop(ControlPlaneStopRequest::default())?);
+println!("{:?}", server.stop()?);
 server.close()?;
 ```
 
@@ -106,26 +96,26 @@ To embed the server without the SDK, the `ish-server` crate exposes `start_contr
   <TabItem value="go" label="Go">
 
 ```go
-server, err := ish.ControlPlaneServer{}.Create(client, ish.ControlPlaneStartRequest{
-	Port:         new(int64(0)),
-	DatabasePath: new("control.sqlite3"),
-})
-if err != nil {
-	panic(err)
-}
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+server := &ish.ControlPlaneServer{Port: 0, DatabasePath: new("control.sqlite3")}
 defer server.Close()
 
-fmt.Println("Control plane at", *server.Url())
-status, err := server.Status(ish.ControlPlaneStatusRequest{})
+status, err := server.Status()
 if err != nil {
 	panic(err)
 }
-fmt.Println(*status.Running, *status.UptimeSeconds)
-stopped, err := server.Stop(ish.ControlPlaneStopRequest{})
+fmt.Println("Control plane at", status.URL)
+fmt.Println(status.Running, status.UptimeSeconds)
+stopped, err := server.Stop()
 if err != nil {
 	panic(err)
 }
-fmt.Println(*stopped.Stopped, *stopped.Drained)
+fmt.Println(stopped.Stopped, stopped.Drained)
 ```
 
   </TabItem>
@@ -135,17 +125,12 @@ fmt.Println(*stopped.Stopped, *stopped.Drained)
 using System;
 using Ish.Harness;
 
-using var server = ControlPlaneServer.Create(client, new ControlPlaneStartRequest
-{
-    Port = 0,
-    DatabasePath = "control.sqlite3",
-});
-Console.WriteLine($"Control plane at {server.Url()}");
-
-var status = server.Status(new ControlPlaneStatusRequest());
+using var server = new ControlPlaneServer { Port = 0, DatabasePath = "control.sqlite3" };
+var status = server.Status();
+Console.WriteLine($"Control plane at {status.Url}");
 Console.WriteLine($"{status.Running} {status.UptimeSeconds}");
 
-var stopped = server.Stop(new ControlPlaneStopRequest());
+var stopped = server.Stop();
 Console.WriteLine($"{stopped.Stopped} {stopped.Drained}");
 ```
 
@@ -154,15 +139,12 @@ Console.WriteLine($"{stopped.Stopped} {stopped.Drained}");
 
 ```java
 import io.github.ishharness.ControlPlaneServer;
-import io.github.ishharness.ControlPlaneStartRequest;
-import io.github.ishharness.ControlPlaneStatusRequest;
-import io.github.ishharness.ControlPlaneStopRequest;
 
-try (var server = ControlPlaneServer.create(client, new ControlPlaneStartRequest().withPort(0L).withDatabasePath("control.sqlite3"))) {
-  System.out.println("Control plane at " + server.getUrl());
-  var status = server.status(new ControlPlaneStatusRequest());
+try (var server = new ControlPlaneServer().withPort(0).withDatabasePath("control.sqlite3")) {
+  var status = server.status();
+  System.out.println("Control plane at " + status.getUrl());
   System.out.println(status.getRunning() + " " + status.getUptimeSeconds());
-  var stopped = server.stop(new ControlPlaneStopRequest());
+  var stopped = server.stop();
   System.out.println(stopped.getStopped() + " " + stopped.getDrained());
 }
 ```
@@ -190,7 +172,7 @@ int main(void) {
   </TabItem>
 </Tabs>
 
-A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code as its `FeatureDisabled` error class: `FeatureDisabledError` in Python, TypeScript, Rust, and Go, and `FeatureDisabledException` in C# and Java. All of them carry the code and Rust's message.
+A library built without the `server` feature (`cargo build -p ish-core --no-default-features`) keeps the three operations but fails them with code `feature_disabled`. Each SDK reports that code as the `FeatureDisabledError` of its `errors` namespace (in Rust, a variant of `errors::Error`), which carries the code and Rust's message.
 
 ## Check that the service is running
 
@@ -373,108 +355,88 @@ ish-server memories --db ./data/traces.sqlite3
 | `inspect` | The spans of one trace. |
 | `workflows` | Workflow snapshots with step counts and last activity. |
 | `inspect-workflow` | The steps of one workflow: status, duration, and output. |
-| `memories` | A note that `MemoryStore` records are process-local and not stored in this database. |
+| `memories` | A note that `Memory` records are process-local and not stored in this database. |
 
 `ISH_DB_PATH` supplies the default database when `--db` is omitted.
 
 ## Persist SDK telemetry
 
-Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. Open a `PersistenceStore` with `PersistenceStore.create(client, request)` and pass its handle in the agent request as `persistence_handle`; the agent run then writes its traces and spans to the configured file:
+Configure SDK SQLite persistence to use the same database path as `ISH_DB_PATH`. Build a `Persistence` with that `path` and make it the agent's `persistence` member; the agent run then writes its traces and spans to the configured file:
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, PersistenceCreateRequest, PersistenceStore, ProviderKind
+from ish import Agent, Persistence
 
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="./data/traces.sqlite3"))
-request = AgentRunRequest(
-    agent_name="release_review",
-    model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-    system_prompt="Summarize release readiness.",
-    user_prompt="Is the release ready?",
-    persistence_handle=store.handle_id(),
+persistence = Persistence(path="./data/traces.sqlite3")
+agent = Agent(
+    name="release_review",
+    model="openai:gpt-4o-mini",
+    instructions="Summarize release readiness.",
+    persistence=persistence,
 )
-print(client.agent_run(request, AgentHandlers()).content)
-store.close()
+print(agent.run("Is the release ready?").content)
+persistence.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { AgentHandlers, PersistenceStore } from "ish-harness";
+import { Agent, Persistence } from "ish-harness";
 
-const store = PersistenceStore.create(
-  client,
-  { path: "./data/traces.sqlite3" },
-);
-const handlers = new AgentHandlers();
-const response = client.agentRun(
-  {
-    agent_name: "release_review",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    system_prompt: "Summarize release readiness.",
-    user_prompt: "Is the release ready?",
-    persistence_handle: store.handleId(),
-  },
-  handlers,
-);
-console.log(response.content);
-store.close();
+const persistence = new Persistence({ path: "./data/traces.sqlite3" });
+const agent = new Agent({
+  name: "release_review",
+  model: "openai:gpt-4o-mini",
+  instructions: "Summarize release readiness.",
+  persistence,
+});
+console.log(agent.run("Is the release ready?").content);
+persistence.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind, PersistenceCreateRequest, PersistenceStore};
+use ish_harness::{Agent, Persistence};
 
-let store = PersistenceStore::create(
-    &client,
-    PersistenceCreateRequest { path: Some("./data/traces.sqlite3".into()), ..Default::default() },
-)?;
-let request = AgentRunRequest {
-    agent_name: Some("release_review".into()),
-    model: Some(ModelConfig {
-        provider: Some(ProviderKind::OPENAI_CHAT),
-        name: Some("gpt-4o-mini".into()),
-        ..Default::default()
-    }),
-    system_prompt: Some("Summarize release readiness.".into()),
-    user_prompt: Some("Is the release ready?".into()),
-    persistence_handle: Some(store.handle_id()?.to_string()),
-    ..Default::default()
-};
-println!("{}", client.agent_run(request, AgentHandlers::default(), None)?.content.unwrap_or_default());
-store.close()?;
+let persistence = Persistence::new().path("./data/traces.sqlite3");
+let agent = Agent::new()
+    .name("release_review")
+    .model("openai:gpt-4o-mini")
+    .instructions("Summarize release readiness.")
+    .persistence(&persistence);
+println!("{}", agent.run("Is the release ready?")?.content);
+persistence.close()?;
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("./data/traces.sqlite3")})
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+import (
+	"fmt"
 
-handle, err := store.HandleID()
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+persistence := &ish.Persistence{Path: "./data/traces.sqlite3"}
+defer persistence.Close()
+
+agent := ish.Agent{
+	Name:         new("release_review"),
+	Model:        "openai:gpt-4o-mini",
+	Instructions: new("Summarize release readiness."),
+	Persistence:  persistence,
+}
+result, err := agent.Run("Is the release ready?")
 if err != nil {
 	panic(err)
 }
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:         new("release_review"),
-	Model:             &ish.ModelConfig{Provider: new(ish.ProviderKindOpenaiChat), Name: new("gpt-4o-mini")},
-	SystemPrompt:      new("Summarize release readiness."),
-	UserPrompt:        new("Is the release ready?"),
-	PersistenceHandle: &handle,
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(*response.Content)
+fmt.Println(result.Content)
 ```
 
 </TabItem>
@@ -484,37 +446,31 @@ fmt.Println(*response.Content)
 using System;
 using Ish.Harness;
 
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "./data/traces.sqlite3" });
-var response = client.AgentRun(new AgentRunRequest
+using var persistence = new Persistence { Path = "./data/traces.sqlite3" };
+var agent = new Agent
 {
-    AgentName = "release_review",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Summarize release readiness.",
-    UserPrompt = "Is the release ready?",
-    PersistenceHandle = store.HandleId(),
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+    Name = "release_review",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Summarize release readiness.",
+    Persistence = persistence,
+};
+Console.WriteLine(agent.Run("Is the release ready?").Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ModelConfig;
-import io.github.ishharness.ProviderKind;
-import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceStore;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Persistence;
 
-try (var store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("./data/traces.sqlite3"))) {
-  var request = new AgentRunRequest()
-      .withAgentName("release_review")
-      .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-      .withSystemPrompt("Summarize release readiness.")
-      .withUserPrompt("Is the release ready?")
-      .withPersistenceHandle(store.handleId());
-  System.out.println(client.agentRun(request, new AgentHandlers(), null).getContent());
+try (var persistence = new Persistence().withPath("./data/traces.sqlite3")) {
+  var agent = new Agent()
+      .withName("release_review")
+      .withModel("openai:gpt-4o-mini")
+      .withInstructions("Summarize release readiness.")
+      .withPersistence(persistence);
+  System.out.println(agent.run("Is the release ready?").getContent());
 }
 ```
 
@@ -529,4 +485,4 @@ All six SDKs write to the shared persistence contract. The control plane reads t
 - The control plane serves plain HTTP. Use a TLS-terminating reverse proxy when exposing it outside a trusted network.
 - Add allowed browser origins with `ISH_CORS_ORIGIN` when a separately hosted client must call the API cross-origin.
 - API requests, trace ingestion, and `/metrics` use the server's authentication and authorization checks.
-- Static serving is optional. Use `--ui-dir <dir>` (or `ui_dir` in `control_plane.start`) only for a directory of assets you intend the server to expose.
+- Static serving is optional. Use `--ui-dir <dir>` (or the `ui_dir` option of `ControlPlaneServer`) only for a directory of assets you intend the server to expose.

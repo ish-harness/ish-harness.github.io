@@ -1,17 +1,17 @@
 ---
-title: "ISH DurableWorkflow vs Temporal, Inngest, and LangGraph Checkpointers"
-description: "Compare ish-harness DurableWorkflow, SQLite WAL state snapshots, and side-effect intent logging against Temporal, Inngest, and LangGraph checkpointers."
+title: "ISH Durable Workflows vs Temporal, Inngest, and LangGraph Checkpointers"
+description: "Compare ish-harness durable workflows (Workflow), SQLite WAL state snapshots, and side-effect intent logging against Temporal, Inngest, and LangGraph checkpointers."
 ---
 
-# ISH DurableWorkflow vs Temporal, Inngest, and LangGraph
+# ISH Durable Workflows vs Temporal, Inngest, and LangGraph
 
-AI applications often need **human-in-the-loop approval gates**, **crash recovery**, and **idempotent tool execution** without deploying a distributed workflow cluster. Here is how **`ish-harness`** (`DurableWorkflow` + SQLite WAL) compares to **Temporal**, **Inngest**, and **LangGraph checkpointers**.
+AI applications often need **human-in-the-loop approval gates**, **crash recovery**, and **idempotent tool execution** without deploying a distributed workflow cluster. Here is how **`ish-harness`** (`Workflow` + SQLite WAL) compares to **Temporal**, **Inngest**, and **LangGraph checkpointers**.
 
 ---
 
 ## At a Glance
 
-| Dimension | `ish-harness` (`DurableWorkflow`) | Temporal | Inngest | LangGraph Checkpointers |
+| Dimension | `ish-harness` (`Workflow`) | Temporal | Inngest | LangGraph Checkpointers |
 | :--- | :--- | :--- | :--- | :--- |
 | **Deployment Model** | Embedded in-process (Rust + SQLite WAL) or enterprise SQL | Dedicated Temporal Server + workers | Cloud service or self-hosted server | Embedded or Postgres/Redis checkpointer |
 | **Primary Focus** | AI agents, tool side-effects, & durable workflows | General-purpose distributed microservices | Event-driven serverless & background jobs | Stateful Python/TS agent graphs |

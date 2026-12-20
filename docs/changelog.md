@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.1.8."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.0."
 ---
 
 # Release Changelog
@@ -9,7 +9,27 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.1.8` (Current)
+## `0.2.0` (Current)
+
+A breaking release that replaces the request API with plain values. All six SDKs change together and keep no aliases or compatibility layer. See [Migrating from 0.1.x](./migration) for what every 0.1.8 symbol became.
+
+### One surface in every SDK
+
+- **There is no client.** `IshClient` and `ClientOptions` are removed. Every class is built from its members (`Context()`, `Sandbox(root_dir="./work")`) and used directly; set `ISH_NATIVE_LIBRARY` to point at a native library.
+- **`Agent` is a value.** `Agent(model="openai:gpt-4o-mini", instructions=..., tools=[...], context=..., memory=..., sandbox=...)` replaces `AgentRunRequest` plus `AgentHandlers`; `agent.run(prompt)`, `agent.stream(prompt)` and `agent.run_async(prompt)` replace `client.agent_run`, `agent_stream` and `agent_run_async`. Models are strings, and Rust resolves the provider.
+- **Tools and subagents are plain functions.** `Tool` and `AsyncTool` (and `Subagent` and `AsyncSubagent`) wrap them; `HostTool`, `HostWorkflow`, `HostSubagent`, `ToolDescriptor`, `AgentHandlers` and the eight handler types are internal. Parameters have a short form: `"city: string, days: integer?"`.
+- **Required members are positional, optional members are named arguments** (a request value in Go, Java and Rust), and a call whose response had one member returns it bare.
+- **Types and errors have namespaces.** The request, response and data types are in `types`, and every error is in `errors`.
+- **Classes were renamed or merged.** `ContextStore` is `Context`, `MemoryStore` is `Memory`, `PersistenceStore` is `Persistence`, `DurableWorkflow` is `Workflow`, and `BoundedMailbox` and `DurableMailbox` are `Mailbox`, among others (the full list is in the migration guide). Stateless classes are called on the class (`Security.sanitize`, `CodeEvaluator.eval`).
+
+### Documentation
+
+- The 0.1.8 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.2.0 is the current version.
+- Every page and every snippet in the six languages uses the 0.2.0 surface, and each snippet declares what it uses.
+
+---
+
+## `0.1.8`
 
 A typing and documentation release. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.8.
 

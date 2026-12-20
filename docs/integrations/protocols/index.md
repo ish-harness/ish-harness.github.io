@@ -9,180 +9,160 @@ import TabItem from '@theme/TabItem';
 
 # Protocol Stack
 
-ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols through shared Rust operations and language-native adapters in all six SDKs. Rust owns protocol validation, routing, session state, and message framing. The SDKs differ only in the [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences) (async model, error wrappers, cleanup syntax, and so on).
+ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols through shared Rust operations in all six SDKs. Rust owns protocol validation, routing, session state, and message framing. The SDKs differ only in the [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences) (async model, error wrappers, cleanup syntax, and so on).
 
 ## Protocol entry points by language
 
-All six SDKs expose the same classes for MCP, A2A, ACP, and AG-UI. Each one is made with `create(client, request)` from an open client (`ish.A2ARouter{}.Create(client, request)` and so on in Go), owns a Rust handle, and releases it with `close()`:
+All six SDKs expose the same classes for MCP, A2A, ACP, and AG-UI. Each one is a value built from its members, like `Agent`: there is no client to open, and optional settings are constructor options. Server-side classes take your tools as `Tool` values, whose names select them, and release their Rust state with `close()`:
 
 | Protocol | Classes |
 | :--- | :--- |
-| MCP | `McpClient` and `McpToolSet` (`McpTransportStartRequest`), `McpServer` (`McpServerCreateRequest`) |
-| A2A | `A2ARouter` (`A2aCreateRequest`) |
-| ACP | `ACPServer` (`AcpCreateRequest`) |
-| AG-UI | `AGUIStream` (`AguiStreamCreateRequest`), and `client.agui_event_sse` for one event |
+| MCP | `McpClient` (a stdio `command` or an HTTP `url`), `McpServer` (`server_name`, `server_version`); an agent also takes MCP servers as strings in `mcp_servers` |
+| A2A | `A2aRouter` (`max_messages`, `max_bytes`), `RemoteAgent` (`url`) |
+| ACP | `AcpServer` |
+| AG-UI | `AguiStream` for a queue of events, `AguiEvent` for one event |
 
-The snippet creates one of each server-side class, prints its handle, and releases it:
+The snippet builds one of each server-side class and makes one call on it:
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    A2ARouter,
-    A2aCreateRequest,
-    ACPServer,
-    AcpCreateRequest,
-    AGUIStream,
-    AguiStreamCreateRequest,
-    McpServer,
-    McpServerCreateRequest,
-)
+from ish import A2aRouter, AcpServer, AguiStream, McpServer, Tool
 
-router = A2ARouter.create(client, A2aCreateRequest())
-acp = ACPServer.create(client, AcpCreateRequest())
-agui = AGUIStream.create(client, AguiStreamCreateRequest())
-mcp = McpServer.create(client, McpServerCreateRequest(server_name="example-mcp", server_version="1.0.0"))
+echo = Tool("echo", "Echo the text back.", "text: string", lambda arguments, cancellation: arguments["text"])
 
-for protocol in (router, acp, agui, mcp):
-    print(type(protocol).__name__, protocol.handle_id())
-    protocol.close()
+router = A2aRouter()
+print("A2aRouter", router.register_endpoint("echo"))
+print("AcpServer", AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echo]))
+print("AguiStream", AguiStream().emit("status"))
+mcp = McpServer(server_name="example-mcp", server_version="1.0.0")
+print("McpServer", mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, [echo]))
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { A2ARouter, ACPServer, AGUIStream, McpServer } from "ish-harness";
+import { A2aRouter, AcpServer, AguiStream, McpServer, Tool } from "ish-harness";
 
-const router = A2ARouter.create(
-  client,
-  {},
-);
-const acp = ACPServer.create(
-  client,
-  {},
-);
-const agui = AGUIStream.create(
-  client,
-  {},
-);
-const mcp = McpServer.create(
-  client,
-  { server_name: "example-mcp", server_version: "1.0.0" },
-);
+const echo = new Tool("echo", "Echo the text back.", "text: string", (args: Record<string, unknown>) => String(args.text));
 
-for (const protocol of [router, acp, agui, mcp]) {
-  console.log(protocol.constructor.name, protocol.handleId());
-  protocol.close();
-}
+const router = new A2aRouter();
+console.log("A2aRouter", router.registerEndpoint("echo"));
+console.log("AcpServer", new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echo]));
+console.log("AguiStream", new AguiStream().emit("status"));
+const mcp = new McpServer({ server_name: "example-mcp", server_version: "1.0.0" });
+console.log("McpServer", mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, [echo]));
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{A2ARouter, A2aCreateRequest, ACPServer, AcpCreateRequest, AGUIStream, AguiStreamCreateRequest, McpServer, McpServerCreateRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::AguiEventType;
+use ish_harness::{A2aRouter, AcpServer, AguiStream, Cancellation, McpServer, Tool};
+use serde_json::{json, Map, Value};
 
-let router = A2ARouter::create(&client, A2aCreateRequest::default())?;
-let acp = ACPServer::create(&client, AcpCreateRequest::default())?;
-let agui = AGUIStream::create(&client, AguiStreamCreateRequest::default())?;
-let mcp = McpServer::create(
-    &client,
-    McpServerCreateRequest {
-        server_name: Some("example-mcp".into()),
-        server_version: Some("1.0.0".into()),
-        ..Default::default()
-    },
-)?;
+fn main() -> Result<(), Error> {
+    let echo = Tool::new("echo", "Echo the text back.", "text: string", |args: Map<String, Value>, _: Cancellation| {
+        Ok(args["text"].clone())
+    });
 
-println!("A2ARouter {}", router.handle_id()?);
-println!("ACPServer {}", acp.handle_id()?);
-println!("AGUIStream {}", agui.handle_id()?);
-println!("McpServer {}", mcp.handle_id()?);
-router.close()?;
-acp.close()?;
-agui.close()?;
-mcp.close()?;
+    let router = A2aRouter::new();
+    println!("A2aRouter {:?}", router.register_endpoint("echo")?);
+    println!("AcpServer {:?}", AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&echo])?);
+    println!("AguiStream {:?}", AguiStream::new().emit(AguiEventType::STATUS)?);
+    let mcp = McpServer::new().server_name("example-mcp").server_version("1.0.0");
+    println!("McpServer {:?}", mcp.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), [&echo])?);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-router, err := ish.A2ARouter{}.Create(client, ish.A2aCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer router.Close()
-acp, err := ish.ACPServer{}.Create(client, ish.AcpCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer acp.Close()
-agui, err := ish.AGUIStream{}.Create(client, ish.AguiStreamCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer agui.Close()
-mcp, err := ish.McpServer{}.Create(client, ish.McpServerCreateRequest{
-	ServerName:    new("example-mcp"),
-	ServerVersion: new("1.0.0"),
-})
-if err != nil {
-	panic(err)
-}
-defer mcp.Close()
+package main
 
-routerID, _ := router.HandleID()
-acpID, _ := acp.HandleID()
-aguiID, _ := agui.HandleID()
-mcpID, _ := mcp.HandleID()
-fmt.Println("A2ARouter", routerID)
-fmt.Println("ACPServer", acpID)
-fmt.Println("AGUIStream", aguiID)
-fmt.Println("McpServer", mcpID)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func echoText(args map[string]any, _ *ish.Cancellation) (any, error) { return args["text"], nil }
+
+func main() {
+	echo := ish.Tool{Name: "echo", Description: "Echo the text back.", Parameters: "text: string", Function: echoText}
+
+	router := &ish.A2aRouter{}
+	defer router.Close()
+	fmt.Println("A2aRouter", must(router.RegisterEndpoint("echo")))
+	acp := &ish.AcpServer{}
+	defer acp.Close()
+	fmt.Println("AcpServer", must(acp.ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{echo})))
+	agui := &ish.AguiStream{}
+	defer agui.Close()
+	fmt.Println("AguiStream", must(agui.Emit("status")))
+	mcp := &ish.McpServer{ServerName: "example-mcp", ServerVersion: "1.0.0"}
+	defer mcp.Close()
+	fmt.Println("McpServer", must(mcp.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, []ish.Tool{echo})))
+}
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var router = A2ARouter.Create(client, new A2aCreateRequest());
-using var acp = ACPServer.Create(client, new AcpCreateRequest());
-using var agui = AGUIStream.Create(client, new AguiStreamCreateRequest());
-using var mcp = McpServer.Create(client, new McpServerCreateRequest { ServerName = "example-mcp", ServerVersion = "1.0.0" });
+static object EchoText(JsonObject args, Cancellation c) => (string)args["text"]!;
 
-Console.WriteLine($"A2ARouter {router.HandleId()}");
-Console.WriteLine($"ACPServer {acp.HandleId()}");
-Console.WriteLine($"AGUIStream {agui.HandleId()}");
-Console.WriteLine($"McpServer {mcp.HandleId()}");
+var echo = new Tool("echo", "Echo the text back.", "text: string", EchoText);
+
+using var router = new A2aRouter();
+Console.WriteLine($"A2aRouter {router.RegisterEndpoint("echo")}");
+using var acp = new AcpServer();
+Console.WriteLine($"AcpServer {acp.ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [echo])}");
+using var agui = new AguiStream();
+Console.WriteLine($"AguiStream {agui.Emit("status")}");
+using var mcp = new McpServer { ServerName = "example-mcp", ServerVersion = "1.0.0" };
+Console.WriteLine($"McpServer {mcp.Handle(new { jsonrpc = "2.0", id = 1, method = "tools/list" }, [echo])}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.A2ARouter;
-import io.github.ishharness.A2aCreateRequest;
-import io.github.ishharness.ACPServer;
-import io.github.ishharness.AcpCreateRequest;
-import io.github.ishharness.AGUIStream;
-import io.github.ishharness.AguiStreamCreateRequest;
-import io.github.ishharness.McpServer;
-import io.github.ishharness.McpServerCreateRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.List;
+import java.util.Map;
 
-try (var router = A2ARouter.create(client, new A2aCreateRequest());
-    var acp = ACPServer.create(client, new AcpCreateRequest());
-    var agui = AGUIStream.create(client, new AguiStreamCreateRequest());
-    var mcp = McpServer.create(client, new McpServerCreateRequest().withServerName("example-mcp").withServerVersion("1.0.0"))) {
-  System.out.println("A2ARouter " + router.handleId());
-  System.out.println("ACPServer " + acp.handleId());
-  System.out.println("AGUIStream " + agui.handleId());
-  System.out.println("McpServer " + mcp.handleId());
+public final class Protocols {
+    public static void main(String[] argv) throws Exception {
+        var echo = new Tool("echo", "Echo the text back.", "text: string", (args, c) -> args.get("text").asText());
+
+        try (var router = new A2aRouter();
+             var acp = new AcpServer();
+             var agui = new AguiStream();
+             var mcp = new McpServer().withServerName("example-mcp").withServerVersion("1.0.0")) {
+            System.out.println("A2aRouter " + router.registerEndpoint("echo"));
+            System.out.println("AcpServer " + acp.serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(echo)));
+            System.out.println("AguiStream " + agui.emit(AguiEventType.STATUS));
+            System.out.println("McpServer " + mcp.handle(Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/list"), List.of(echo)));
+        }
+    }
 }
 ```
 

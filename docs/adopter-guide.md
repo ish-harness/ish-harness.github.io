@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.1.8`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.2.0`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -24,8 +24,12 @@ The examples use harmless local functions. Before connecting an agent to real fi
 Use the language already used by the application that will own the agent.
 Python and TypeScript are the shortest paths for trying a local example.
 
-All six SDKs have the same shape: you open an explicit `IshClient`, and every
-operation takes one typed request and returns one typed response. The Python,
+All six SDKs have the same shape: there is no setup object to open first. You build
+an `Agent` from its members (a name, a model string such as
+`"openai:gpt-4o-mini"`, instructions, tools) and call `agent.run(prompt)`. Every
+other class (`Context`, `Memory`, `Persistence`, `Workflow`, and so on) is a
+value built the same way. Required values are positional arguments, optional
+ones are named, and a method returns its result directly. The Python,
 TypeScript, Go, C#, and Java SDKs call the same Rust runtime through its stable
 C interface. The Python, TypeScript, Go, C#, and Java packages bundle the compiled
 [native library](#glossary) for common platforms (Go fetches it in a
@@ -41,8 +45,9 @@ runtime directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.1.8`. See [Language SDKs](./getting-started/sdks)
-for install commands and pins.
+The registry packages are version `0.2.0`. See [Language SDKs](./getting-started/sdks)
+for install commands and pins. Moving from a `0.1.x` release? The
+[migration guide](./migration) maps every removed name to its replacement.
 
 ### Build the native library from source
 
@@ -68,78 +73,55 @@ TypeScript `build:native` script builds and copies the library itself.
 The library must be built for the same operating system and CPU as the
 application. The examples repository has additional setup instructions.
 
-For a first check, use a local [mock model](#glossary) that returns
-fixed replies. It needs no API key, network connection, or model account. A model
-handler is a function that receives the model request and returns a
-`ModelResponse`; you pass it in the `model` member of `AgentHandlers`:
+For a first check, run one agent against a hosted model. The `model` member is a
+string of the form `provider:name`; Rust resolves the provider and reads its key
+from the environment, so set `OPENAI_API_KEY` before running the examples below.
+To test without a model account, point the agent at a local test server that
+speaks the OpenAI API format (the `base_url` member of `ModelConfig`), or serve
+replies from your own function with the agent's `model_handler` member.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelHandler, ModelResponse
+from ish import Agent
 
-
-def scripted_model(request, chunks, cancellation):
-    return ModelResponse(content="ISH is ready.")
-
-
-client = IshClient.open(ClientOptions())
-request = AgentRunRequest(
-    agent_name="hello",
+agent = Agent(
+    name="hello",
+    model="openai:gpt-4o-mini",
     instructions="Answer in one short sentence.",
-    user_prompt="Say hello.",
 )
-response = client.agent_run(request, AgentHandlers(model=ModelHandler.blocking(scripted_model)))
-print(response.content)
-client.close()
+print(agent.run("Say hello.").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, ModelHandler } from "ish-harness";
+import { Agent } from "ish-harness";
 
-const scriptedModel = ModelHandler.blocking(() => ({ content: "ISH is ready." }));
-
-const client = IshClient.open({});
-const response = client.agentRun(
-  {
-    agent_name: "hello",
-    instructions: "Answer in one short sentence.",
-    user_prompt: "Say hello.",
-  },
-  { model: scriptedModel },
-);
-console.log(response.content);
-client.close();
+const agent = new Agent({
+  name: "hello",
+  model: "openai:gpt-4o-mini",
+  instructions: "Answer in one short sentence.",
+});
+console.log(agent.run("Say hello.").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelHandler, ModelResponse,
-};
+use ish_harness::errors::Error;
+use ish_harness::Agent;
 
 fn main() -> Result<(), Error> {
-    let scripted_model = ModelHandler::blocking(|_request, _chunks, _cancel| {
-        Ok(ModelResponse { content: Some("ISH is ready.".into()), ..Default::default() })
-    });
-
-    let client = IshClient::open(ClientOptions::default())?;
-    let request = AgentRunRequest {
-        agent_name: Some("hello".into()),
-        instructions: Some("Answer in one short sentence.".into()),
-        user_prompt: Some("Say hello.".into()),
-        ..Default::default()
-    };
-    let handlers = AgentHandlers { model: Some(scripted_model), ..Default::default() };
-    let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content.unwrap_or_default());
-    client.close()
+    let agent = Agent::new()
+        .name("hello")
+        .model("openai:gpt-4o-mini")
+        .instructions("Answer in one short sentence.");
+    println!("{}", agent.run("Say hello.")?.content);
+    Ok(())
 }
 ```
 
@@ -156,25 +138,16 @@ import (
 )
 
 func main() {
-	scriptedModel := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, chunks *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
-		return ish.ModelResponse{Content: new("ISH is ready.")}, nil
-	})
-
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	response, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName:    new("hello"),
+	agent := ish.Agent{
+		Name:         new("hello"),
+		Model:        "openai:gpt-4o-mini",
 		Instructions: new("Answer in one short sentence."),
-		UserPrompt:   new("Say hello."),
-	}, ish.AgentHandlers{Model: &scriptedModel}, nil)
+	}
+	result, err := agent.Run("Say hello.")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(*response.Content)
+	fmt.Println(result.Content)
 }
 ```
 
@@ -184,44 +157,28 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var scriptedModel = ModelHandler.Blocking((request, chunks, cancellation) =>
-    new ModelResponse { Content = "ISH is ready." });
-
-using var client = IshClient.Open(new ClientOptions());
-var request = new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "hello",
+    Name = "hello",
+    Model = "openai:gpt-4o-mini",
     Instructions = "Answer in one short sentence.",
-    UserPrompt = "Say hello.",
 };
-var response = client.AgentRun(request, new AgentHandlers { Model = scriptedModel });
-Console.WriteLine(response.Content);
+Console.WriteLine(agent.Run("Say hello.").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelHandler;
-import io.github.ishharness.ModelResponse;
+import io.github.ishharness.Agent;
 
 public final class Hello {
   public static void main(String[] args) throws Exception {
-    ModelHandler scriptedModel = ModelHandler.blocking((request, chunks, cancel) ->
-        new ModelResponse().withContent("ISH is ready."));
-
-    try (IshClient client = IshClient.open(new ClientOptions())) {
-      AgentRunRequest request = new AgentRunRequest()
-          .withAgentName("hello")
-          .withInstructions("Answer in one short sentence.")
-          .withUserPrompt("Say hello.");
-      var response = client.agentRun(request, new AgentHandlers().withModel(scriptedModel), null);
-      System.out.println(response.getContent());
-    }
+    var agent = new Agent()
+        .withName("hello")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Answer in one short sentence.");
+    System.out.println(agent.run("Say hello.").getContent());
   }
 }
 ```
@@ -229,175 +186,80 @@ public final class Hello {
   </TabItem>
 </Tabs>
 
-Expected output:
-
-```text
-ISH is ready.
-```
-
-The scripted model is defined in the example itself; the SDK does not ship a
-mock model class. Every SDK has the same `ModelHandler`, and you can also point
-a model at a local test server that speaks the OpenAI API format.
+The program prints the model's one-sentence greeting. The exact wording depends
+on the model. An `Agent` holds no runtime state, so there is nothing to open or
+close: build it once and call `run` as often as you need.
 
 ## Make an agent call your function
 
-Register a tool with the agent, then provide a mock reply that asks it to call
-that tool. This verifies the sequence of model reply, tool call, and final
-model reply without using a real model service.
+Register a tool with the agent, then ask a question the tool answers. This
+verifies the sequence of model reply, tool call, and final model reply.
 
-A host tool pairs a `ToolDescriptor` (its name, description, and JSON Schema)
-with a `ToolHandler` that runs your function. The handler receives the tool
-name, the arguments the model chose, and a cancellation object:
+A tool is a `Tool` value with four members: its name, a description, its
+parameters, and the function to run. The parameters use a short form such as
+`"value: integer"` (append `?` to make a parameter optional); Rust expands it
+into JSON Schema. The function receives the arguments the model chose, as a JSON
+object, and a cancellation object. Use `AsyncTool` for a function that is
+asynchronous.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    AgentHandlers, AgentRunRequest, ClientOptions, HostTool, IshClient, ModelHandler, ModelResponse,
-    ToolCall, ToolDescriptor, ToolHandler,
-)
+from ish import Agent, Tool
 
 
-def scripted_model(request, chunks, cancellation):
-    if any(message.role == "tool" for message in request.messages or []):
-        return ModelResponse(content="The answer is 42.")
-    return ModelResponse(tool_calls=[ToolCall(id="call_1", name="add_one", arguments={"value": 41})])
-
-
-def add_one(name, arguments, cancellation):
+def add_one(arguments, cancellation):
     return arguments["value"] + 1
 
 
-add_one_tool = HostTool(
-    descriptor=ToolDescriptor(
-        name="add_one",
-        description="Return the number plus one.",
-        parameters={
-            "type": "object",
-            "properties": {"value": {"type": "integer"}},
-            "required": ["value"],
-        },
-    ),
-    handler=ToolHandler.blocking(add_one),
-)
-handlers = AgentHandlers(model=ModelHandler.blocking(scripted_model), tools=[add_one_tool])
-
-client = IshClient.open(ClientOptions())
-request = AgentRunRequest(
-    agent_name="calculator",
+agent = Agent(
+    name="calculator",
+    model="openai:gpt-4o-mini",
     instructions="Use add_one for arithmetic.",
-    user_prompt="Add one to 41.",
+    tools=[Tool("add_one", "Return the number plus one.", "value: integer", add_one)],
 )
-response = client.agent_run(request, handlers)
-print(response.content)
-print(f"Tool calls: {response.tool_calls_count}")
-client.close()
+print(agent.run("Add one to 41.").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, ModelHandler, ToolHandler } from "ish-harness";
+import { Agent, Tool } from "ish-harness";
 
-const scriptedModel = ModelHandler.blocking((request) => {
-  if (request.messages?.some((message) => message.role === "tool")) {
-    return { content: "The answer is 42." };
-  }
-  return { tool_calls: [{ id: "call_1", name: "add_one", arguments: { value: 41 } }] };
+const addOne = (args: Record<string, unknown>) => Number(args.value) + 1;
+
+const agent = new Agent({
+  name: "calculator",
+  model: "openai:gpt-4o-mini",
+  instructions: "Use add_one for arithmetic.",
+  tools: [new Tool("add_one", "Return the number plus one.", "value: integer", addOne)],
 });
-
-const addOneTool = {
-  descriptor: {
-    name: "add_one",
-    description: "Return the number plus one.",
-    parameters: {
-      type: "object",
-      properties: { value: { type: "integer" } },
-      required: ["value"],
-    },
-  },
-  handler: ToolHandler.blocking((_name, args) => (args as { value: number }).value + 1),
-};
-const handlers = { model: scriptedModel, tools: [addOneTool] };
-
-const client = IshClient.open({});
-const response = client.agentRun(
-  {
-    agent_name: "calculator",
-    instructions: "Use add_one for arithmetic.",
-    user_prompt: "Add one to 41.",
-  },
-  handlers,
-);
-console.log(response.content);
-console.log(`Tool calls: ${response.tool_calls_count}`);
-client.close();
+console.log(agent.run("Add one to 41.").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, HostTool, IshClient, ModelHandler,
-    ModelResponse, ToolCall, ToolDescriptor, ToolHandler,
-};
-use serde_json::json;
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{json, Map, Value};
+
+fn add_one(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!(args["value"].as_i64().unwrap_or_default() + 1))
+}
 
 fn main() -> Result<(), Error> {
-    let scripted_model = ModelHandler::blocking(|request, _chunks, _cancel| {
-        let tool_answered = request
-            .messages
-            .unwrap_or_default()
-            .iter()
-            .any(|message| message.role.as_deref() == Some("tool"));
-        if tool_answered {
-            return Ok(ModelResponse { content: Some("The answer is 42.".into()), ..Default::default() });
-        }
-        Ok(ModelResponse {
-            tool_calls: Some(vec![ToolCall {
-                id: Some("call_1".into()),
-                name: Some("add_one".into()),
-                arguments: Some(json!({ "value": 41 })),
-            }]),
-            ..Default::default()
-        })
-    });
-
-    let add_one_tool = HostTool {
-        descriptor: Some(ToolDescriptor {
-            name: Some("add_one".into()),
-            description: Some("Return the number plus one.".into()),
-            parameters: Some(json!({
-                "type": "object",
-                "properties": { "value": { "type": "integer" } },
-                "required": ["value"]
-            })),
-            ..Default::default()
-        }),
-        handler: Some(ToolHandler::blocking(|_name, arguments, _cancel| {
-            Ok(json!(arguments["value"].as_i64().unwrap_or_default() + 1))
-        })),
-    };
-    let handlers = AgentHandlers {
-        model: Some(scripted_model),
-        tools: vec![add_one_tool],
-        ..Default::default()
-    };
-
-    let client = IshClient::open(ClientOptions::default())?;
-    let request = AgentRunRequest {
-        agent_name: Some("calculator".into()),
-        instructions: Some("Use add_one for arithmetic.".into()),
-        user_prompt: Some("Add one to 41.".into()),
-        ..Default::default()
-    };
-    let response = client.agent_run(request, handlers, None)?;
-    println!("{}", response.content.unwrap_or_default());
-    println!("Tool calls: {}", response.tool_calls_count.unwrap_or_default());
-    client.close()
+    let add_one_tool = Tool::new("add_one", "Return the number plus one.", "value: integer", add_one);
+    let agent = Agent::new()
+        .name("calculator")
+        .model("openai:gpt-4o-mini")
+        .instructions("Use add_one for arithmetic.")
+        .tools([&add_one_tool]);
+    println!("{}", agent.run("Add one to 41.")?.content);
+    Ok(())
 }
 ```
 
@@ -413,54 +275,25 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func addOne(args map[string]any, _ *ish.Cancellation) (any, error) {
+	value, _ := args["value"].(int64)
+	return value + 1, nil
+}
+
 func main() {
-	scriptedModel := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, chunks *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
-		for _, message := range request.Messages {
-			if message.Role != nil && *message.Role == "tool" {
-				return ish.ModelResponse{Content: new("The answer is 42.")}, nil
-			}
-		}
-		return ish.ModelResponse{ToolCalls: []ish.ToolCall{{
-			Id:        new("call_1"),
-			Name:      new("add_one"),
-			Arguments: map[string]any{"value": 41},
-		}}}, nil
-	})
-
-	addOne := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
-		value, _ := arguments.(map[string]any)["value"].(int64)
-		return value + 1, nil
-	})
-	addOneTool := ish.HostTool{
-		Descriptor: &ish.ToolDescriptor{
-			Name:        new("add_one"),
-			Description: new("Return the number plus one."),
-			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"value": map[string]any{"type": "integer"}},
-				"required":   []string{"value"},
-			},
-		},
-		Handler: &addOne,
-	}
-	handlers := ish.AgentHandlers{Model: &scriptedModel, Tools: []ish.HostTool{addOneTool}}
-
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	response, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName:    new("calculator"),
+	agent := ish.Agent{
+		Name:         new("calculator"),
+		Model:        "openai:gpt-4o-mini",
 		Instructions: new("Use add_one for arithmetic."),
-		UserPrompt:   new("Add one to 41."),
-	}, handlers, nil)
+		Tools: []ish.Tool{
+			{Name: "add_one", Description: "Return the number plus one.", Parameters: "value: integer", Function: addOne},
+		},
+	}
+	result, err := agent.Run("Add one to 41.")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(*response.Content)
-	fmt.Printf("Tool calls: %d\n", *response.ToolCallsCount)
+	fmt.Println(result.Content)
 }
 ```
 
@@ -468,98 +301,43 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-var scriptedModel = ModelHandler.Blocking((request, chunks, cancellation) =>
-{
-    if (request.Messages?.Any(message => message.Role == "tool") == true)
-    {
-        return new ModelResponse { Content = "The answer is 42." };
-    }
-    return new ModelResponse
-    {
-        ToolCalls = [new ToolCall { Id = "call_1", Name = "add_one", Arguments = JsonSerializer.SerializeToElement(new { value = 41 }) }],
-    };
-});
+static object AddOne(JsonObject args, Cancellation c) => (long)args["value"]! + 1;
 
-var addOneTool = new HostTool
+var agent = new Agent
 {
-    Descriptor = new ToolDescriptor
-    {
-        Name = "add_one",
-        Description = "Return the number plus one.",
-        Parameters = JsonSerializer.Deserialize<JsonElement>(
-            """{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}"""),
-    },
-    Handler = ToolHandler.Blocking((name, arguments, cancellation) =>
-        JsonSerializer.SerializeToElement(arguments.GetProperty("value").GetInt64() + 1)),
-};
-var handlers = new AgentHandlers { Model = scriptedModel, Tools = [addOneTool] };
-
-using var client = IshClient.Open(new ClientOptions());
-var request = new AgentRunRequest
-{
-    AgentName = "calculator",
+    Name = "calculator",
+    Model = "openai:gpt-4o-mini",
     Instructions = "Use add_one for arithmetic.",
-    UserPrompt = "Add one to 41.",
+    Tools = [new Tool("add_one", "Return the number plus one.", "value: integer", AddOne)],
 };
-var response = client.AgentRun(request, handlers);
-Console.WriteLine(response.Content);
-Console.WriteLine($"Tool calls: {response.ToolCallsCount}");
+Console.WriteLine(agent.Run("Add one to 41.").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.LongNode;
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.HostTool;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelHandler;
-import io.github.ishharness.ModelResponse;
-import io.github.ishharness.ToolCall;
-import io.github.ishharness.ToolDescriptor;
-import io.github.ishharness.ToolHandler;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Cancellation;
+import io.github.ishharness.Tool;
 import java.util.List;
 
 public final class Calculator {
-  public static void main(String[] args) throws Exception {
-    ObjectMapper mapper = new ObjectMapper();
-    ModelHandler scriptedModel = ModelHandler.blocking((request, chunks, cancel) -> {
-      if (request.getMessages() != null
-          && request.getMessages().stream().anyMatch(message -> "tool".equals(message.getRole()))) {
-        return new ModelResponse().withContent("The answer is 42.");
-      }
-      return new ModelResponse().withToolCalls(List.of(new ToolCall()
-          .withId("call_1")
-          .withName("add_one")
-          .withArguments(mapper.readTree("{\"value\":41}"))));
-    });
+  static Object addOne(ObjectNode args, Cancellation c) {
+    return args.get("value").asLong() + 1;
+  }
 
-    HostTool addOneTool = new HostTool()
-        .withDescriptor(new ToolDescriptor()
-            .withName("add_one")
-            .withDescription("Return the number plus one.")
-            .withParameters(mapper.readTree(
-                "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"integer\"}},\"required\":[\"value\"]}")))
-        .withHandler(ToolHandler.blocking((name, arguments, cancel) ->
-            LongNode.valueOf(arguments.path("value").asLong() + 1)));
-    AgentHandlers handlers = new AgentHandlers().withModel(scriptedModel).withTools(List.of(addOneTool));
-
-    try (IshClient client = IshClient.open(new ClientOptions())) {
-      AgentRunRequest request = new AgentRunRequest()
-          .withAgentName("calculator")
-          .withInstructions("Use add_one for arithmetic.")
-          .withUserPrompt("Add one to 41.");
-      var response = client.agentRun(request, handlers, null);
-      System.out.println(response.getContent());
-      System.out.println("Tool calls: " + response.getToolCallsCount());
-    }
+  public static void main(String[] argv) throws Exception {
+    var agent = new Agent()
+        .withName("calculator")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Use add_one for arithmetic.")
+        .withTools(List.of(new Tool("add_one", "Return the number plus one.", "value: integer", (args, c) -> addOne(args, c))));
+    System.out.println(agent.run("Add one to 41.").getContent());
   }
 }
 ```
@@ -567,114 +345,67 @@ public final class Calculator {
   </TabItem>
 </Tabs>
 
-This example returned `The answer is 42.` after one tool call. A real model may
-choose not to call a tool, so use explicit instructions and test the behavior
-you expect.
+A model that follows the instructions calls `add_one` once and answers with 42.
+A real model may choose not to call a tool, so use explicit instructions and
+test the behavior you expect.
 
 ## Save conversation history
 
 Conversation history is the messages exchanged during one agent session. A
 **session ID** ([glossary](#glossary)) is a stable name that tells ISH which conversation to continue.
-A **persistence store** ([glossary](#glossary)) saves selected data. History is not saved across runs unless you give the agent a persistence store
-and pass the same session ID on later runs.
+A **persistence store** ([glossary](#glossary)) saves selected data. An agent does not remember
+the conversation between runs: history is saved only when you give the agent a
+`Persistence` object and pass the same session ID on later runs. (For a quick
+multi-turn exchange in one process, pass the previous result's `history` to the
+next run instead.)
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    AgentHandlers, AgentRunRequest, ClientOptions, IshClient, ModelHandler, ModelResponse,
-    PersistenceCreateRequest, PersistenceSessionGetMessagesRequest, PersistenceStore,
-)
+from ish import Agent, Persistence
 
+persistence = Persistence(path="agent-state.sqlite")
+agent = Agent(name="assistant", model="openai:gpt-4o-mini", persistence=persistence)
 
-def scripted_model(request, chunks, cancellation):
-    return ModelResponse(content="Your order is ready.")
-
-
-client = IshClient.open(ClientOptions())
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="agent-state.sqlite"))
-try:
-    request = AgentRunRequest(
-        agent_name="assistant",
-        user_prompt="Check order 42.",
-        persistence_handle=store.handle_id(),
-        session_id="customer-42",
-    )
-    answer = client.agent_run(request, AgentHandlers(model=ModelHandler.blocking(scripted_model)))
-    saved = store.get_session_messages(PersistenceSessionGetMessagesRequest(session_id="customer-42"))
-    print(answer.content)
-    print(f"Saved messages: {len(saved.messages or [])}")
-finally:
-    store.close()
-    client.close()
+answer = agent.run("Check order 42.", session_id="customer-42")
+saved = persistence.session_messages("customer-42")
+print(answer.content)
+print(f"Saved messages: {len(saved)}")
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, ModelHandler, PersistenceStore } from "ish-harness";
+import { Agent, Persistence } from "ish-harness";
 
-const scriptedModel = ModelHandler.blocking(() => ({ content: "Your order is ready." }));
+const persistence = new Persistence({ path: "agent-state.sqlite" });
+const agent = new Agent({ name: "assistant", model: "openai:gpt-4o-mini", persistence });
 
-const client = IshClient.open({});
-const store = PersistenceStore.create(client, { path: "agent-state.sqlite" });
-try {
-  const answer = client.agentRun(
-    {
-      agent_name: "assistant",
-      user_prompt: "Check order 42.",
-      persistence_handle: store.handleId(),
-      session_id: "customer-42",
-    },
-    { model: scriptedModel },
-  );
-  const saved = store.getSessionMessages({ session_id: "customer-42" });
-  console.log(answer.content);
-  console.log(`Saved messages: ${saved.messages?.length}`);
-} finally {
-  store.close();
-  client.close();
-}
+const answer = agent.run("Check order 42.", { session_id: "customer-42" });
+const saved = persistence.sessionMessages("customer-42");
+console.log(answer.content);
+console.log(`Saved messages: ${saved.length}`);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    AgentHandlers, AgentRunRequest, ClientOptions, Error, IshClient, ModelHandler, ModelResponse,
-    PersistenceCreateRequest, PersistenceSessionGetMessagesRequest, PersistenceStore,
-};
+use ish_harness::errors::Error;
+use ish_harness::types::AgentRunRequest;
+use ish_harness::{Agent, Persistence};
 
 fn main() -> Result<(), Error> {
-    let scripted_model = ModelHandler::blocking(|_request, _chunks, _cancel| {
-        Ok(ModelResponse { content: Some("Your order is ready.".into()), ..Default::default() })
-    });
+    let persistence = Persistence::new().path("agent-state.sqlite");
+    let agent = Agent::new().name("assistant").model("openai:gpt-4o-mini").persistence(&persistence);
 
-    let client = IshClient::open(ClientOptions::default())?;
-    let store = PersistenceStore::create(
-        &client,
-        PersistenceCreateRequest { path: Some("agent-state.sqlite".into()), ..Default::default() },
-    )?;
-    let request = AgentRunRequest {
-        agent_name: Some("assistant".into()),
-        user_prompt: Some("Check order 42.".into()),
-        persistence_handle: Some(store.handle_id()?.to_string()),
-        session_id: Some("customer-42".into()),
-        ..Default::default()
-    };
-    let handlers = AgentHandlers { model: Some(scripted_model), ..Default::default() };
-    let answer = client.agent_run(request, handlers, None)?;
-    let saved = store.get_session_messages(PersistenceSessionGetMessagesRequest {
-        session_id: Some("customer-42".into()),
-        ..Default::default()
-    })?;
-    println!("{}", answer.content.unwrap_or_default());
-    println!("Saved messages: {}", saved.messages.unwrap_or_default().len());
-    store.close()?;
-    client.close()
+    let answer = agent.run_with("Check order 42.", AgentRunRequest::new().session_id("customer-42"))?;
+    let saved = persistence.session_messages("customer-42")?;
+    println!("{}", answer.content);
+    println!("Saved messages: {}", saved.len());
+    Ok(())
 }
 ```
 
@@ -688,44 +419,24 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func main() {
-	scriptedModel := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, chunks *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
-		return ish.ModelResponse{Content: new("Your order is ready.")}, nil
-	})
+	persistence := &ish.Persistence{Path: "agent-state.sqlite"}
+	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o-mini", Persistence: persistence}
 
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("agent-state.sqlite")})
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-	handle, err := store.HandleID()
-	if err != nil {
-		panic(err)
-	}
-
-	answer, err := client.AgentRun(ish.AgentRunRequest{
-		AgentName:         new("assistant"),
-		UserPrompt:        new("Check order 42."),
-		PersistenceHandle: &handle,
-		SessionId:         new("customer-42"),
-	}, ish.AgentHandlers{Model: &scriptedModel}, nil)
-	if err != nil {
-		panic(err)
-	}
-	saved, err := store.GetSessionMessages(ish.PersistenceSessionGetMessagesRequest{SessionId: new("customer-42")})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(*answer.Content)
-	fmt.Printf("Saved messages: %d\n", len(saved.Messages))
+	answer := must(agent.RunWith("Check order 42.", types.AgentRunRequest{SessionID: new("customer-42")}))
+	saved := must(persistence.SessionMessages("customer-42"))
+	fmt.Println(answer.Content)
+	fmt.Printf("Saved messages: %d\n", len(saved))
 }
 ```
 
@@ -735,55 +446,32 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var scriptedModel = ModelHandler.Blocking((request, chunks, cancellation) =>
-    new ModelResponse { Content = "Your order is ready." });
+var persistence = new Persistence { Path = "agent-state.sqlite" };
+var agent = new Agent { Name = "assistant", Model = "openai:gpt-4o-mini", Persistence = persistence };
 
-using var client = IshClient.Open(new ClientOptions());
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "agent-state.sqlite" });
-var request = new AgentRunRequest
-{
-    AgentName = "assistant",
-    UserPrompt = "Check order 42.",
-    PersistenceHandle = store.HandleId(),
-    SessionId = "customer-42",
-};
-var answer = client.AgentRun(request, new AgentHandlers { Model = scriptedModel });
-var saved = store.GetSessionMessages(new PersistenceSessionGetMessagesRequest { SessionId = "customer-42" });
+var answer = agent.Run("Check order 42.", sessionId: "customer-42");
+var saved = persistence.SessionMessages("customer-42");
 Console.WriteLine(answer.Content);
-Console.WriteLine($"Saved messages: {saved.Messages?.Count}");
+Console.WriteLine($"Saved messages: {saved.Count}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AgentHandlers;
-import io.github.ishharness.AgentRunRequest;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelHandler;
-import io.github.ishharness.ModelResponse;
-import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceSessionGetMessagesRequest;
-import io.github.ishharness.PersistenceStore;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Persistence;
+import io.github.ishharness.types.AgentRunRequest;
 
 public final class History {
   public static void main(String[] args) throws Exception {
-    ModelHandler scriptedModel = ModelHandler.blocking((request, chunks, cancel) ->
-        new ModelResponse().withContent("Your order is ready."));
+    var persistence = new Persistence().withPath("agent-state.sqlite");
+    var agent = new Agent().withName("assistant").withModel("openai:gpt-4o-mini").withPersistence(persistence);
 
-    try (IshClient client = IshClient.open(new ClientOptions());
-        PersistenceStore store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("agent-state.sqlite"))) {
-      AgentRunRequest request = new AgentRunRequest()
-          .withAgentName("assistant")
-          .withUserPrompt("Check order 42.")
-          .withPersistenceHandle(store.handleId())
-          .withSessionId("customer-42");
-      var answer = client.agentRun(request, new AgentHandlers().withModel(scriptedModel), null);
-      var saved = store.getSessionMessages(new PersistenceSessionGetMessagesRequest().withSessionId("customer-42"));
-      System.out.println(answer.getContent());
-      System.out.println("Saved messages: " + saved.getMessages().size());
-    }
+    var answer = agent.run("Check order 42.", new AgentRunRequest().withSessionId("customer-42"));
+    var saved = persistence.sessionMessages("customer-42");
+    System.out.println(answer.getContent());
+    System.out.println("Saved messages: " + saved.size());
   }
 }
 ```
@@ -803,8 +491,8 @@ access and retention rules that fit your product.
 task status or a document reference. **Long-term memory** ([glossary](#glossary))
 is reusable information an agent can search across separate conversations.
 Both are in memory by default. A **namespace** ([glossary](#glossary)) is a
-label that keeps saved groups separate. Give each store the same persistence
-backend and namespace to save and reload it.
+label that keeps saved groups separate. Give each `Context` and `Memory` the same
+`Persistence` object and namespace to save and reload it.
 
 JSON ([glossary](#glossary)) is a text format for common values such as
 objects, lists, numbers, and strings.
@@ -813,122 +501,68 @@ objects, lists, numbers, and strings.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    ClientOptions, ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore, IshClient,
-    MemoryCreateRequest, MemoryGetRequest, MemoryStore, MemoryStoreRequest, PersistenceCreateRequest,
-    PersistenceStore,
-)
+from ish import Context, Memory, Persistence
 
-client = IshClient.open(ClientOptions())
-store = PersistenceStore.create(client, PersistenceCreateRequest(path="agent-state.sqlite"))
-handle = store.handle_id()
+persistence = Persistence(path="agent-state.sqlite")
 
-context = ContextStore.create(client, ContextCreateRequest(persistence_handle=handle, namespace="project-17"))
-context.set(ContextSetRequest(key="ticket", value={"status": "open"}, author="app"))
+context = Context(persistence=persistence, namespace="project-17")
+context.set("ticket", {"status": "open"})
 
-memory = MemoryStore.create(client, MemoryCreateRequest(persistence_handle=handle, namespace="assistant-17"))
-memory.store(MemoryStoreRequest(key="preferred_style", content="concise", scope="profile"))
+memory = Memory(persistence=persistence, namespace="assistant-17")
+memory.store("preferred_style", "concise")
 
-# In a later process, recreate the stores with the same backend and names.
-context_again = ContextStore.create(client, ContextCreateRequest(persistence_handle=handle, namespace="project-17"))
-memory_again = MemoryStore.create(client, MemoryCreateRequest(persistence_handle=handle, namespace="assistant-17"))
-ticket = context_again.get(ContextGetRequest(key="ticket")).entry
+# In a later process, recreate the objects with the same backend and namespaces.
+context_again = Context(persistence=persistence, namespace="project-17")
+memory_again = Memory(persistence=persistence, namespace="assistant-17")
+ticket = context_again.get("ticket")
 print(ticket.value if ticket else None)
-print(memory_again.get(MemoryGetRequest(key="preferred_style", scope="profile")).value)
-for resource in (context_again, memory_again, context, memory, store):
-    resource.close()
-client.close()
+print(memory_again.get("preferred_style"))
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, IshClient, MemoryStore, PersistenceStore } from "ish-harness";
+import { Context, Memory, Persistence } from "ish-harness";
 
-const client = IshClient.open({});
-const store = PersistenceStore.create(client, { path: "agent-state.sqlite" });
-const handle = store.handleId();
+const persistence = new Persistence({ path: "agent-state.sqlite" });
 
-const context = ContextStore.create(client, { persistence_handle: handle, namespace: "project-17" });
-context.set({ key: "ticket", value: { status: "open" }, author: "app" });
+const context = new Context({ persistence, namespace: "project-17" });
+context.set("ticket", { status: "open" });
 
-const memory = MemoryStore.create(client, { persistence_handle: handle, namespace: "assistant-17" });
-memory.store({ key: "preferred_style", content: "concise", scope: "profile" });
+const memory = new Memory({ persistence, namespace: "assistant-17" });
+memory.store("preferred_style", "concise");
 
-// In a later process, recreate the stores with the same backend and names.
-const contextAgain = ContextStore.create(client, { persistence_handle: handle, namespace: "project-17" });
-const memoryAgain = MemoryStore.create(client, { persistence_handle: handle, namespace: "assistant-17" });
-console.log(contextAgain.get({ key: "ticket" }).entry?.value);
-console.log(memoryAgain.get({ key: "preferred_style", scope: "profile" }).value);
-for (const resource of [contextAgain, memoryAgain, context, memory, store]) {
-  resource.close();
-}
-client.close();
+// In a later process, recreate the objects with the same backend and namespaces.
+const contextAgain = new Context({ persistence, namespace: "project-17" });
+const memoryAgain = new Memory({ persistence, namespace: "assistant-17" });
+console.log(contextAgain.get("ticket")?.value);
+console.log(memoryAgain.get("preferred_style"));
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{
-    ClientOptions, ContextCreateRequest, ContextGetRequest, ContextSetRequest, ContextStore, Error,
-    IshClient, MemoryCreateRequest, MemoryGetRequest, MemoryStore, MemoryStoreRequest,
-    PersistenceCreateRequest, PersistenceStore,
-};
+use ish_harness::errors::Error;
+use ish_harness::{Context, Memory, Persistence};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let store = PersistenceStore::create(
-        &client,
-        PersistenceCreateRequest { path: Some("agent-state.sqlite".into()), ..Default::default() },
-    )?;
-    let handle = store.handle_id()?.to_string();
-    let context_request = || ContextCreateRequest {
-        persistence_handle: Some(handle.clone()),
-        namespace: Some("project-17".into()),
-        ..Default::default()
-    };
-    let memory_request = || MemoryCreateRequest {
-        persistence_handle: Some(handle.clone()),
-        namespace: Some("assistant-17".into()),
-        ..Default::default()
-    };
+    let persistence = Persistence::new().path("agent-state.sqlite");
 
-    let context = ContextStore::create(&client, context_request())?;
-    context.set(ContextSetRequest {
-        key: Some("ticket".into()),
-        value: Some(json!({ "status": "open" })),
-        author: Some("app".into()),
-        ..Default::default()
-    })?;
+    let context = Context::new().persistence(&persistence).namespace("project-17");
+    context.set("ticket", json!({"status": "open"}))?;
 
-    let memory = MemoryStore::create(&client, memory_request())?;
-    memory.store(MemoryStoreRequest {
-        key: Some("preferred_style".into()),
-        content: Some("concise".into()),
-        scope: Some("profile".into()),
-        ..Default::default()
-    })?;
+    let memory = Memory::new().persistence(&persistence).namespace("assistant-17");
+    memory.store("preferred_style", "concise")?;
 
-    // In a later process, recreate the stores with the same backend and names.
-    let context_again = ContextStore::create(&client, context_request())?;
-    let memory_again = MemoryStore::create(&client, memory_request())?;
-    let ticket = context_again.get(ContextGetRequest { key: Some("ticket".into()), ..Default::default() })?;
-    let style = memory_again.get(MemoryGetRequest {
-        key: Some("preferred_style".into()),
-        scope: Some("profile".into()),
-        ..Default::default()
-    })?;
-    println!("{}", ticket.entry.and_then(|entry| entry.value).unwrap_or_default());
-    println!("{}", style.value.unwrap_or_default());
-    context_again.close()?;
-    memory_again.close()?;
-    context.close()?;
-    memory.close()?;
-    store.close()?;
-    client.close()
+    // In a later process, recreate the objects with the same backend and namespaces.
+    let context_again = Context::new().persistence(&persistence).namespace("project-17");
+    let memory_again = Memory::new().persistence(&persistence).namespace("assistant-17");
+    println!("{:?}", context_again.get("ticket")?.map(|entry| entry.value));
+    println!("{:?}", memory_again.get("preferred_style")?);
+    Ok(())
 }
 ```
 
@@ -944,64 +578,33 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 func main() {
-	client, err := ish.NewIshClient(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+	persistence := &ish.Persistence{Path: "agent-state.sqlite"}
 
-	store, err := ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: new("agent-state.sqlite")})
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-	handle, err := store.HandleID()
-	if err != nil {
-		panic(err)
-	}
-	contextRequest := ish.ContextCreateRequest{PersistenceHandle: &handle, Namespace: new("project-17")}
-	memoryRequest := ish.MemoryCreateRequest{PersistenceHandle: &handle, Namespace: new("assistant-17")}
+	context := &ish.Context{Persistence: persistence, Namespace: new("project-17")}
+	must(context.Set("ticket", map[string]any{"status": "open"}))
 
-	context, err := ish.ContextStore{}.Create(client, contextRequest)
-	if err != nil {
-		panic(err)
-	}
-	defer context.Close()
-	if _, err := context.Set(ish.ContextSetRequest{Key: new("ticket"), Value: map[string]any{"status": "open"}, Author: new("app")}); err != nil {
-		panic(err)
-	}
+	memory := &ish.Memory{Persistence: persistence, Namespace: new("assistant-17")}
+	check(memory.Store("preferred_style", "concise"))
 
-	memory, err := ish.MemoryStore{}.Create(client, memoryRequest)
-	if err != nil {
-		panic(err)
-	}
-	defer memory.Close()
-	if err := memory.Store(ish.MemoryStoreRequest{Key: new("preferred_style"), Content: new("concise"), Scope: new("profile")}); err != nil {
-		panic(err)
-	}
-
-	// In a later process, recreate the stores with the same backend and names.
-	contextAgain, err := ish.ContextStore{}.Create(client, contextRequest)
-	if err != nil {
-		panic(err)
-	}
-	defer contextAgain.Close()
-	memoryAgain, err := ish.MemoryStore{}.Create(client, memoryRequest)
-	if err != nil {
-		panic(err)
-	}
-	defer memoryAgain.Close()
-	ticket, err := contextAgain.Get(ish.ContextGetRequest{Key: new("ticket")})
-	if err != nil {
-		panic(err)
-	}
-	style, err := memoryAgain.Get(ish.MemoryGetRequest{Key: new("preferred_style"), Scope: new("profile")})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(ticket.Entry.Value)
-	fmt.Println(*style.Value)
+	// In a later process, recreate the objects with the same backend and namespaces.
+	contextAgain := &ish.Context{Persistence: persistence, Namespace: new("project-17")}
+	memoryAgain := &ish.Memory{Persistence: persistence, Namespace: new("assistant-17")}
+	fmt.Println(must(contextAgain.Get("ticket")).Value)
+	fmt.Println(must(memoryAgain.Get("preferred_style")))
 }
 ```
 
@@ -1009,74 +612,47 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
-using var store = PersistenceStore.Create(client, new PersistenceCreateRequest { Path = "agent-state.sqlite" });
-var handle = store.HandleId();
+var persistence = new Persistence { Path = "agent-state.sqlite" };
 
-using var context = ContextStore.Create(client, new ContextCreateRequest { PersistenceHandle = handle, Namespace = "project-17" });
-context.Set(new ContextSetRequest
-{
-    Key = "ticket",
-    Value = JsonSerializer.SerializeToElement(new { status = "open" }),
-    Author = "app",
-});
+var context = new Context { Persistence = persistence, Namespace = "project-17" };
+context.Set("ticket", new { status = "open" });
 
-using var memory = MemoryStore.Create(client, new MemoryCreateRequest { PersistenceHandle = handle, Namespace = "assistant-17" });
-memory.Store(new MemoryStoreRequest { Key = "preferred_style", Content = "concise", Scope = "profile" });
+var memory = new Memory { Persistence = persistence, Namespace = "assistant-17" };
+memory.Store("preferred_style", "concise");
 
-// In a later process, recreate the stores with the same backend and names.
-using var contextAgain = ContextStore.Create(client, new ContextCreateRequest { PersistenceHandle = handle, Namespace = "project-17" });
-using var memoryAgain = MemoryStore.Create(client, new MemoryCreateRequest { PersistenceHandle = handle, Namespace = "assistant-17" });
-Console.WriteLine(contextAgain.Get(new ContextGetRequest { Key = "ticket" }).Entry?.Value);
-Console.WriteLine(memoryAgain.Get(new MemoryGetRequest { Key = "preferred_style", Scope = "profile" }).Value);
+// In a later process, recreate the objects with the same backend and namespaces.
+var contextAgain = new Context { Persistence = persistence, Namespace = "project-17" };
+var memoryAgain = new Memory { Persistence = persistence, Namespace = "assistant-17" };
+Console.WriteLine(contextAgain.Get("ticket")?.Value);
+Console.WriteLine(memoryAgain.Get("preferred_style"));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.ContextCreateRequest;
-import io.github.ishharness.ContextGetRequest;
-import io.github.ishharness.ContextSetRequest;
-import io.github.ishharness.ContextStore;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.MemoryCreateRequest;
-import io.github.ishharness.MemoryGetRequest;
-import io.github.ishharness.MemoryStore;
-import io.github.ishharness.MemoryStoreRequest;
-import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.PersistenceStore;
+import io.github.ishharness.Context;
+import io.github.ishharness.Memory;
+import io.github.ishharness.Persistence;
+import java.util.Map;
 
 public final class SavedState {
   public static void main(String[] args) throws Exception {
-    try (IshClient client = IshClient.open(new ClientOptions());
-        PersistenceStore store = PersistenceStore.create(client, new PersistenceCreateRequest().withPath("agent-state.sqlite"))) {
-      String handle = store.handleId();
-      try (ContextStore context = ContextStore.create(client,
-              new ContextCreateRequest().withPersistenceHandle(handle).withNamespace("project-17"));
-          MemoryStore memory = MemoryStore.create(client,
-              new MemoryCreateRequest().withPersistenceHandle(handle).withNamespace("assistant-17"))) {
-        context.set(new ContextSetRequest()
-            .withKey("ticket")
-            .withValue(new ObjectMapper().readTree("{\"status\":\"open\"}"))
-            .withAuthor("app"));
-        memory.store(new MemoryStoreRequest().withKey("preferred_style").withContent("concise").withScope("profile"));
-      }
+    var persistence = new Persistence().withPath("agent-state.sqlite");
 
-      // In a later process, recreate the stores with the same backend and names.
-      try (ContextStore contextAgain = ContextStore.create(client,
-              new ContextCreateRequest().withPersistenceHandle(handle).withNamespace("project-17"));
-          MemoryStore memoryAgain = MemoryStore.create(client,
-              new MemoryCreateRequest().withPersistenceHandle(handle).withNamespace("assistant-17"))) {
-        System.out.println(contextAgain.get(new ContextGetRequest().withKey("ticket")).getEntry().getValue());
-        System.out.println(memoryAgain.get(new MemoryGetRequest().withKey("preferred_style").withScope("profile")).getValue());
-      }
-    }
+    var context = new Context().withPersistence(persistence).withNamespace("project-17");
+    context.set("ticket", Map.of("status", "open"));
+
+    var memory = new Memory().withPersistence(persistence).withNamespace("assistant-17");
+    memory.store("preferred_style", "concise");
+
+    // In a later process, recreate the objects with the same backend and namespaces.
+    var contextAgain = new Context().withPersistence(persistence).withNamespace("project-17");
+    var memoryAgain = new Memory().withPersistence(persistence).withNamespace("assistant-17");
+    System.out.println(contextAgain.get("ticket").getValue());
+    System.out.println(memoryAgain.get("preferred_style"));
   }
 }
 ```
@@ -1085,11 +661,12 @@ public final class SavedState {
 </Tabs>
 
 Both reads print the saved values (`{"status": "open"}` and `concise`).
-`ContextStore.get` returns a response whose `entry` holds the saved value under
-`value`. Values must be
-JSON-compatible; a value that is not JSON-serializable is rejected. Memory is not
-silently collected from every conversation. The agent can save a memory when
-you attach its memory tools and tell it when to do so.
+`Context.get` returns the saved entry (or nothing when the key is absent), and
+the entry holds the saved value under `value`; `Memory.get` returns the saved
+text. Values must be JSON-compatible; a value that is not JSON-serializable is
+rejected. Memory is not silently collected from every conversation. The agent
+can save a memory when you pass the `Memory` object as the agent's `memory`
+member and tell it when to do so.
 
 ## Choose an agent or a workflow
 
@@ -1098,171 +675,113 @@ goal. Use a **durable workflow** ([glossary](#glossary)) when your application k
 their order. A **workflow step** ([glossary](#glossary)) is a named piece of work whose completed result can
 be reused after a restart.
 
-The example below has two steps. A **replay** ([glossary](#glossary)) is a later
-run that loads saved results for completed steps. The second run constructs a
-new workflow with the same [workflow ID](#glossary) and database; completed step functions
-are not called again.
+The example below has two steps. A `Graph` holds the steps: each node is a name
+and a plain function that receives the current state and a cancellation object.
+A `Workflow` runs the graph and saves each completed step. A **replay**
+([glossary](#glossary)) is a later run that loads saved results for completed
+steps. The second run constructs a new `Workflow` with the same
+[workflow ID](#glossary) and database; completed step functions are not called again.
 Give every terminal path an explicit `END` edge (a route that marks the workflow as finished).
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import (
-    ClientOptions, DurableWorkflow, DurableWorkflowOptions, GraphNode, IshClient, PersistenceCreateRequest,
-    ToolHandler, WorkflowGraph, WorkflowGraphRunRequest,
-)
+from ish import Graph, Workflow
 
 calls: list[str] = []
 
 
-def load(name, state, cancellation):
+def load(state, cancellation):
     calls.append("load")
     return {"value": state["value"] + 1}
 
 
-def double(name, state, cancellation):
+def double(state, cancellation):
     calls.append("double")
     return {"answer": state["value"] * 2}
 
 
-handlers = {"load": ToolHandler.blocking(load), "double": ToolHandler.blocking(double)}
-graph = WorkflowGraph(
-    entry="load",
-    nodes=[GraphNode(id="load", handler="load"), GraphNode(id="double", handler="double")],
-    edges={"load": ["double"], "double": ["END"]},
-)
-request = WorkflowGraphRunRequest(graph=graph, initial_state={"value": 20})
+graph = Graph(entry="load")
+graph.add_node("load", load)
+graph.add_node("double", double)
+graph.add_edge("load", "double")
+graph.add_edge("double", "END")
 
-
-def run_workflow(client):
-    workflow = DurableWorkflow.create(
-        client,
-        PersistenceCreateRequest(path="workflow-state.sqlite"),
-        DurableWorkflowOptions(workflow_id="order-42"),
-    )
-    try:
-        return workflow.run_graph(request, handlers)
-    finally:
-        workflow.close()
-
-
-client = IshClient.open(ClientOptions())
-first = run_workflow(client)
+first = Workflow("order-42", path="workflow-state.sqlite").run_graph(graph, {"value": 20})
 calls_before_replay = len(calls)
-resumed = run_workflow(client)
+resumed = Workflow("order-42", path="workflow-state.sqlite").run_graph(graph, {"value": 20})
 print(first.state)
 print(resumed.state)
 print(f"Callbacks during replay: {len(calls) - calls_before_replay}")
-client.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, IshClient, ToolHandler, type WorkflowGraphRunRequest } from "ish-harness";
+import { Graph, Workflow } from "ish-harness";
 
 const calls: string[] = [];
-const handlers = {
-  load: ToolHandler.blocking((_name, state) => {
-    calls.push("load");
-    return { value: (state as { value: number }).value + 1 };
-  }),
-  double: ToolHandler.blocking((_name, state) => {
-    calls.push("double");
-    return { answer: (state as { value: number }).value * 2 };
-  }),
+const load = (state: Record<string, unknown>) => {
+  calls.push("load");
+  return { value: Number(state.value) + 1 };
 };
-const request: WorkflowGraphRunRequest = {
-  graph: {
-    entry: "load",
-    nodes: [{ id: "load", handler: "load" }, { id: "double", handler: "double" }],
-    edges: { load: ["double"], double: ["END"] },
-  },
-  initial_state: { value: 20 },
+const double = (state: Record<string, unknown>) => {
+  calls.push("double");
+  return { answer: Number(state.value) * 2 };
 };
 
-function runWorkflow(client: IshClient) {
-  const workflow = DurableWorkflow.create(client, { path: "workflow-state.sqlite" }, { workflow_id: "order-42" });
-  try {
-    return workflow.runGraph(request, handlers);
-  } finally {
-    workflow.close();
-  }
-}
+const graph = new Graph({ entry: "load" });
+graph.addNode("load", load);
+graph.addNode("double", double);
+graph.addEdge("load", "double");
+graph.addEdge("double", "END");
 
-const client = IshClient.open({});
-const first = runWorkflow(client);
+const first = new Workflow("order-42", { path: "workflow-state.sqlite" }).runGraph(graph, { value: 20 });
 const callsBeforeReplay = calls.length;
-const resumed = runWorkflow(client);
+const resumed = new Workflow("order-42", { path: "workflow-state.sqlite" }).runGraph(graph, { value: 20 });
 console.log(first.state);
 console.log(resumed.state);
 console.log(`Callbacks during replay: ${calls.length - callsBeforeReplay}`);
-client.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
-use ish_harness::{
-    ClientOptions, DurableWorkflow, DurableWorkflowOptions, Error, GraphNode, IshClient,
-    PersistenceCreateRequest, ToolHandler, WorkflowGraph, WorkflowGraphRunRequest,
-    WorkflowGraphRunResponse,
-};
-use serde_json::json;
+use ish_harness::errors::Error;
+use ish_harness::{Cancellation, Graph, Workflow};
+use serde_json::{json, Map, Value};
 
-fn run_workflow(client: &IshClient, calls: &Arc<AtomicUsize>) -> Result<WorkflowGraphRunResponse, Error> {
-    let (load_calls, double_calls) = (calls.clone(), calls.clone());
-    let handlers = BTreeMap::from([
-        ("load".to_string(), ToolHandler::blocking(move |_name, state, _cancel| {
-            load_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({ "value": state["value"].as_i64().unwrap_or_default() + 1 }))
-        })),
-        ("double".to_string(), ToolHandler::blocking(move |_name, state, _cancel| {
-            double_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({ "answer": state["value"].as_i64().unwrap_or_default() * 2 }))
-        })),
-    ]);
-    let node = |id: &str| GraphNode { id: Some(id.into()), handler: Some(id.into()), ..Default::default() };
-    let request = WorkflowGraphRunRequest {
-        graph: Some(WorkflowGraph {
-            entry: Some("load".into()),
-            nodes: Some(vec![node("load"), node("double")]),
-            edges: Some(BTreeMap::from([
-                ("load".to_string(), vec!["double".to_string()]),
-                ("double".to_string(), vec!["END".to_string()]),
-            ])),
-            ..Default::default()
-        }),
-        initial_state: Some(json!({ "value": 20 })),
-        ..Default::default()
-    };
-    let workflow = DurableWorkflow::create(
-        client,
-        PersistenceCreateRequest { path: Some("workflow-state.sqlite".into()), ..Default::default() },
-        DurableWorkflowOptions { workflow_id: Some("order-42".into()) },
-    )?;
-    let result = workflow.run_graph(request, handlers, None, None);
-    workflow.close()?;
-    result
-}
+type Args = Map<String, Value>;
 
 fn main() -> Result<(), Error> {
     let calls = Arc::new(AtomicUsize::new(0));
-    let client = IshClient::open(ClientOptions::default())?;
-    let first = run_workflow(&client, &calls)?;
+    let (load_calls, double_calls) = (calls.clone(), calls.clone());
+
+    let graph = Graph::new().entry("load");
+    graph.add_node("load", move |state: Args, _: Cancellation| {
+        load_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(json!({"value": state["value"].as_i64().unwrap_or_default() + 1}))
+    })?;
+    graph.add_node("double", move |state: Args, _: Cancellation| {
+        double_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(json!({"answer": state["value"].as_i64().unwrap_or_default() * 2}))
+    })?;
+    graph.add_edge("load", "double")?;
+    graph.add_edge("double", "END")?;
+
+    let first = Workflow::new("order-42").path("workflow-state.sqlite").run_graph(&graph, json!({"value": 20}))?;
     let calls_before_replay = calls.load(Ordering::SeqCst);
-    let resumed = run_workflow(&client, &calls)?;
-    println!("{}", first.state.unwrap_or_default());
-    println!("{}", resumed.state.unwrap_or_default());
+    let resumed = Workflow::new("order-42").path("workflow-state.sqlite").run_graph(&graph, json!({"value": 20}))?;
+    println!("{:?}", first.state);
+    println!("{:?}", resumed.state);
     println!("Callbacks during replay: {}", calls.load(Ordering::SeqCst) - calls_before_replay);
-    client.close()
+    Ok(())
 }
 ```
 
@@ -1278,53 +797,37 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	calls := 0
-	handlers := map[string]ish.ToolHandler{
-		"load": ish.ToolHandler{}.Blocking(func(name string, state any, cancellation *ish.Cancellation) (any, error) {
-			calls++
-			value, _ := state.(map[string]any)["value"].(int64)
-			return map[string]any{"value": value + 1}, nil
-		}),
-		"double": ish.ToolHandler{}.Blocking(func(name string, state any, cancellation *ish.Cancellation) (any, error) {
-			calls++
-			value, _ := state.(map[string]any)["value"].(int64)
-			return map[string]any{"answer": value * 2}, nil
-		}),
-	}
-	request := ish.WorkflowGraphRunRequest{
-		Graph: &ish.WorkflowGraph{
-			Entry: new("load"),
-			Nodes: []ish.GraphNode{{Id: new("load"), Handler: new("load")}, {Id: new("double"), Handler: new("double")}},
-			Edges: map[string][]string{"load": {"double"}, "double": {"END"}},
-		},
-		InitialState: map[string]any{"value": 20},
-	}
-
-	client, err := ish.NewIshClient(ish.ClientOptions{})
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
-	defer client.Close()
+	return value
+}
 
-	runWorkflow := func() ish.WorkflowGraphRunResponse {
-		workflow, err := ish.DurableWorkflow{}.Create(client,
-			ish.PersistenceCreateRequest{Path: new("workflow-state.sqlite")},
-			ish.DurableWorkflowOptions{WorkflowId: new("order-42")})
-		if err != nil {
-			panic(err)
-		}
-		defer workflow.Close()
-		result, err := workflow.RunGraph(request, handlers, nil, nil)
-		if err != nil {
-			panic(err)
-		}
-		return result
-	}
+var calls = 0
 
-	first := runWorkflow()
+func load(state map[string]any, _ *ish.Cancellation) (any, error) {
+	calls++
+	value, _ := state["value"].(int64)
+	return map[string]any{"value": value + 1}, nil
+}
+
+func double(state map[string]any, _ *ish.Cancellation) (any, error) {
+	calls++
+	value, _ := state["value"].(int64)
+	return map[string]any{"answer": value * 2}, nil
+}
+
+func main() {
+	graph := &ish.Graph{Entry: new("load")}
+	must(graph.AddNode("load", load))
+	must(graph.AddNode("double", double))
+	must(graph.AddEdge("load", "double"))
+	must(graph.AddEdge("double", "END"))
+
+	first := must((&ish.Workflow{WorkflowID: "order-42", Path: "workflow-state.sqlite"}).RunGraph(graph, map[string]any{"value": 20}))
 	callsBeforeReplay := calls
-	resumed := runWorkflow()
+	resumed := must((&ish.Workflow{WorkflowID: "order-42", Path: "workflow-state.sqlite"}).RunGraph(graph, map[string]any{"value": 20}))
 	fmt.Println(first.State)
 	fmt.Println(resumed.State)
 	fmt.Printf("Callbacks during replay: %d\n", calls-callsBeforeReplay)
@@ -1335,47 +838,26 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
 var calls = 0;
-var handlers = new Dictionary<string, ToolHandler>
+var graph = new Graph { Entry = "load" };
+graph.AddNode("load", (state, c) =>
 {
-    ["load"] = ToolHandler.Blocking((name, state, cancellation) =>
-    {
-        calls++;
-        return JsonSerializer.SerializeToElement(new { value = state.GetProperty("value").GetInt64() + 1 });
-    }),
-    ["double"] = ToolHandler.Blocking((name, state, cancellation) =>
-    {
-        calls++;
-        return JsonSerializer.SerializeToElement(new { answer = state.GetProperty("value").GetInt64() * 2 });
-    }),
-};
-var request = new WorkflowGraphRunRequest
+    calls++;
+    return new { value = (long)state["value"]! + 1 };
+});
+graph.AddNode("double", (state, c) =>
 {
-    Graph = new WorkflowGraph
-    {
-        Entry = "load",
-        Nodes = [new GraphNode { Id = "load", Handler = "load" }, new GraphNode { Id = "double", Handler = "double" }],
-        Edges = new Dictionary<string, IReadOnlyList<string>> { ["load"] = ["double"], ["double"] = ["END"] },
-    },
-    InitialState = JsonSerializer.SerializeToElement(new { value = 20 }),
-};
+    calls++;
+    return new { answer = (long)state["value"]! * 2 };
+});
+graph.AddEdge("load", "double");
+graph.AddEdge("double", "END");
 
-WorkflowGraphRunResponse RunWorkflow(IshClient client)
-{
-    using var workflow = DurableWorkflow.Create(
-        client,
-        new PersistenceCreateRequest { Path = "workflow-state.sqlite" },
-        new DurableWorkflowOptions { WorkflowId = "order-42" });
-    return workflow.RunGraph(request, handlers);
-}
-
-using var client = IshClient.Open(new ClientOptions());
-var first = RunWorkflow(client);
+var first = new Workflow("order-42") { Path = "workflow-state.sqlite" }.RunGraph(graph, new { value = 20 });
 var callsBeforeReplay = calls;
-var resumed = RunWorkflow(client);
+var resumed = new Workflow("order-42") { Path = "workflow-state.sqlite" }.RunGraph(graph, new { value = 20 });
 Console.WriteLine(first.State);
 Console.WriteLine(resumed.State);
 Console.WriteLine($"Callbacks during replay: {calls - callsBeforeReplay}");
@@ -1385,59 +867,32 @@ Console.WriteLine($"Callbacks during replay: {calls - callsBeforeReplay}");
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.DurableWorkflow;
-import io.github.ishharness.DurableWorkflowOptions;
-import io.github.ishharness.GraphNode;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.PersistenceCreateRequest;
-import io.github.ishharness.ToolHandler;
-import io.github.ishharness.WorkflowGraph;
-import io.github.ishharness.WorkflowGraphRunRequest;
-import io.github.ishharness.WorkflowGraphRunResponse;
-import java.util.List;
+import io.github.ishharness.Graph;
+import io.github.ishharness.Workflow;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Replay {
-  static final ObjectMapper MAPPER = new ObjectMapper();
-  static final AtomicInteger CALLS = new AtomicInteger();
-  static final Map<String, ToolHandler> HANDLERS = Map.of(
-      "load", ToolHandler.blocking((name, state, cancel) -> {
-        CALLS.incrementAndGet();
-        return MAPPER.createObjectNode().put("value", state.path("value").asLong() + 1);
-      }),
-      "double", ToolHandler.blocking((name, state, cancel) -> {
-        CALLS.incrementAndGet();
-        return MAPPER.createObjectNode().put("answer", state.path("value").asLong() * 2);
-      }));
-  static final WorkflowGraphRunRequest REQUEST = new WorkflowGraphRunRequest()
-      .withGraph(new WorkflowGraph()
-          .withEntry("load")
-          .withNodes(List.of(
-              new GraphNode().withId("load").withHandler("load"),
-              new GraphNode().withId("double").withHandler("double")))
-          .withEdges(Map.of("load", List.of("double"), "double", List.of("END"))))
-      .withInitialState(MAPPER.createObjectNode().put("value", 20));
-
-  static WorkflowGraphRunResponse runWorkflow(IshClient client) {
-    try (DurableWorkflow workflow = DurableWorkflow.create(client,
-        new PersistenceCreateRequest().withPath("workflow-state.sqlite"),
-        new DurableWorkflowOptions().withWorkflowId("order-42"))) {
-      return workflow.runGraph(REQUEST, HANDLERS);
-    }
-  }
-
   public static void main(String[] args) throws Exception {
-    try (IshClient client = IshClient.open(new ClientOptions())) {
-      WorkflowGraphRunResponse first = runWorkflow(client);
-      int callsBeforeReplay = CALLS.get();
-      WorkflowGraphRunResponse resumed = runWorkflow(client);
-      System.out.println(first.getState());
-      System.out.println(resumed.getState());
-      System.out.println("Callbacks during replay: " + (CALLS.get() - callsBeforeReplay));
-    }
+    var calls = new AtomicInteger();
+    var graph = new Graph().withEntry("load");
+    graph.addNode("load", (state, c) -> {
+      calls.incrementAndGet();
+      return Map.of("value", state.get("value").asLong() + 1);
+    });
+    graph.addNode("double", (state, c) -> {
+      calls.incrementAndGet();
+      return Map.of("answer", state.get("value").asLong() * 2);
+    });
+    graph.addEdge("load", "double");
+    graph.addEdge("double", "END");
+
+    var first = new Workflow("order-42").withPath("workflow-state.sqlite").runGraph(graph, Map.of("value", 20));
+    int callsBeforeReplay = calls.get();
+    var resumed = new Workflow("order-42").withPath("workflow-state.sqlite").runGraph(graph, Map.of("value", 20));
+    System.out.println(first.getState());
+    System.out.println(resumed.getState());
+    System.out.println("Callbacks during replay: " + (calls.get() - callsBeforeReplay));
   }
 }
 ```
@@ -1455,10 +910,10 @@ before retrying an uncertain operation.
 
 | State | What it contains | Default | What makes it persist | Minimal setup (Python) |
 | --- | --- | --- | --- | --- |
-| Conversation history | User, assistant, and tool messages for a session | Only the current run | Pass a store's handle and a stable `session_id` on every run | `AgentRunRequest(persistence_handle=store.handle_id(), session_id="case-42")`, then `client.agent_run(request, handlers)` |
-| Working context | Values and documents shared during a task | Memory | Give `ContextStore` a store and a namespace | `ContextCreateRequest(persistence_handle=store.handle_id(), namespace="project-17")` |
-| Long-term memory | Searchable notes that can be reused across sessions | Memory | Give `MemoryStore` a store and a namespace | `MemoryCreateRequest(persistence_handle=store.handle_id(), namespace="assistant-17")` |
-| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create the store with a file path or connect an external store | `PersistenceStore.create(client, PersistenceCreateRequest(path="agent-state.sqlite"))` |
+| Conversation history | User, assistant, and tool messages for a session | Only the current run | Give the agent a `Persistence` object and pass a stable `session_id` on every run | `Agent(model=..., persistence=persistence).run(prompt, session_id="case-42")` |
+| Working context | Values and documents shared during a task | Memory | Give `Context` a `Persistence` object and a namespace | `Context(persistence=persistence, namespace="project-17")` |
+| Long-term memory | Searchable notes that can be reused across sessions | Memory | Give `Memory` a `Persistence` object and a namespace | `Memory(persistence=persistence, namespace="assistant-17")` |
+| Persistence store | Traces, saved messages, workflow results, and enabled durable state | A database file only when configured; otherwise many features remain in memory | Create it with a file path or connect an external store | `Persistence(path="agent-state.sqlite")` |
 
 SQLite is a small database stored in a file. It can hold private application
 data; protect the file, set backups, and define retention. A connector-backed
@@ -1467,52 +922,57 @@ or create tables for you.
 
 ## Names across languages
 
-The following names were checked against the 0.1.8 API locks of each SDK. All
-six SDKs have one shape: an explicit client opened with a factory, and one typed
-request per operation. They differ only in casing and in how a request value is
-written.
+The following names are the 0.2.0 public surface of each SDK. All six SDKs have
+one shape: every class is a value built from its members, required values are
+positional, and optional values are named. They differ only in casing and in
+how an optional value is written.
 
 | Capability | Python | TypeScript | Rust |
 | --- | --- | --- | --- |
-| Client | `IshClient.open(ClientOptions())` | `IshClient.open({})` | `IshClient::open(ClientOptions::default())?` |
-| Agent | `client.agent_run(AgentRunRequest(...), AgentHandlers())` (`agent_run_async` for the async form) | `client.agentRun(request, handlers)` (`agentRunAsync`) | `client.agent_run(request, handlers, None)?` (`agent_run_async`) |
-| Tool | `HostTool(descriptor=ToolDescriptor(...), handler=ToolHandler.blocking(fn))` in `AgentHandlers(tools=[...])` | `{ descriptor, handler: ToolHandler.blocking(fn) }` in `handlers.tools` | `HostTool { descriptor, handler: ToolHandler::blocking(f) }` in `AgentHandlers { tools, .. }` |
-| Working context | `ContextStore.create(client, ContextCreateRequest(...))` | `ContextStore.create(client, {...})` | `ContextStore::create(&client, ContextCreateRequest {..})?` |
-| Long-term memory write | `memory.store(MemoryStoreRequest(key=..., content=..., scope=...))` | `memory.store({ key, content, scope })` | `memory.store(MemoryStoreRequest { key, content, scope, .. })?` |
-| Persistence | `PersistenceStore.create(client, PersistenceCreateRequest(path=...))` | `PersistenceStore.create(client, { path })` | `PersistenceStore::create(&client, PersistenceCreateRequest { path, .. })?` |
-| Durable workflow | `DurableWorkflow.create(client, PersistenceCreateRequest(path=...), DurableWorkflowOptions(workflow_id=...))`, then `run_graph(...)` | `DurableWorkflow.create(client, { path }, { workflow_id })`, then `runGraph(...)` | `DurableWorkflow::create(&client, PersistenceCreateRequest {..}, DurableWorkflowOptions {..})?`, then `run_graph(..)` |
+| Agent | `Agent(name=..., model="openai:gpt-4o-mini", tools=[...]).run(prompt)` (`run_async` for the async form) | `new Agent({ name, model, tools }).run(prompt)` (`runAsync`) | `Agent::new().name(..).model(..).tools([..]).run(prompt)?` (`run_async`) |
+| Per-run option | `agent.run(prompt, session_id="case-42")` | `agent.run(prompt, { session_id: "case-42" })` | `agent.run_with(prompt, AgentRunRequest::new().session_id("case-42"))?` |
+| Tool | `Tool("add_one", description, "value: integer", fn)` in `Agent(tools=[...])` | `new Tool("add_one", description, "value: integer", fn)` in `tools` | `Tool::new("add_one", description, "value: integer", f)` in `.tools([..])` |
+| Working context | `Context(persistence=persistence, namespace="project-17")` | `new Context({ persistence, namespace: "project-17" })` | `Context::new().persistence(&persistence).namespace("project-17")` |
+| Long-term memory write | `memory.store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")?` |
+| Persistence | `Persistence(path="agent-state.sqlite")` | `new Persistence({ path: "agent-state.sqlite" })` | `Persistence::new().path("agent-state.sqlite")` |
+| Durable workflow | `Workflow("order-42", path=...).run_graph(graph, state)` | `new Workflow("order-42", { path }).runGraph(graph, state)` | `Workflow::new("order-42").path(..).run_graph(&graph, state)?` |
 
 | Capability | Go | C# | Java |
 | --- | --- | --- | --- |
-| Client | `ish.NewIshClient(ish.ClientOptions{})` | `IshClient.Open(new ClientOptions())` | `IshClient.open(new ClientOptions())` |
-| Agent | `client.AgentRun(ish.AgentRunRequest{...}, ish.AgentHandlers{}, nil)` (`AgentRunAsync` returns a `*ish.Future`) | `client.AgentRun(request, new AgentHandlers())` (`AgentRunAsync`) | `client.agentRun(request, handlers, null)` (`agentRunAsync`) |
-| Tool | `ish.HostTool{Descriptor: &..., Handler: &handler}` with `handler := ish.ToolHandler{}.Blocking(fn)`, in `ish.AgentHandlers{Tools: ...}` | `new HostTool { Descriptor = ..., Handler = ToolHandler.Blocking(fn) }` in `new AgentHandlers { Tools = [...] }` | `new HostTool().withDescriptor(...).withHandler(ToolHandler.blocking(fn))` in `new AgentHandlers().withTools(List.of(...))` |
-| Working context | `ish.ContextStore{}.Create(client, ish.ContextCreateRequest{...})` | `ContextStore.Create(client, new ContextCreateRequest { ... })` | `ContextStore.create(client, new ContextCreateRequest().withNamespace(...))` |
-| Long-term memory write | `memory.Store(ish.MemoryStoreRequest{Key: ..., Content: ..., Scope: ...})` | `memory.Store(new MemoryStoreRequest { Key = ..., Content = ..., Scope = ... })` | `memory.store(new MemoryStoreRequest().withKey(...).withContent(...).withScope(...))` |
-| Persistence | `ish.PersistenceStore{}.Create(client, ish.PersistenceCreateRequest{Path: ...})` | `PersistenceStore.Create(client, new PersistenceCreateRequest { Path = ... })` | `PersistenceStore.create(client, new PersistenceCreateRequest().withPath(...))` |
-| Durable workflow | `ish.DurableWorkflow{}.Create(client, request, ish.DurableWorkflowOptions{WorkflowId: ...})`, then `RunGraph(...)` | `DurableWorkflow.Create(client, request, new DurableWorkflowOptions { WorkflowId = ... })`, then `RunGraph(...)` | `DurableWorkflow.create(client, request, new DurableWorkflowOptions().withWorkflowId(...))`, then `runGraph(...)` |
+| Agent | `ish.Agent{Name: ..., Model: "openai:gpt-4o-mini", Tools: ...}.Run(prompt)` (`RunAsync(prompt).Wait()` for the async form) | `new Agent { Name = ..., Model = ..., Tools = [...] }.Run(prompt)` (`await RunAsync`) | `new Agent().withName(...).withModel(...).withTools(List.of(...)).run(prompt)` (`runAsync` returns a `CompletableFuture`) |
+| Per-run option | `agent.RunWith(prompt, types.AgentRunRequest{SessionID: new("case-42")})` | `agent.Run(prompt, sessionId: "case-42")` | `agent.run(prompt, new AgentRunRequest().withSessionId("case-42"))` |
+| Tool | `ish.Tool{Name: "add_one", Description: ..., Parameters: "value: integer", Function: fn}` in `ish.Agent{Tools: ...}` | `new Tool("add_one", description, "value: integer", Fn)` in `Tools = [...]` | `new Tool("add_one", description, "value: integer", Cls::fn)` in `withTools(List.of(...))` |
+| Working context | `&ish.Context{Persistence: persistence, Namespace: new("project-17")}` | `new Context { Persistence = persistence, Namespace = "project-17" }` | `new Context().withPersistence(persistence).withNamespace("project-17")` |
+| Long-term memory write | `memory.Store("preferred_style", "concise")` | `memory.Store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")` |
+| Persistence | `&ish.Persistence{Path: "agent-state.sqlite"}` | `new Persistence { Path = "agent-state.sqlite" }` | `new Persistence().withPath("agent-state.sqlite")` |
+| Durable workflow | `(&ish.Workflow{WorkflowID: "order-42", Path: ...}).RunGraph(graph, state)` | `new Workflow("order-42") { Path = ... }.RunGraph(graph, state)` | `new Workflow("order-42").withPath(...).runGraph(graph, state)` |
 
-Every SDK writes a memory the same way: one `MemoryStoreRequest` with `key`,
-`content`, and `scope` members, so argument order never matters. In every
-SDK each request member is optional in the type and an unset member is not
-sent; Rust answers `invalid_argument` when a required member is missing. Java
-sets members with `new T().withX(...)` and reads them with `getX()`.
+Every SDK writes a memory the same way: `store(key, content)`, with the key and
+content as positional arguments in that order. Optional values are named
+arguments in Python, TypeScript, and C#. In Go and Rust a method that takes
+optional values has a second form ending in `With` (`RunWith`, `run_with`) that
+takes the request type from `types`; Java passes the same request type as an
+extra argument. Java sets members with `withX(...)` and reads them with `getX()`.
+Methods return their result directly: `memory.get(key)` returns the saved text,
+not a response object.
 
-How a value is spelled (keyword arguments, object literals, pointer fields,
+How a value is spelled (keyword arguments, object literals, struct literals,
 object initializers), the async model, error wrappers, and cleanup syntax are
 the only differences between the SDKs; the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
 lists them. The [changelog](./changelog) lists names renamed or removed by
-each release.
+each release, and the [migration guide](./migration) shows the `0.1.x` to `0.2.0`
+changes side by side.
 
 ## Safety before production
 
 Agent instructions are not a security boundary. Limit the tools you register,
 validate their arguments, and apply permission rules to sensitive file and
 command operations. Require human approval before irreversible changes when
-your application needs that review. Keep database files, provider credentials,
-and tool outputs out of prompts and source control. Test behavior with the
-exact model provider and operating system you deploy.
+your application needs that review (set `requires_approval` on the `Tool`).
+Keep database files, provider credentials, and tool outputs out of prompts and
+source control. Test behavior with the exact model provider and operating
+system you deploy.
 
 Durable workflow replay saves completed results, but it cannot know whether an
 external service completed a request just before a process stopped. Give
@@ -1526,10 +986,10 @@ external side effect happened exactly once.
 | --- | --- | --- |
 | `No matching distribution found` | Registry package is not published | Use the source checkout commands above. |
 | Native library cannot load | The library is missing or built for another OS/CPU | Rebuild it on the target platform and set `ISH_NATIVE_LIBRARY`. The packages need it only on platforms without a bundled build or in a source checkout. |
-| Provider authentication error | Missing or invalid provider key | Set the provider's key in the environment; the mock examples need no key. |
+| Provider authentication error | Missing or invalid provider key | Set the provider's key (for `openai:` models, `OPENAI_API_KEY`) in the environment, or use a local OpenAI-compatible test server. |
 | Workflow validation says a step has no outgoing edge | A terminal route is missing | Add an edge from the final step to `"END"`. |
-| A later run starts with no prior conversation | No persistence store, no stable session ID, or a different ID | Reuse the same store and exact `session_id`. |
-| Context or memory is empty after restart | It was created without a persistence store or namespace | Recreate it with the same store and namespace. |
+| A later run starts with no prior conversation | No `Persistence` object, no stable session ID, or a different ID | Reuse the same `Persistence` and exact `session_id`. |
+| Context or memory is empty after restart | It was created without a `Persistence` object or namespace | Recreate it with the same `Persistence` and namespace. |
 | External action might have run twice | The process stopped after the service accepted the request | Use an idempotency key or check the service before retrying. |
 
 ## Recommended reading order
@@ -1560,7 +1020,7 @@ external side effect happened exactly once.
 
 - **Agent:** A program that asks a model to choose a response or registered tool.
 - **Tool:** A function the application makes available for an agent to call.
-- **Mock model:** A test model that returns replies you choose instead of calling a model service.
+- **Model string:** A `provider:name` value such as `openai:gpt-4o-mini` that tells the runtime which model to call.
 - **SDK:** A language package used by application code.
 - **Session ID:** A stable name for one conversation whose messages should be loaded again.
 - **Workflow ID:** A stable name that lets ISH find the saved state for the same workflow.
@@ -1581,16 +1041,18 @@ external side effect happened exactly once.
 
 You do not need this section to build an agent. ISH's shared implementation is
 written in Rust. All six SDKs are generated from one description of the Rust
-core. The Python, TypeScript, Go, C#, and Java SDKs call its stable C ABI 4.0
+core. The Python, TypeScript, Go, C#, and Java SDKs call its stable C ABI
 (`sdks/c/include/ish.h`); the Rust SDK links the core in process. They convert
-values, call the shared runtime, and run application callbacks in their host
-runtimes.
+values, call the shared runtime, and run application functions (tools, graph
+nodes, callbacks) in their host runtimes.
 
-Every SDK takes one typed request per operation and returns one typed response;
-`AgentRunResponse.content` is optional in every SDK (`Option<String>` in Rust). The low-level catalog uses
-operation names such as `agent.run` and `abi.schema`; ordinary SDK users should
-prefer the typed methods above. Details for that interface live in the [advanced API
-reference](./api-reference/overview).
+Each public method sends one operation to the runtime: its positional
+arguments and named options become that operation's request, and Rust checks
+it the same way for every SDK. `agent.run(prompt)` is the `agent.run`
+operation with the agent's members and the prompt. Request and response types
+remain available in the `types` namespace and errors in the `errors` namespace
+for code that needs to name them. Details for the low-level interface live in
+the [advanced API reference](./api-reference/overview).
 
 **Terms found in technical pages** (optional for ordinary agent use):
 

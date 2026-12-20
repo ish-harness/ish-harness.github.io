@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 Use the Rust event bus to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
 
-Every SDK wraps it in an `EventBus` class (`ish.EventBus{}.Create` in Go) that owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
+Every SDK has the same `EventBus` class (`&ish.EventBus{}` in Go, `EventBus::new()` in Rust). Built from its members with no setup call, it owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
 
 ```mermaid
 flowchart LR
@@ -30,22 +30,19 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ClientOptions, EventBus, EventsCreateRequest, EventsPollRequest, EventsPublishRequest
-from ish import EventsSubscribeRequest, IshClient
+from ish import EventBus
 
 
 def main() -> None:
-    client = IshClient.open(ClientOptions())
-    bus = EventBus.create(client, EventsCreateRequest())
-    subscription = bus.subscribe(EventsSubscribeRequest(pattern="build.*")).subscription
+    bus = EventBus()
+    subscription = bus.subscribe("build.*")
 
-    bus.publish(EventsPublishRequest(topic="build.api", payload={"status": "complete", "artifact": "api-v2"}, source="builder"))
-    bus.publish(EventsPublishRequest(topic="build.web", payload={"status": "complete", "artifact": "web-v2"}, source="builder"))
+    bus.publish("build.api", {"status": "complete", "artifact": "api-v2"}, source="builder")
+    bus.publish("build.web", {"status": "complete", "artifact": "web-v2"}, source="builder")
 
-    page = bus.poll(EventsPollRequest(subscription=subscription))
+    page = bus.poll(subscription)
     print("Received events:", page.messages)
     bus.close()
-    client.close()
 
 
 main()
@@ -55,21 +52,19 @@ main()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { EventBus, IshClient } from "ish-harness";
+import { EventBus } from "ish-harness";
 
-const client = IshClient.open({});
-const bus = EventBus.create(client, {});
+const bus = new EventBus();
 
 try {
-  const subscription = bus.subscribe({ pattern: "build.*" }).subscription;
-  bus.publish({ topic: "build.api", payload: { status: "complete", artifact: "api-v2" }, source: "builder" });
-  bus.publish({ topic: "build.web", payload: { status: "complete", artifact: "web-v2" }, source: "builder" });
+  const subscription = bus.subscribe("build.*")!;
+  bus.publish("build.api", { status: "complete", artifact: "api-v2" }, { source: "builder" });
+  bus.publish("build.web", { status: "complete", artifact: "web-v2" }, { source: "builder" });
 
-  const page = bus.poll({ subscription });
+  const page = bus.poll(subscription);
   console.log("Received events:", page.messages);
 } finally {
   bus.close();
-  client.close();
 }
 ```
 
@@ -77,39 +72,25 @@ try {
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{ClientOptions, EventBus, EventsCreateRequest, EventsPollRequest};
-use ish_harness::{EventsPublishRequest, EventsSubscribeRequest, IshClient};
+use ish_harness::errors::Error;
+use ish_harness::types::EventsPublishRequest;
+use ish_harness::EventBus;
 use serde_json::json;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = IshClient::open(ClientOptions::default())?;
-    let bus = EventBus::create(&client, EventsCreateRequest::default())?;
-    let subscription = bus
-        .subscribe(EventsSubscribeRequest {
-            pattern: Some("build.*".into()),
-            ..Default::default()
-        })?
-        .subscription;
+fn main() -> Result<(), Error> {
+    let bus = EventBus::new();
+    let subscription = bus.subscribe("build.*")?;
 
     for (topic, artifact) in [("build.api", "api-v2"), ("build.web", "web-v2")] {
-        bus.publish(EventsPublishRequest {
-            topic: Some(topic.into()),
-            payload: Some(json!({"status": "complete", "artifact": artifact})),
-            source: Some("builder".into()),
-            ..Default::default()
-        })?;
+        bus.publish_with(
+            topic,
+            json!({"status": "complete", "artifact": artifact}),
+            EventsPublishRequest::new().source("builder"),
+        )?;
     }
 
-    let page = bus.poll(
-        EventsPollRequest {
-            subscription,
-            ..Default::default()
-        },
-        None,
-    )?;
+    let page = bus.poll(&subscription)?;
     println!("Received events: {:?}", page.messages);
-    bus.close()?;
-    client.close()?;
     Ok(())
 }
 ```
@@ -122,44 +103,30 @@ package main
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.NewIshClient(ish.ClientOptions{})
+func must[T any](value T, err error) T {
 	if err != nil {
-		log.Fatal(err)
+		panic(err)
 	}
-	defer client.Close()
+	return value
+}
 
-	bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
-	if err != nil {
-		log.Fatal(err)
-	}
+func main() {
+	bus := &ish.EventBus{}
 	defer bus.Close()
 
-	subscription, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
-	if err != nil {
-		log.Fatal(err)
+	subscription := must(bus.Subscribe("build.*"))
+
+	for _, build := range [][2]string{{"build.api", "api-v2"}, {"build.web", "web-v2"}} {
+		must(bus.PublishWith(build[0], map[string]any{"status": "complete", "artifact": build[1]},
+			types.EventsPublishRequest{Source: new("builder")}))
 	}
 
-	for topic, artifact := range map[string]string{"build.api": "api-v2", "build.web": "web-v2"} {
-		_, err = bus.Publish(ish.EventsPublishRequest{
-			Topic:   new(topic),
-			Payload: map[string]any{"status": "complete", "artifact": artifact},
-			Source:  new("builder"),
-		})
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
-
-	page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription}, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
+	page := must(bus.Poll(subscription))
 	fmt.Println("Received events:", page.Messages) // JSON payload strings
 }
 ```
@@ -168,66 +135,46 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
-using var bus = EventBus.Create(client, new EventsCreateRequest());
+using var bus = new EventBus();
 
-var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
+var subscription = bus.Subscribe("build.*")!;
 
-bus.Publish(new EventsPublishRequest
-{
-    Topic = "build.api",
-    Payload = JsonSerializer.SerializeToElement(new { status = "complete", artifact = "api-v2" }),
-    Source = "builder",
-});
-bus.Publish(new EventsPublishRequest
-{
-    Topic = "build.web",
-    Payload = JsonSerializer.SerializeToElement(new { status = "complete", artifact = "web-v2" }),
-    Source = "builder",
-});
+bus.Publish("build.api", new { status = "complete", artifact = "api-v2" }, source: "builder");
+bus.Publish("build.web", new { status = "complete", artifact = "web-v2" }, source: "builder");
 
-var page = bus.Poll(new EventsPollRequest { Subscription = subscription.Subscription });
-Console.WriteLine($"Received events: {string.Join(", ", page.Messages ?? [])}");
+var page = bus.Poll(subscription);
+Console.WriteLine($"Received events: {string.Join(", ", page.Messages)}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.ClientOptions;
-import io.github.ishharness.EventBus;
-import io.github.ishharness.EventsCreateRequest;
-import io.github.ishharness.EventsPollRequest;
-import io.github.ishharness.EventsPublishRequest;
-import io.github.ishharness.EventsSubscribeRequest;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-var mapper = new ObjectMapper();
-try (var client = IshClient.open(new ClientOptions());
-     var bus = EventBus.create(client, new EventsCreateRequest())) {
-  String subscription = bus.subscribe(new EventsSubscribeRequest().withPattern("build.*")).getSubscription();
+try (var bus = new EventBus()) {
+  String subscription = bus.subscribe("build.*");
 
-  bus.publish(new EventsPublishRequest()
-      .withTopic("build.api")
-      .withPayload(mapper.createObjectNode().put("status", "complete").put("artifact", "api-v2"))
-      .withSource("builder"));
-  bus.publish(new EventsPublishRequest()
-      .withTopic("build.web")
-      .withPayload(mapper.createObjectNode().put("status", "complete").put("artifact", "web-v2"))
-      .withSource("builder"));
+  bus.publish("build.api", Map.of("status", "complete", "artifact", "api-v2"),
+      new EventsPublishRequest().withSource("builder"));
+  bus.publish("build.web", Map.of("status", "complete", "artifact", "web-v2"),
+      new EventsPublishRequest().withSource("builder"));
 
-  var page = bus.poll(new EventsPollRequest().withSubscription(subscription));
+  var page = bus.poll(subscription);
   System.out.println("Received events: " + page.getMessages());
 }
 ```
 
 </TabItem>
 </Tabs>
+
+To let an agent take part in the same exchange, give it the bus as its
+`event_bus` member (`Agent(model="openai:gpt-4o-mini", event_bus=bus)`): Rust
+adds the publish, message, and inbox tools to the run.
 
 ---
 

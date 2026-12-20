@@ -14,27 +14,27 @@ Messaging is part of ISH's context and coordination layer: it lets agents
 exchange events and targeted messages. It differs from shared working state:
 
 - The event bus delivers notifications inside a running application.
-- `ContextStore` holds named values agents can read or update.
-- The durable (SQLite) mailbox queues messages that must survive a process
-  restart.
+- `Context` holds named values agents can read or update.
+- The durable mailbox (a `Mailbox` with a `path`) queues messages that must
+  survive a process restart.
 
 A notification can point an agent to shared context, but the context record
-remains in `ContextStore` and is not copied or synchronized by the event
-system. Every SDK calls the bus `EventBus`; it is created with
-`EventBus.create(client, request)` (`ish.EventBus{}.Create(client, request)` in Go)
-and released with `close()`. See [Messaging](./index.md) for the classes in each
-SDK.
+remains in `Context` and is not copied or synchronized by the event
+system. Every SDK calls the bus `EventBus`; it is built with `EventBus()`
+(`&ish.EventBus{}` in Go, `EventBus::new()` in Rust), takes its options as
+named arguments, and is released with `close()`. See [Messaging](./index.md)
+for the classes in each SDK.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import EventBus, EventsCreateRequest, EventsPollRequest, EventsPublishRequest, EventsSubscribeRequest
+from ish import EventBus
 
-bus = EventBus.create(client, EventsCreateRequest())
-subscription = bus.subscribe(EventsSubscribeRequest(pattern="build.*"))
-bus.publish(EventsPublishRequest(topic="build.api", payload={"status": "complete"}, source="builder"))
-page = bus.poll(EventsPollRequest(subscription=subscription.subscription))
+bus = EventBus()
+subscription = bus.subscribe("build.*")
+bus.publish("build.api", {"status": "complete"}, source="builder")
+page = bus.poll(subscription)
 print(page.messages)
 bus.close()
 ```
@@ -45,13 +45,10 @@ bus.close()
 ```typescript
 import { EventBus } from "ish-harness";
 
-const bus = EventBus.create(
-  client,
-  {},
-);
-const subscription = bus.subscribe({ pattern: "build.*" });
-bus.publish({ topic: "build.api", payload: { status: "complete" }, source: "builder" });
-const page = bus.poll({ subscription: subscription.subscription });
+const bus = new EventBus();
+const subscription = bus.subscribe("build.*")!;
+bus.publish("build.api", { status: "complete" }, { source: "builder" });
+const page = bus.poll(subscription);
 console.log(page.messages);
 bus.close();
 ```
@@ -60,95 +57,77 @@ bus.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{EventBus, EventsCreateRequest, EventsPollRequest, EventsPublishRequest, EventsSubscribeRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::EventsPublishRequest;
+use ish_harness::EventBus;
 use serde_json::json;
 
-let bus = EventBus::create(&client, EventsCreateRequest::default())?;
-let subscription = bus.subscribe(EventsSubscribeRequest {
-    pattern: Some("build.*".into()),
-    ..Default::default()
-})?;
-bus.publish(EventsPublishRequest {
-    topic: Some("build.api".into()),
-    payload: Some(json!({"status": "complete"})),
-    source: Some("builder".into()),
-    ..Default::default()
-})?;
-let page = bus.poll(EventsPollRequest {
-    subscription: subscription.subscription.clone(),
-    ..Default::default()
-}, None)?;
-println!("{:?}", page.messages);
-bus.close()?;
+fn main() -> Result<(), Error> {
+    let bus = EventBus::new();
+    let subscription = bus.subscribe("build.*")?;
+    bus.publish_with("build.api", json!({"status": "complete"}), EventsPublishRequest::new().source("builder"))?;
+    let page = bus.poll(&subscription)?;
+    println!("{:?}", page.messages);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer bus.Close()
+package main
 
-subscription, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-_, err = bus.Publish(ish.EventsPublishRequest{
-	Topic:   new("build.api"),
-	Payload: map[string]any{"status": "complete"},
-	Source:  new("builder"),
-})
-if err != nil {
-	panic(err)
+
+func main() {
+	bus := &ish.EventBus{}
+	defer bus.Close()
+
+	subscription := must(bus.Subscribe("build.*"))
+	must(bus.PublishWith("build.api", map[string]any{"status": "complete"}, types.EventsPublishRequest{Source: new("builder")}))
+	page := must(bus.Poll(subscription))
+	fmt.Println(page.Messages)
 }
-page, err := bus.Poll(ish.EventsPollRequest{Subscription: subscription.Subscription}, nil)
-if err != nil {
-	panic(err)
-}
-fmt.Println(page.Messages)
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var bus = EventBus.Create(client, new EventsCreateRequest());
-var subscription = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
-bus.Publish(new EventsPublishRequest
-{
-    Topic = "build.api",
-    Payload = JsonSerializer.SerializeToElement(new { status = "complete" }),
-    Source = "builder",
-});
-
-var page = bus.Poll(new EventsPollRequest { Subscription = subscription.Subscription });
-Console.WriteLine(string.Join(", ", page.Messages ?? []));
+using var bus = new EventBus();
+var subscription = bus.Subscribe("build.*")!;
+bus.Publish("build.api", new { status = "complete" }, source: "builder");
+var page = bus.Poll(subscription);
+Console.WriteLine(string.Join(", ", page.Messages));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
-import io.github.ishharness.EventsCreateRequest;
-import io.github.ishharness.EventsPollRequest;
-import io.github.ishharness.EventsPublishRequest;
-import io.github.ishharness.EventsSubscribeRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var bus = EventBus.create(client, new EventsCreateRequest())) {
-  var subscription = bus.subscribe(new EventsSubscribeRequest().withPattern("build.*"));
-  bus.publish(new EventsPublishRequest()
-      .withTopic("build.api")
-      .withPayload(new ObjectMapper().createObjectNode().put("status", "complete"))
-      .withSource("builder"));
-  var page = bus.poll(new EventsPollRequest().withSubscription(subscription.getSubscription()));
+try (var bus = new EventBus()) {
+  var subscription = bus.subscribe("build.*");
+  bus.publish("build.api", Map.of("status", "complete"), new EventsPublishRequest().withSource("builder"));
+  var page = bus.poll(subscription);
   System.out.println(page.getMessages());
 }
 ```
@@ -173,12 +152,12 @@ flowchart LR
 ### Topic matching
 
 - A subscription matches events using the configured topic grammar. A subscriber receives an event once even if multiple patterns match.
-- Subscriptions are local to the process. Reconnecting clients can read retained history or their unread inbox when those features are enabled.
+- Subscriptions are local to the process. Reconnecting consumers can read retained history or their unread inbox when those features are enabled.
 - **Selectable `TopicGrammar`**:
   - `fnmatch` (default): glob patterns where `*` and `?` match across the full topic string.
-  - `mqtt`: splits topic and pattern on `.` segments, treating `+` or `*` as a single-segment wildcard and `#` or `**` as a trailing multi-segment wildcard (`#` / `**` only match at the final segment of the pattern). Select it with the `grammar` member of `EventsCreateRequest`; `topic_grammar` (`topicGrammar`, `TopicGrammar`, `getTopicGrammar`) reports the grammar in use.
+  - `mqtt`: splits topic and pattern on `.` segments, treating `+` or `*` as a single-segment wildcard and `#` or `**` as a trailing multi-segment wildcard (`#` / `**` only match at the final segment of the pattern). Select it with the `grammar` member of `EventBus` (`EventBus(grammar="mqtt")`); `topic_grammar` (`topicGrammar`, `TopicGrammar`) reports the grammar in use, and `matches_topic(topic, pattern)` tests one topic against one pattern.
 
-Each subscriber has a bounded in-memory queue (`subscription_buffer` in `EventsCreateRequest`). If it falls behind, the poll result reports missed events in `lagged` so the consumer can catch up or reload state.
+Each subscriber has a bounded in-memory queue (the `subscription_buffer` member of `EventBus`). If it falls behind, the poll result reports missed events in `lagged` so the consumer can catch up or reload state.
 
 ### Event IDs, unread cursors
 
@@ -188,20 +167,20 @@ Each subscriber has a bounded in-memory queue (`subscription_buffer` in `EventsC
 ## Targeted inbox messages
 
 Publishing to `inbox.<recipient>` makes the message retrievable from that
-process's inbox for the recipient with `inbox` (`Inbox` in Go and C#) in every
-SDK. This is not restart-safe; use the durable mailbox when queued delivery
-must survive a process exit.
+process's inbox for the recipient with `inbox(agent)` (`Inbox` in Go and C#) in
+every SDK. It returns the matching events as a list. This is not restart-safe;
+use the durable mailbox when queued delivery must survive a process exit.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import EventBus, EventsCreateRequest, EventsInboxRequest, EventsPublishRequest
+from ish import EventBus
 
-bus = EventBus.create(client, EventsCreateRequest())
-bus.publish(EventsPublishRequest(topic="inbox.worker", payload={"task": "lint"}, source="coordinator"))
-unread = bus.inbox(EventsInboxRequest(agent="worker", unread_only=True))
-print([(event.topic, event.payload) for event in unread.events or []])
+bus = EventBus()
+bus.publish("inbox.worker", {"task": "lint"}, source="coordinator")
+unread = bus.inbox("worker", unread_only=True)
+print([(event.topic, event.payload) for event in unread])
 bus.close()
 ```
 
@@ -211,13 +190,10 @@ bus.close()
 ```typescript
 import { EventBus } from "ish-harness";
 
-const bus = EventBus.create(
-  client,
-  {},
-);
-bus.publish({ topic: "inbox.worker", payload: { task: "lint" }, source: "coordinator" });
-const unread = bus.inbox({ agent: "worker", unread_only: true });
-console.log((unread.events ?? []).map((event) => [event.topic, event.payload]));
+const bus = new EventBus();
+bus.publish("inbox.worker", { task: "lint" }, { source: "coordinator" });
+const unread = bus.inbox("worker", { unread_only: true });
+console.log(unread.map((event) => [event.topic, event.payload]));
 bus.close();
 ```
 
@@ -225,51 +201,49 @@ bus.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{EventBus, EventsCreateRequest, EventsInboxRequest, EventsPublishRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::{EventsInboxRequest, EventsPublishRequest};
+use ish_harness::EventBus;
 use serde_json::json;
 
-let bus = EventBus::create(&client, EventsCreateRequest::default())?;
-bus.publish(EventsPublishRequest {
-    topic: Some("inbox.worker".into()),
-    payload: Some(json!({"task": "lint"})),
-    source: Some("coordinator".into()),
-    ..Default::default()
-})?;
-let unread = bus.inbox(EventsInboxRequest {
-    agent: Some("worker".into()),
-    unread_only: Some(true),
-    ..Default::default()
-})?;
-for event in unread.events.unwrap_or_default() {
-    println!("{:?}: {:?}", event.topic, event.payload);
+fn main() -> Result<(), Error> {
+    let bus = EventBus::new();
+    bus.publish_with("inbox.worker", json!({"task": "lint"}), EventsPublishRequest::new().source("coordinator"))?;
+    for event in bus.inbox_with("worker", EventsInboxRequest::new().unread_only(true))? {
+        println!("{:?}: {:?}", event.topic, event.payload);
+    }
+    Ok(())
 }
-bus.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer bus.Close()
+package main
 
-_, err = bus.Publish(ish.EventsPublishRequest{
-	Topic:   new("inbox.worker"),
-	Payload: map[string]any{"task": "lint"},
-	Source:  new("coordinator"),
-})
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-unread, err := bus.Inbox(ish.EventsInboxRequest{Agent: new("worker"), UnreadOnly: new(true)})
-if err != nil {
-	panic(err)
-}
-for _, event := range unread.Events {
-	fmt.Println(*event.Topic, *event.Payload)
+
+func main() {
+	bus := &ish.EventBus{}
+	defer bus.Close()
+
+	must(bus.PublishWith("inbox.worker", map[string]any{"task": "lint"}, types.EventsPublishRequest{Source: new("coordinator")}))
+	for _, event := range must(bus.InboxWith("worker", types.EventsInboxRequest{UnreadOnly: new(true)})) {
+		fmt.Println(*event.Topic, event.Payload)
+	}
 }
 ```
 
@@ -277,19 +251,11 @@ for _, event := range unread.Events {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var bus = EventBus.Create(client, new EventsCreateRequest());
-bus.Publish(new EventsPublishRequest
-{
-    Topic = "inbox.worker",
-    Payload = JsonSerializer.SerializeToElement(new { task = "lint" }),
-    Source = "coordinator",
-});
-
-var unread = bus.Inbox(new EventsInboxRequest { Agent = "worker", UnreadOnly = true });
-foreach (var message in unread.Events ?? [])
+using var bus = new EventBus();
+bus.Publish("inbox.worker", new { task = "lint" }, source: "coordinator");
+foreach (var message in bus.Inbox("worker", unreadOnly: true))
 {
     Console.WriteLine($"{message.Topic}: {message.Payload}");
 }
@@ -299,19 +265,13 @@ foreach (var message in unread.Events ?? [])
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
-import io.github.ishharness.EventsCreateRequest;
-import io.github.ishharness.EventsInboxRequest;
-import io.github.ishharness.EventsPublishRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var bus = EventBus.create(client, new EventsCreateRequest())) {
-  bus.publish(new EventsPublishRequest()
-      .withTopic("inbox.worker")
-      .withPayload(new ObjectMapper().createObjectNode().put("task", "lint"))
-      .withSource("coordinator"));
-  var unread = bus.inbox(new EventsInboxRequest().withAgent("worker").withUnreadOnly(true));
-  for (var message : unread.getEvents()) {
+try (var bus = new EventBus()) {
+  bus.publish("inbox.worker", Map.of("task", "lint"), new EventsPublishRequest().withSource("coordinator"));
+  for (var message : bus.inbox("worker", new EventsInboxRequest().withUnreadOnly(true))) {
     System.out.println(message.getTopic() + ": " + message.getPayload());
   }
 }
@@ -323,26 +283,25 @@ try (var bus = EventBus.create(client, new EventsCreateRequest())) {
 ## Wait for events
 
 The SDKs deliver subscriptions by polling, not through callbacks. Every SDK
-can pass a wait time (`wait_ms`) in the poll request so the poll blocks until
-a matching event arrives or the time runs out. Use `poll_async` (`pollAsync`,
-`PollAsync`) from asynchronous code. Unsubscribe when you no longer need the
-subscription.
+can pass a wait time (`wait_ms`) as a named option of `poll` so the poll
+blocks until a matching event arrives or the time runs out. Use `poll_async`
+(`pollAsync`, `PollAsync`) from asynchronous code. Unsubscribe when you no
+longer need the subscription.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import EventBus, EventsCreateRequest, EventsPollRequest, EventsPublishRequest
-from ish import EventsSubscribeRequest, EventsUnsubscribeRequest
+from ish import EventBus
 
-bus = EventBus.create(client, EventsCreateRequest())
-subscription = bus.subscribe(EventsSubscribeRequest(pattern="build.*")).subscription
-bus.publish(EventsPublishRequest(topic="build.ui", payload={"ok": True}, source="ci"))
+bus = EventBus()
+subscription = bus.subscribe("build.*")
+bus.publish("build.ui", {"ok": True}, source="ci")
 # Wait up to one second for matching events.
-page = bus.poll(EventsPollRequest(subscription=subscription, wait_ms=1000))
-for raw in page.messages or []:
+page = bus.poll(subscription, wait_ms=1000)
+for raw in page.messages:
     print("Event:", raw)
-bus.unsubscribe(EventsUnsubscribeRequest(subscription=subscription))
+bus.unsubscribe(subscription)
 bus.close()
 ```
 
@@ -352,18 +311,15 @@ bus.close()
 ```typescript
 import { EventBus } from "ish-harness";
 
-const bus = EventBus.create(
-  client,
-  {},
-);
-const subscription = bus.subscribe({ pattern: "build.*" }).subscription;
-bus.publish({ topic: "build.ui", payload: { ok: true }, source: "ci" });
+const bus = new EventBus();
+const subscription = bus.subscribe("build.*")!;
+bus.publish("build.ui", { ok: true }, { source: "ci" });
 // Wait up to one second for matching events.
-const page = bus.poll({ subscription, wait_ms: 1000 });
-for (const raw of page.messages ?? []) {
+const page = bus.poll(subscription, { wait_ms: 1000 });
+for (const raw of page.messages) {
   console.log("Event:", raw);
 }
-bus.unsubscribe({ subscription });
+bus.unsubscribe(subscription);
 bus.close();
 ```
 
@@ -371,66 +327,57 @@ bus.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{EventBus, EventsCreateRequest, EventsPollRequest, EventsPublishRequest};
-use ish_harness::{EventsSubscribeRequest, EventsUnsubscribeRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::{EventsPollRequest, EventsPublishRequest};
+use ish_harness::EventBus;
 use serde_json::json;
 
-let bus = EventBus::create(&client, EventsCreateRequest::default())?;
-let subscription = bus
-    .subscribe(EventsSubscribeRequest {
-        pattern: Some("build.*".into()),
-        ..Default::default()
-    })?
-    .subscription;
-bus.publish(EventsPublishRequest {
-    topic: Some("build.ui".into()),
-    payload: Some(json!({"ok": true})),
-    source: Some("ci".into()),
-    ..Default::default()
-})?;
-// Wait up to one second for matching events.
-let page = bus.poll(EventsPollRequest {
-    subscription: subscription.clone(),
-    wait_ms: Some(1000),
-    ..Default::default()
-}, None)?;
-for raw in page.messages.unwrap_or_default() {
-    println!("Event: {raw}");
+fn main() -> Result<(), Error> {
+    let bus = EventBus::new();
+    let subscription = bus.subscribe("build.*")?;
+    bus.publish_with("build.ui", json!({"ok": true}), EventsPublishRequest::new().source("ci"))?;
+    // Wait up to one second for matching events.
+    let page = bus.poll_with(&subscription, EventsPollRequest::new().wait_ms(1000))?;
+    for raw in page.messages {
+        println!("Event: {raw}");
+    }
+    bus.unsubscribe(&subscription)?;
+    Ok(())
 }
-bus.unsubscribe(EventsUnsubscribeRequest {
-    subscription,
-    ..Default::default()
-})?;
-bus.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-bus, err := ish.EventBus{}.Create(client, ish.EventsCreateRequest{})
-if err != nil {
-	panic(err)
-}
-defer bus.Close()
+package main
 
-sub, err := bus.Subscribe(ish.EventsSubscribeRequest{Pattern: new("build.*")})
-if err != nil {
-	panic(err)
-}
-defer bus.Unsubscribe(ish.EventsUnsubscribeRequest{Subscription: sub.Subscription})
+import (
+	"fmt"
 
-_, err = bus.Publish(ish.EventsPublishRequest{Topic: new("build.ui"), Payload: map[string]any{"ok": true}, Source: new("ci")})
-if err != nil {
-	panic(err)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-// Wait up to one second for matching events.
-page, err := bus.Poll(ish.EventsPollRequest{Subscription: sub.Subscription, WaitMs: new(int64(1000))}, nil)
-if err != nil {
-	panic(err)
-}
-for _, raw := range page.Messages {
-	fmt.Println("Event:", raw)
+
+func main() {
+	bus := &ish.EventBus{}
+	defer bus.Close()
+
+	subscription := must(bus.Subscribe("build.*"))
+	must(bus.PublishWith("build.ui", map[string]any{"ok": true}, types.EventsPublishRequest{Source: new("ci")}))
+	// Wait up to one second for matching events.
+	page := must(bus.PollWith(subscription, types.EventsPollRequest{WaitMs: 1000}))
+	for _, raw := range page.Messages {
+		fmt.Println("Event:", raw)
+	}
+	must(bus.Unsubscribe(subscription))
 }
 ```
 
@@ -438,52 +385,39 @@ for _, raw := range page.Messages {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var bus = EventBus.Create(client, new EventsCreateRequest());
-var sub = bus.Subscribe(new EventsSubscribeRequest { Pattern = "build.*" });
-bus.Publish(new EventsPublishRequest
-{
-    Topic = "build.ui",
-    Payload = JsonSerializer.SerializeToElement(new { ok = true }),
-    Source = "ci",
-});
+using var bus = new EventBus();
+var subscription = bus.Subscribe("build.*")!;
+bus.Publish("build.ui", new { ok = true }, source: "ci");
 
 // Wait up to one second for matching events.
-var page = bus.Poll(new EventsPollRequest { Subscription = sub.Subscription, WaitMs = 1000 });
-foreach (var raw in page.Messages ?? [])
+var page = bus.Poll(subscription, waitMs: 1000);
+foreach (var raw in page.Messages)
 {
     Console.WriteLine($"Event: {raw}");
 }
-bus.Unsubscribe(new EventsUnsubscribeRequest { Subscription = sub.Subscription });
+bus.Unsubscribe(subscription);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
-import io.github.ishharness.EventsCreateRequest;
-import io.github.ishharness.EventsPollRequest;
-import io.github.ishharness.EventsPublishRequest;
-import io.github.ishharness.EventsSubscribeRequest;
-import io.github.ishharness.EventsUnsubscribeRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var bus = EventBus.create(client, new EventsCreateRequest())) {
-  String sub = bus.subscribe(new EventsSubscribeRequest().withPattern("build.*")).getSubscription();
-  bus.publish(new EventsPublishRequest()
-      .withTopic("build.ui")
-      .withPayload(new ObjectMapper().createObjectNode().put("ok", true))
-      .withSource("ci"));
+try (var bus = new EventBus()) {
+  var subscription = bus.subscribe("build.*");
+  bus.publish("build.ui", Map.of("ok", true), new EventsPublishRequest().withSource("ci"));
 
   // Wait up to one second for matching events.
-  var page = bus.poll(new EventsPollRequest().withSubscription(sub).withWaitMs(1000L));
+  var page = bus.poll(subscription, new EventsPollRequest().withWaitMs(1000));
   for (String raw : page.getMessages()) {
     System.out.println("Event: " + raw);
   }
-  bus.unsubscribe(new EventsUnsubscribeRequest().withSubscription(sub));
+  bus.unsubscribe(subscription);
 }
 ```
 
@@ -492,9 +426,9 @@ try (var bus = EventBus.create(client, new EventsCreateRequest())) {
 
 ## Bounded mailbox behavior
 
-Use a bounded mailbox when producers need explicit queue and payload limits or must coordinate backpressure across tenants. Create it with `BoundedMailbox.create(client, EventsMailboxCreateRequest(...))`; every limit below is a member of that request.
+Use a mailbox when producers need explicit queue and payload limits or must coordinate backpressure across tenants. Build it with `Mailbox(...)`; every limit below is a member of the mailbox, set as a named argument (an object literal member in TypeScript, a struct field in Go, an initializer in C#, a `with` setter in Java, a chained setter in Rust).
 
-| Request member | Default value | Enforcement scope |
+| Mailbox member | Default value | Enforcement scope |
 | :--- | :--- | :--- |
 | `max_queue_messages` | `1000` | Maximum queued entries inside one mailbox instance |
 | `max_queue_bytes` | `10 * 1024 * 1024` (`10 MiB`) | Maximum sum of payload sizes inside one mailbox instance |
@@ -503,27 +437,30 @@ Use a bounded mailbox when producers need explicit queue and payload limits or m
 
 `overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`.
 
-Unlike generic drop-oldest queues, `BoundedMailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` request carries as `message_class`:
+Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option:
 
-| `MessageClass` | Telemetry tag (`static_telemetry_tags`) | Overflow behavior |
+| `MessageClass` | Telemetry tag | Overflow behavior |
 | :--- | :--- | :--- |
 | **`BestEffortTelemetry`** | `"telemetry"` | On `DropOldest`: pops the oldest message and records a delivery gap. On `DropNewest`: assigns a monotonic sequence, records a delivery gap, and returns the sequence. On `Reject` / `Block`: the `send` fails with a queue-full error. Adjacent drops on the same topic coalesce into one gap (`first_missing_sequence`, `last_missing_sequence`, `gap_count`), which `drain_delivery_gaps` returns. |
 | **`OrdinaryNotifications`** | `"notification"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a queue-full error. |
 | **`WorkflowStateTransitions`** | `"workflow"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a workflow-transition-rejected error. |
-| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** on the in-memory `BoundedMailbox` (before a sequence is assigned) with a durable-persistence-required error. Send these through `DurableMailbox`. |
+| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** by an in-memory `Mailbox` (one without a `path`), before a sequence is assigned, with a durable-persistence-required error. Send these through a `Mailbox` built with a `path`. |
+
+`send(topic, payload)` returns the message sequence number, `pop()` returns
+the next message or nothing when the queue is empty, and `stats()` reports the
+queue length, byte usage, quota, and overflow policy.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import BoundedMailbox, EventsMailboxCreateRequest, EventsMailboxPopRequest, EventsMailboxSendRequest
-from ish import MessageClass, OverflowPolicy
+from ish import Mailbox
 
-mailbox = BoundedMailbox.create(client, EventsMailboxCreateRequest(max_queue_messages=100, overflow_policy=OverflowPolicy.REJECT))
-mailbox.send(EventsMailboxSendRequest(topic="build.api", payload={"step": "lint"}, message_class=MessageClass.ORDINARY_NOTIFICATIONS))
-popped = mailbox.pop(EventsMailboxPopRequest())
-if popped.message is not None:
-    print(popped.message.topic, popped.message.payload)
+mailbox = Mailbox(max_queue_messages=100, overflow_policy="reject")
+mailbox.send("build.api", {"step": "lint"}, message_class="ordinary_notifications")
+message = mailbox.pop()
+if message is not None:
+    print(message.topic, message.payload)
 mailbox.close()
 ```
 
@@ -531,15 +468,12 @@ mailbox.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { BoundedMailbox, MessageClass, OverflowPolicy } from "ish-harness";
+import { Mailbox } from "ish-harness";
 
-const mailbox = BoundedMailbox.create(
-  client,
-  { max_queue_messages: 100, overflow_policy: OverflowPolicy.REJECT },
-);
-mailbox.send({ topic: "build.api", payload: { step: "lint" }, message_class: MessageClass.ORDINARY_NOTIFICATIONS });
-const popped = mailbox.pop({});
-console.log(popped.message?.topic, popped.message?.payload);
+const mailbox = new Mailbox({ max_queue_messages: 100, overflow_policy: "reject" });
+mailbox.send("build.api", { step: "lint" }, { message_class: "ordinary_notifications" });
+const message = mailbox.pop();
+console.log(message?.topic, message?.payload);
 mailbox.close();
 ```
 
@@ -547,55 +481,54 @@ mailbox.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{BoundedMailbox, EventsMailboxCreateRequest, EventsMailboxPopRequest, EventsMailboxSendRequest};
-use ish_harness::{MessageClass, OverflowPolicy};
+use ish_harness::errors::Error;
+use ish_harness::types::{EventsMailboxSendRequest, MessageClass, OverflowPolicy};
+use ish_harness::Mailbox;
 use serde_json::json;
 
-let mailbox = BoundedMailbox::create(&client, EventsMailboxCreateRequest {
-    max_queue_messages: Some(100),
-    overflow_policy: Some(OverflowPolicy::REJECT),
-    ..Default::default()
-})?;
-mailbox.send(EventsMailboxSendRequest {
-    topic: Some("build.api".into()),
-    payload: Some(json!({"step": "lint"})),
-    message_class: Some(MessageClass::ORDINARY_NOTIFICATIONS),
-    ..Default::default()
-})?;
-let popped = mailbox.pop(EventsMailboxPopRequest::default())?;
-if let Some(message) = popped.message {
-    println!("{:?} {:?}", message.topic, message.payload);
+fn main() -> Result<(), Error> {
+    let mailbox = Mailbox::new().max_queue_messages(100).overflow_policy(OverflowPolicy::REJECT);
+    mailbox.send_with(
+        "build.api",
+        json!({"step": "lint"}),
+        EventsMailboxSendRequest::new().message_class(MessageClass::ORDINARY_NOTIFICATIONS),
+    )?;
+    if let Some(message) = mailbox.pop()? {
+        println!("{} {}", message.topic, message.payload);
+    }
+    Ok(())
 }
-mailbox.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-mailbox, err := ish.BoundedMailbox{}.Create(client, ish.EventsMailboxCreateRequest{
-	MaxQueueMessages: new(int64(100)),
-	OverflowPolicy:   new(ish.OverflowPolicyReject),
-})
-if err != nil {
-	panic(err)
-}
-defer mailbox.Close()
+package main
 
-_, err = mailbox.Send(ish.EventsMailboxSendRequest{
-	Topic:        new("build.api"),
-	Payload:      map[string]any{"step": "lint"},
-	MessageClass: new(ish.MessageClassOrdinaryNotifications),
-})
-if err != nil {
-	panic(err)
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-popped, err := mailbox.Pop(ish.EventsMailboxPopRequest{})
-if err != nil {
-	panic(err)
-}
-if popped.Message != nil {
-	fmt.Println(*popped.Message.Topic, *popped.Message.Payload)
+
+func main() {
+	mailbox := &ish.Mailbox{MaxQueueMessages: new(100), OverflowPolicy: new(types.OverflowPolicyReject)}
+	defer mailbox.Close()
+
+	must(mailbox.SendWith("build.api", map[string]any{"step": "lint"},
+		types.EventsMailboxSendRequest{MessageClass: new(types.MessageClassOrdinaryNotifications)}))
+	if message := must(mailbox.Pop()); message != nil {
+		fmt.Println(message.Topic, message.Payload)
+	}
 }
 ```
 
@@ -603,45 +536,26 @@ if popped.Message != nil {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var mailbox = BoundedMailbox.Create(client, new EventsMailboxCreateRequest
-{
-    MaxQueueMessages = 100,
-    OverflowPolicy = OverflowPolicy.Reject,
-});
-mailbox.Send(new EventsMailboxSendRequest
-{
-    Topic = "build.api",
-    Payload = JsonSerializer.SerializeToElement(new { step = "lint" }),
-    MessageClass = MessageClass.OrdinaryNotifications,
-});
-var popped = mailbox.Pop(new EventsMailboxPopRequest());
-Console.WriteLine($"{popped.Message?.Topic} {popped.Message?.Payload}");
+using var mailbox = new Mailbox { MaxQueueMessages = 100, OverflowPolicy = "Reject" };
+mailbox.Send("build.api", new { step = "lint" }, messageClass: "OrdinaryNotifications");
+var message = mailbox.Pop();
+Console.WriteLine($"{message?.Topic} {message?.Payload}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.BoundedMailbox;
-import io.github.ishharness.EventsMailboxCreateRequest;
-import io.github.ishharness.OverflowPolicy;
-import io.github.ishharness.EventsMailboxPopRequest;
-import io.github.ishharness.EventsMailboxSendRequest;
-import io.github.ishharness.MessageClass;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var mailbox = BoundedMailbox.create(client, new EventsMailboxCreateRequest()
-    .withMaxQueueMessages(100L)
-    .withOverflowPolicy(OverflowPolicy.REJECT))) {
-  mailbox.send(new EventsMailboxSendRequest()
-      .withTopic("build.api")
-      .withPayload(new ObjectMapper().createObjectNode().put("step", "lint"))
-      .withMessageClass(MessageClass.ORDINARY_NOTIFICATIONS));
-  var popped = mailbox.pop(new EventsMailboxPopRequest());
-  var message = popped.getMessage();
+try (var mailbox = new Mailbox().withMaxQueueMessages(100).withOverflowPolicy(OverflowPolicy.REJECT)) {
+  mailbox.send("build.api", Map.of("step", "lint"),
+      new EventsMailboxSendRequest().withMessageClass(MessageClass.ORDINARY_NOTIFICATIONS));
+  var message = mailbox.pop();
   if (message != null) {
     System.out.println(message.getTopic() + " " + message.getPayload());
   }
@@ -653,7 +567,7 @@ try (var mailbox = BoundedMailbox.create(client, new EventsMailboxCreateRequest(
 
 ## Durable mailbox leases
 
-`DurableMailbox` stores messages and delivery claims in SQLite. A worker claims a message for a limited period (`lease_seconds`) and acknowledges it with the lease token after processing:
+A `Mailbox` built with a `path` stores messages and delivery claims in SQLite. A worker claims a message for a limited period (the `lease_seconds` option of `claim`) and acknowledges it with `ack(seq, lease_token)` after processing:
 
 - Message enqueue validates configured size and backlog limits before accepting a message.
 - If a worker stops responding, its lease expires and another worker can claim the message.
@@ -663,17 +577,15 @@ try (var mailbox = BoundedMailbox.create(client, new EventsMailboxCreateRequest(
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import DurableMailbox, EventsDurableMailboxAckRequest, EventsDurableMailboxClaimRequest
-from ish import EventsDurableMailboxOpenRequest, EventsDurableMailboxSendRequest
+from ish import Mailbox
 
-mailbox = DurableMailbox.create(client, EventsDurableMailboxOpenRequest(path="./mailbox.db"))
-mailbox.send(EventsDurableMailboxSendRequest(topic="job.lint", payload={"repo": "api"}))
+mailbox = Mailbox(path="./mailbox.db")
+mailbox.send("job.lint", {"repo": "api"})
 
-claimed = mailbox.claim(EventsDurableMailboxClaimRequest(lease_seconds=30.0))
-claim = claimed.claim
-if claim is not None and claim.message is not None:
+claim = mailbox.claim(lease_seconds=30.0)
+if claim is not None:
     print(claim.message.topic, claim.message.payload)
-    mailbox.ack(EventsDurableMailboxAckRequest(seq=claim.message.seq, lease_token=claim.lease_token))
+    mailbox.ack(claim.message.seq, claim.lease_token)
 mailbox.close()
 ```
 
@@ -681,19 +593,15 @@ mailbox.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableMailbox } from "ish-harness";
+import { Mailbox } from "ish-harness";
 
-const mailbox = DurableMailbox.create(
-  client,
-  { path: "./mailbox.db" },
-);
-mailbox.send({ topic: "job.lint", payload: { repo: "api" } });
+const mailbox = new Mailbox({ path: "./mailbox.db" });
+mailbox.send("job.lint", { repo: "api" });
 
-const claimed = mailbox.claim({ lease_seconds: 30 });
-const claim = claimed.claim;
-if (claim?.message) {
+const claim = mailbox.claim({ lease_seconds: 30 });
+if (claim) {
   console.log(claim.message.topic, claim.message.payload);
-  mailbox.ack({ seq: claim.message.seq, lease_token: claim.lease_token });
+  mailbox.ack(claim.message.seq, claim.lease_token);
 }
 mailbox.close();
 ```
@@ -702,64 +610,52 @@ mailbox.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{DurableMailbox, EventsDurableMailboxAckRequest, EventsDurableMailboxClaimRequest};
-use ish_harness::{EventsDurableMailboxOpenRequest, EventsDurableMailboxSendRequest};
+use ish_harness::errors::Error;
+use ish_harness::types::EventsDurableMailboxClaimRequest;
+use ish_harness::Mailbox;
 use serde_json::json;
 
-let mailbox = DurableMailbox::create(&client, EventsDurableMailboxOpenRequest {
-    path: Some("./mailbox.db".into()),
-    ..Default::default()
-})?;
-mailbox.send(EventsDurableMailboxSendRequest {
-    topic: Some("job.lint".into()),
-    payload: Some(json!({"repo": "api"})),
-    ..Default::default()
-})?;
+fn main() -> Result<(), Error> {
+    let mailbox = Mailbox::new().path("./mailbox.db");
+    mailbox.send("job.lint", json!({"repo": "api"}))?;
 
-let claimed = mailbox.claim(EventsDurableMailboxClaimRequest {
-    lease_seconds: Some(30.0),
-    ..Default::default()
-})?;
-if let Some(claim) = claimed.claim {
-    let message = claim.message.unwrap_or_default();
-    println!("{:?} {:?}", message.topic, message.payload);
-    mailbox.ack(EventsDurableMailboxAckRequest {
-        seq: message.seq,
-        lease_token: claim.lease_token,
-        ..Default::default()
-    })?;
+    if let Some(claim) = mailbox.claim_with(EventsDurableMailboxClaimRequest::new().lease_seconds(30.0))? {
+        println!("{} {}", claim.message.topic, claim.message.payload);
+        mailbox.ack(claim.message.seq, &claim.lease_token)?;
+    }
+    Ok(())
 }
-mailbox.close()?;
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-mailbox, err := ish.DurableMailbox{}.Create(client, ish.EventsDurableMailboxOpenRequest{Path: new("./mailbox.db")})
-if err != nil {
-	panic(err)
-}
-defer mailbox.Close()
+package main
 
-if _, err := mailbox.Send(ish.EventsDurableMailboxSendRequest{
-	Topic:   new("job.lint"),
-	Payload: map[string]any{"repo": "api"},
-}); err != nil {
-	panic(err)
-}
+import (
+	"fmt"
 
-claimed, err := mailbox.Claim(ish.EventsDurableMailboxClaimRequest{LeaseSeconds: new(30.0)})
-if err != nil {
-	panic(err)
-}
-if claimed.Claim != nil {
-	fmt.Println(*claimed.Claim.Message.Topic, *claimed.Claim.Message.Payload)
-	if _, err := mailbox.Ack(ish.EventsDurableMailboxAckRequest{
-		Seq:        claimed.Claim.Message.Seq,
-		LeaseToken: claimed.Claim.LeaseToken,
-	}); err != nil {
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
 		panic(err)
+	}
+	return value
+}
+
+func main() {
+	mailbox := &ish.Mailbox{Path: new("./mailbox.db")}
+	defer mailbox.Close()
+
+	must(mailbox.Send("job.lint", map[string]any{"repo": "api"}))
+
+	if claim := must(mailbox.ClaimWith(types.EventsDurableMailboxClaimRequest{LeaseSeconds: new(30.0)})); claim != nil {
+		fmt.Println(claim.Message.Topic, claim.Message.Payload)
+		must(mailbox.Ack(claim.Message.Seq, claim.LeaseToken))
 	}
 }
 ```
@@ -768,21 +664,16 @@ if claimed.Claim != nil {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var mailbox = DurableMailbox.Create(client, new EventsDurableMailboxOpenRequest { Path = "./mailbox.db" });
-mailbox.Send(new EventsDurableMailboxSendRequest
-{
-    Topic = "job.lint",
-    Payload = JsonSerializer.SerializeToElement(new { repo = "api" }),
-});
+using var mailbox = new Mailbox { Path = "./mailbox.db" };
+mailbox.Send("job.lint", new { repo = "api" });
 
-var claimed = mailbox.Claim(new EventsDurableMailboxClaimRequest { LeaseSeconds = 30 });
-if (claimed.Claim is { } claim)
+var claim = mailbox.Claim(leaseSeconds: 30);
+if (claim is not null)
 {
-    Console.WriteLine($"{claim.Message!.Topic} {claim.Message.Payload}");
-    mailbox.Ack(new EventsDurableMailboxAckRequest { Seq = claim.Message.Seq, LeaseToken = claim.LeaseToken });
+    Console.WriteLine($"{claim.Message.Topic} {claim.Message.Payload}");
+    mailbox.Ack(claim.Message.Seq, claim.LeaseToken);
 }
 ```
 
@@ -790,23 +681,17 @@ if (claimed.Claim is { } claim)
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableMailbox;
-import io.github.ishharness.EventsDurableMailboxAckRequest;
-import io.github.ishharness.EventsDurableMailboxClaimRequest;
-import io.github.ishharness.EventsDurableMailboxOpenRequest;
-import io.github.ishharness.EventsDurableMailboxSendRequest;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var mailbox = DurableMailbox.create(client, new EventsDurableMailboxOpenRequest().withPath("./mailbox.db"))) {
-  mailbox.send(new EventsDurableMailboxSendRequest()
-      .withTopic("job.lint")
-      .withPayload(new ObjectMapper().createObjectNode().put("repo", "api")));
+try (var mailbox = new Mailbox().withPath("./mailbox.db")) {
+  mailbox.send("job.lint", Map.of("repo", "api"));
 
-  var claimed = mailbox.claim(new EventsDurableMailboxClaimRequest().withLeaseSeconds(30.0));
-  var claim = claimed.getClaim();
+  var claim = mailbox.claim(new EventsDurableMailboxClaimRequest().withLeaseSeconds(30.0));
   if (claim != null) {
     System.out.println(claim.getMessage().getTopic() + " " + claim.getMessage().getPayload());
-    mailbox.ack(new EventsDurableMailboxAckRequest().withSeq(claim.getMessage().getSeq()).withLeaseToken(claim.getLeaseToken()));
+    mailbox.ack(claim.getMessage().getSeq(), claim.getLeaseToken());
   }
 }
 ```
@@ -816,10 +701,11 @@ try (var mailbox = DurableMailbox.create(client, new EventsDurableMailboxOpenReq
 
 ## Agent tools
 
-`EventBus.agent_tools(EventsAgentToolsRequest(agent_name=...))` (`agentTools`,
-`AgentTools`) returns tools for publishing events and sending inbox messages,
-plus an inbox-checking tool when an agent name is provided. Each tool names the
-`events.tool_action` operation that handles it; `run_tool` runs one.
+Pass the bus to an agent as its `event_bus` member (`Agent(event_bus=bus)`,
+`EventBus: bus` in Go, `.event_bus(&bus)` in Rust). Rust then adds the tools
+for publishing events and sending inbox messages (plus an inbox-checking tool
+when the agent has a `name`) and the matching prompt block. The agent uses
+the bus but never closes it; your application does.
 
 Event payloads in every SDK must be finite JSON values. Event bus delivery is
 process-local, not a durable delivery guarantee.

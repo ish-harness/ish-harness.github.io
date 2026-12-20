@@ -22,149 +22,143 @@ with a short note. The original result remains available to tools that need it.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AgentHandlers, AgentRunRequest, ModelConfig, ProviderKind
+from ish import Agent
 
-response = client.agent_run(
-    AgentRunRequest(
-        agent_name="log_reader",
-        model=ModelConfig(provider=ProviderKind.OPENAI_CHAT, name="gpt-4o-mini"),
-        system_prompt="Inspect logs and report the relevant findings.",
-        user_prompt="Review the latest logs.",
-        context_offload={"max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800},
-        auto_virtualize=True,
-        virtualize_threshold=600,
-        tombstone_observations=True,
-        tombstone_threshold=150,
-    ),
-    AgentHandlers(),
+agent = Agent(
+    name="log_reader",
+    model="openai:gpt-4o-mini",
+    instructions="Inspect logs and report the relevant findings.",
+    context_offload={"max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800},
+    auto_virtualize=True,
+    virtualize_threshold=600,
+    tombstone_observations=True,
+    tombstone_threshold=150,
 )
-print(response.content)
+print(agent.run("Review the latest logs.").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient } from "ish-harness";
+import { Agent } from "ish-harness";
 
-const client = IshClient.open({});
-const response = client.agentRun(
-  {
-    agent_name: "log_reader",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    system_prompt: "Inspect logs and report the relevant findings.",
-    user_prompt: "Review the latest logs.",
-    context_offload: { max_bytes: 32_000, offload_dir: ".offload", preview_chars: 800 },
-    auto_virtualize: true,
-    virtualize_threshold: 600,
-    tombstone_observations: true,
-    tombstone_threshold: 150,
-  },
-  {},
-);
-console.log(response.content);
-client.close();
+const agent = new Agent({
+  name: "log_reader",
+  model: "openai:gpt-4o-mini",
+  instructions: "Inspect logs and report the relevant findings.",
+  context_offload: { max_bytes: 32_000, offload_dir: ".offload", preview_chars: 800 },
+  auto_virtualize: true,
+  virtualize_threshold: 600,
+  tombstone_observations: true,
+  tombstone_threshold: 150,
+});
+console.log(agent.run("Review the latest logs.").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{AgentHandlers, AgentRunRequest, ModelConfig};
+use ish_harness::errors::Error;
+use ish_harness::Agent;
+use serde_json::json;
 
-let response = client.agent_run(
-    AgentRunRequest {
-        agent_name: Some("log_reader".into()),
-        model: Some(ModelConfig {
-            provider: Some("openai_chat".into()),
-            name: Some("gpt-4o-mini".into()),
-            ..Default::default()
-        }),
-        system_prompt: Some("Inspect logs and report the relevant findings.".into()),
-        user_prompt: Some("Review the latest logs.".into()),
-        context_offload: Some(serde_json::json!({ "max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800 })),
-        auto_virtualize: Some(true),
-        virtualize_threshold: Some(600),
-        tombstone_observations: Some(true),
-        tombstone_threshold: Some(150),
-        ..Default::default()
-    },
-    AgentHandlers::default(),
-    None,
-)?;
-println!("{}", response.content.unwrap_or_default());
+fn main() -> Result<(), Error> {
+    let agent = Agent::new()
+        .name("log_reader")
+        .model("openai:gpt-4o-mini")
+        .instructions("Inspect logs and report the relevant findings.")
+        .context_offload(json!({ "max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800 }))
+        .auto_virtualize(true)
+        .virtualize_threshold(600)
+        .tombstone_observations(true)
+        .tombstone_threshold(150);
+    println!("{}", agent.run("Review the latest logs.")?.content);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-provider := ish.ProviderKindOpenaiChat
-response, err := client.AgentRun(ish.AgentRunRequest{
-	AgentName:    new("log_reader"),
-	Model:        &ish.ModelConfig{Provider: &provider, Name: new("gpt-4o-mini")},
-	SystemPrompt: new("Inspect logs and report the relevant findings."),
-	UserPrompt:   new("Review the latest logs."),
-	// ContextOffload takes the Rust schema's keys.
-	ContextOffload: map[string]any{
-		"max_bytes":     32_000,
-		"offload_dir":   ".offload",
-		"preview_chars": 800,
-	},
-	AutoVirtualize:        new(true),
-	VirtualizeThreshold:   new(int64(600)),
-	TombstoneObservations: new(true),
-	TombstoneThreshold:    new(int64(150)),
-}, ish.AgentHandlers{}, nil)
-if err != nil {
-	panic(err)
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
-fmt.Println(*response.Content)
+
+func main() {
+	agent := ish.Agent{
+		Name:         new("log_reader"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Inspect logs and report the relevant findings."),
+		// ContextOffload takes the Rust schema's keys.
+		ContextOffload: map[string]any{
+			"max_bytes":     32_000,
+			"offload_dir":   ".offload",
+			"preview_chars": 800,
+		},
+		AutoVirtualize:        true,
+		VirtualizeThreshold:   new(600),
+		TombstoneObservations: true,
+		TombstoneThreshold:    new(150),
+	}
+	fmt.Println(must(agent.Run("Review the latest logs.")).Content)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-var response = client.AgentRun(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "log_reader",
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Inspect logs and report the relevant findings.",
-    UserPrompt = "Review the latest logs.",
-    ContextOffload = JsonSerializer.SerializeToElement(new { max_bytes = 32_000, offload_dir = ".offload", preview_chars = 800 }),
+    Name = "log_reader",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Inspect logs and report the relevant findings.",
+    ContextOffload = new { max_bytes = 32_000, offload_dir = ".offload", preview_chars = 800 },
     AutoVirtualize = true,
     VirtualizeThreshold = 600,
     TombstoneObservations = true,
     TombstoneThreshold = 150,
-}, new AgentHandlers());
-Console.WriteLine(response.Content);
+};
+Console.WriteLine(agent.Run("Review the latest logs.").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.*;
+import java.util.Map;
 
-var response = client.agentRun(new AgentRunRequest()
-    .withAgentName("log_reader")
-    .withModel(new ModelConfig().withProvider(ProviderKind.OPENAI_CHAT).withName("gpt-4o-mini"))
-    .withSystemPrompt("Inspect logs and report the relevant findings.")
-    .withUserPrompt("Review the latest logs.")
-    .withContextOffload(new ObjectMapper().createObjectNode()
-        .put("max_bytes", 32_000)
-        .put("offload_dir", ".offload")
-        .put("preview_chars", 800))
-    .withAutoVirtualize(true)
-    .withVirtualizeThreshold(600L)
-    .withTombstoneObservations(true)
-    .withTombstoneThreshold(150L), new AgentHandlers(), null);
-System.out.println(response.getContent());
+public final class LogReader {
+  public static void main(String[] args) throws Exception {
+    var agent = new Agent()
+        .withName("log_reader")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Inspect logs and report the relevant findings.")
+        .withContextOffload(Map.of("max_bytes", 32_000, "offload_dir", ".offload", "preview_chars", 800))
+        .withAutoVirtualize(true)
+        .withVirtualizeThreshold(600)
+        .withTombstoneObservations(true)
+        .withTombstoneThreshold(150);
+    System.out.println(agent.run("Review the latest logs.").getContent());
+  }
+}
 ```
 
   </TabItem>
@@ -185,8 +179,10 @@ flowchart LR
 ## How large tool results are handled
 
 A tool can return far more text than the model needs to continue. Configure
-one or more of these stages to keep prompts focused while preserving access to
-the full result.
+one or more of these stages as members of the `Agent` to keep prompts focused
+while preserving access to the full result. Each one applies to every run of
+that agent; Rust performs the offloading, so the same members behave the same
+way in every SDK.
 
 ### Save a result as a file
 
