@@ -80,9 +80,9 @@ server.close();
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::ControlPlaneServer;
+use ish_harness::{ControlPlaneServer, ControlPlaneServerOptions};
 
-let server = ControlPlaneServer::new().port(0).database_path("control.sqlite3");
+let server = ControlPlaneServer::new(ControlPlaneServerOptions::new().port(0).database_path("control.sqlite3"))?;
 let status = server.status()?;
 println!("Control plane at {:?}", status.url);
 println!("{:?} {:?}", status.running, status.uptime_seconds);
@@ -102,7 +102,14 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-server := &ish.ControlPlaneServer{Port: 0, DatabasePath: new("control.sqlite3")}
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+server := must(ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 0, DatabasePath: new("control.sqlite3")}))
 defer server.Close()
 
 status, err := server.Status()
@@ -125,7 +132,7 @@ fmt.Println(stopped.Stopped, stopped.Drained)
 using System;
 using Ish.Harness;
 
-using var server = new ControlPlaneServer { Port = 0, DatabasePath = "control.sqlite3" };
+using var server = new ControlPlaneServer(port: 0, databasePath: "control.sqlite3");
 var status = server.Status();
 Console.WriteLine($"Control plane at {status.Url}");
 Console.WriteLine($"{status.Running} {status.UptimeSeconds}");
@@ -139,8 +146,9 @@ Console.WriteLine($"{stopped.Stopped} {stopped.Drained}");
 
 ```java
 import io.github.ishharness.ControlPlaneServer;
+import io.github.ishharness.ControlPlaneServerOptions;
 
-try (var server = new ControlPlaneServer().withPort(0).withDatabasePath("control.sqlite3")) {
+try (var server = new ControlPlaneServer(new ControlPlaneServerOptions().withPort(0).withDatabasePath("control.sqlite3"))) {
   var status = server.status();
   System.out.println("Control plane at " + status.getUrl());
   System.out.println(status.getRunning() + " " + status.getUptimeSeconds());
@@ -401,9 +409,9 @@ persistence.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
-let persistence = Persistence::new().path("./data/traces.sqlite3");
+let persistence = Persistence::new(PersistenceOptions::new().path("./data/traces.sqlite3"))?;
 let agent = Agent::new()
     .name("release_review")
     .model("openai:gpt-4o-mini")
@@ -423,7 +431,14 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-persistence := &ish.Persistence{Path: "./data/traces.sqlite3"}
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/traces.sqlite3"}))
 defer persistence.Close()
 
 agent := ish.Agent{
@@ -446,7 +461,7 @@ fmt.Println(result.Content)
 using System;
 using Ish.Harness;
 
-using var persistence = new Persistence { Path = "./data/traces.sqlite3" };
+using var persistence = new Persistence(path: "./data/traces.sqlite3");
 var agent = new Agent
 {
     Name = "release_review",
@@ -463,8 +478,9 @@ Console.WriteLine(agent.Run("Is the release ready?").Content);
 ```java
 import io.github.ishharness.Agent;
 import io.github.ishharness.Persistence;
+import io.github.ishharness.PersistenceOptions;
 
-try (var persistence = new Persistence().withPath("./data/traces.sqlite3")) {
+try (var persistence = new Persistence(new PersistenceOptions().withPath("./data/traces.sqlite3"))) {
   var agent = new Agent()
       .withName("release_review")
       .withModel("openai:gpt-4o-mini")

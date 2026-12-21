@@ -22,6 +22,6 @@ Docusaurus writes the static site to `build/`.
 ## Related repositories
 
 - [ISH Harness](https://github.com/ish-harness/ish-harness) — Rust runtime and language SDKs.
-- [ISH Code](https://github.com/ish-harness/ish-code) — standalone Rust coding-agent CLI built on the runtime.
+- [ISH Code](https://ish-harness.github.io/docs/ish-code) — the `ish code` coding-agent CLI in the `ish-harness` repository.
 - [ISH Examples](https://github.com/ish-harness/ish-examples) — runnable examples for the supported SDKs.
 - [ISH Benchmarks](https://github.com/ish-harness/ish-benchmarks) — benchmark suites and comparison tooling.

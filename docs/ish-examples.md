@@ -32,5 +32,5 @@ for prerequisites and language-specific commands. Use the
 packages or a source checkout.
 
 Related projects: [ISH runtime and SDKs](https://github.com/ish-harness/ish-harness),
-[ISH Code CLI](https://github.com/ish-harness/ish-code), and
+[`ish code`](./ish-code) (the coding CLI in `ish-harness`), and
 [benchmark suites](https://github.com/ish-harness/ish-benchmarks).

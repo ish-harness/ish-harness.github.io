@@ -1,0 +1,203 @@
+---
+id: http-routes-and-errors
+title: HTTP routes and error codes
+description: "The session routes shared by agent.serve_http and ish-server, the SSE stream, Last-Event-ID resume, and the ten stable error codes with their JSON-RPC and HTTP mappings."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# HTTP routes and error codes
+
+`agent.serve_http(...)` in every SDK and the separate `ish-server` binary serve the same session routes with the same
+payloads. Every route is under `/api/`, the prefix `ish-server` already requires. Bodies and replies are JSON, and they
+match the arguments and results of the [`AgentSession`](./events-and-sessions#controls) methods.
+
+`serve_http` takes the options `host`, `port`, `auth_token`, `max_body_bytes`, `request_timeout_seconds` and
+`keepalive_seconds`. It is an agent-session server; the older [`HttpServer`](../integrations/server) with host handlers
+stays as it was.
+
+`serve_http` returns a handle. Port 0 picks a free port, `address()` reports where it bound, and `close()` stops the server:
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent
+
+agent = Agent(name="assistant", model="openai:gpt-4o-mini", instructions="Answer briefly.")
+with agent.serve_http(port=0) as server:
+    address = server.address()
+    print(address.host, address.port > 0)
+    print(address.url.startswith(f"http://{address.host}:"))
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent } from "ish-harness";
+
+const agent = new Agent({ name: "assistant", model: "openai:gpt-4o-mini", instructions: "Answer briefly." });
+const server = agent.serveHttp({ port: 0 });
+try {
+  const address = server.address();
+  console.log(address.host, Number(address.port) > 0);
+  console.log(address.url.startsWith(`http://${address.host}:`));
+} finally {
+  server.close();
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::{SessionHttpServerOptions, SessionServeHttpRequest};
+use ish_harness::Agent;
+
+fn main() -> Result<(), Error> {
+    let agent = Agent::new().name("assistant").model("openai:gpt-4o-mini").instructions("Answer briefly.");
+    let server = agent.serve_http_with(SessionServeHttpRequest::new().options(SessionHttpServerOptions::new().port(0)))?;
+    let address = server.address()?;
+    println!("{} {}", address.host, address.port > 0);
+    println!("{}", address.url.starts_with(&format!("http://{}:", address.host)));
+    server.close()?;
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func main() {
+	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o-mini", Instructions: new("Answer briefly.")}
+	server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{Port: new(0)})
+	if err != nil {
+		panic(err)
+	}
+	defer server.Close()
+	address, err := server.Address()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(address.Host, address.Port > 0)
+	fmt.Println(strings.HasPrefix(address.URL, fmt.Sprintf("http://%s:", address.Host)))
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using Ish.Harness;
+
+var agent = new Agent { Name = "assistant", Model = "openai:gpt-4o-mini", Instructions = "Answer briefly." };
+using var server = agent.ServeHttp(port: 0);
+var address = server.Address();
+Console.WriteLine($"{address.Host} {address.Port > 0}");
+Console.WriteLine(address.Url.StartsWith($"http://{address.Host}:"));
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.Agent;
+import io.github.ishharness.types.SessionHttpServerOptions;
+import io.github.ishharness.types.SessionServeHttpRequest;
+
+public final class ServeHttp {
+  public static void main(String[] args) throws Exception {
+    var agent = new Agent().withName("assistant").withModel("openai:gpt-4o-mini").withInstructions("Answer briefly.");
+    var options = new SessionServeHttpRequest().withOptions(new SessionHttpServerOptions().withPort(0));
+    try (var server = agent.serveHttp(options)) {
+      var address = server.address();
+      System.out.println(address.getHost() + " " + (address.getPort() > 0));
+      System.out.println(address.getUrl().startsWith("http://" + address.getHost() + ":"));
+    }
+  }
+}
+```
+
+  </TabItem>
+</Tabs>
+
+## Routes
+
+| Method and path | Does |
+| :--- | :--- |
+| `POST /api/sessions` | Start a session. Body `{options}`, reply `{session_id}`. |
+| `POST /api/sessions/{id}/prompt` | Run a turn. The reply is an SSE stream of events with `id:` equal to `sequence`. |
+| `POST /api/sessions/{id}/load` | Load a stored session into this server (`{mcp_servers?}`), reply `{session_id, last_sequence}`. Read the replay with `GET …/events`. |
+| `GET /api/sessions/{id}/events` | SSE of the session's events from `Last-Event-ID`, or from the start: replay and resume. |
+| `POST /api/sessions/{id}/cancel` | Cancel the turn in progress. |
+| `POST /api/sessions/{id}/permissions/{request_id}` | Answer a permission request with `{option_id}`. |
+| `PUT /api/sessions/{id}/mode` | Set the mode with `{mode}`. |
+| `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. |
+| `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
+| `DELETE /api/sessions/{id}` | Close the session. |
+
+An error that happens after a prompt's stream has opened is an SSE `error` event carrying the error code, not an HTTP
+status, because the status was already sent.
+
+### `ish-server`
+
+`ish-server` has the same routes, and its sessions have no `Agent` object behind them, so `POST /api/sessions` options
+also carry the model, provider settings and workspace tools, read from the server's configured credentials and never
+from a key in the body. `serve_http` rejects those members with `invalid_request`.
+
+`ish-server`'s `GET /api/sessions`, `GET /api/sessions/{id}` and `POST /api/sessions/{id}/fork` stay and list, show and
+fork the sessions of the new session store. Its `/api/approvals` routes stay for durable snapshot and workflow approvals.
+
+`/api/chat/stream` and the chat-side approvals are **replaced** by `/api/sessions/*`, and the earlier cancel that did
+nothing now works. `ish-studio` is not changed in 0.2.1: its chat, which calls `/api/chat/stream`, stops working against
+a 0.2.1 `ish-server` until Studio is updated. Its sessions and approvals views keep working.
+
+## Event stream
+
+SSE event names are the core event kinds and payloads are the core event fields, versioned with ish. Each event is sent
+with an `id:` line equal to its session `sequence`. Reconnect with `Last-Event-ID: n` to get events `n+1` onward.
+
+```sh
+# Follow a session's events, resume after event 120.
+curl -N -H "Last-Event-ID: 120" -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8080/api/sessions/$SESSION/events
+```
+
+## Error codes
+
+Every control and turn failure has a stable string code. ACP sends it as `error.data.code` with a JSON-RPC code, HTTP
+sends it as `{"code": …}` with a status, and each SDK raises its error type with the same `code`.
+
+| `code` | JSON-RPC | HTTP | Meaning |
+| :--- | :--- | :--- | :--- |
+| `session_not_found` | -32602 | 404 | The session id is unknown. |
+| `job_not_found` | -32602 | 404 | The job id is unknown (also after a restart in the process-group-only fallback). |
+| `unknown_option` | -32602 | 400 | The config key does not exist. |
+| `invalid_option_value` | -32602 | 400 | The value is not allowed for that option. |
+| `unknown_permission_option` | -32602 | 400 | The option id is not one the request offered. |
+| `invalid_request` | -32600 | 400 | A well-formed request ish rejects, for example server-only options sent to `serve_http`. |
+| `auth_required` | -32000 | 401 | No credential variable is set. |
+| `context_overflow` | -32603 | 422 | The system prompt, tools and task do not fit the window. |
+| `interrupted` | -32603 | 409 | The turn or call was interrupted by process death. |
+| `model_failure` | -32603 | 502 | The provider failed after retries. |
+
+Protocol-level failures keep the standard codes and are not ish codes: unparseable JSON is -32700, an unknown method
+-32601, and parameters that fail the ACP schema -32602. Over HTTP, an unparseable or schema-invalid body is 400 with
+`{"code": "invalid_request"}`, and an unknown route is 404. `stream_cancelled` remains for operations that are not agent
+runs: `events.poll`, workflows, `model.*` calls and host callbacks.
+
+After any error, the session stays usable.

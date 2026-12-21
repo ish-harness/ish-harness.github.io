@@ -21,7 +21,8 @@ exchange events and targeted messages. It differs from shared working state:
 A notification can point an agent to shared context, but the context record
 remains in `Context` and is not copied or synchronized by the event
 system. Every SDK calls the bus `EventBus`; it is built with `EventBus()`
-(`&ish.EventBus{}` in Go, `EventBus::new()` in Rust), takes its options as
+(`must(ish.NewEventBus(ish.EventBusOptions{}))` in Go, `EventBus::new(EventBusOptions::new())?`
+in Rust, `new EventBus(new EventBusOptions())` in Java), takes its options as
 named arguments, and is released with `close()`. See [Messaging](./index.md)
 for the classes in each SDK.
 
@@ -59,11 +60,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsPublishRequest;
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
     bus.publish_with("build.api", json!({"status": "complete"}), EventsPublishRequest::new().source("builder"))?;
     let page = bus.poll(&subscription)?;
@@ -93,7 +94,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -124,7 +125,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("build.*");
   bus.publish("build.api", Map.of("status", "complete"), new EventsPublishRequest().withSource("builder"));
   var page = bus.poll(subscription);
@@ -203,11 +204,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsInboxRequest, EventsPublishRequest};
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     bus.publish_with("inbox.worker", json!({"task": "lint"}), EventsPublishRequest::new().source("coordinator"))?;
     for event in bus.inbox_with("worker", EventsInboxRequest::new().unread_only(true))? {
         println!("{:?}: {:?}", event.topic, event.payload);
@@ -237,7 +238,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	must(bus.PublishWith("inbox.worker", map[string]any{"task": "lint"}, types.EventsPublishRequest{Source: new("coordinator")}))
@@ -269,7 +270,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   bus.publish("inbox.worker", Map.of("task", "lint"), new EventsPublishRequest().withSource("coordinator"));
   for (var message : bus.inbox("worker", new EventsInboxRequest().withUnreadOnly(true))) {
     System.out.println(message.getTopic() + ": " + message.getPayload());
@@ -329,11 +330,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsPollRequest, EventsPublishRequest};
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
     bus.publish_with("build.ui", json!({"ok": true}), EventsPublishRequest::new().source("ci"))?;
     // Wait up to one second for matching events.
@@ -367,7 +368,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -408,7 +409,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("build.*");
   bus.publish("build.ui", Map.of("ok", true), new EventsPublishRequest().withSource("ci"));
 
@@ -483,11 +484,11 @@ mailbox.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsMailboxSendRequest, MessageClass, OverflowPolicy};
-use ish_harness::Mailbox;
+use ish_harness::{Mailbox, MailboxOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let mailbox = Mailbox::new().max_queue_messages(100).overflow_policy(OverflowPolicy::REJECT);
+    let mailbox = Mailbox::new(MailboxOptions::new().max_queue_messages(100).overflow_policy(OverflowPolicy::REJECT))?;
     mailbox.send_with(
         "build.api",
         json!({"step": "lint"}),
@@ -521,7 +522,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mailbox := &ish.Mailbox{MaxQueueMessages: new(100), OverflowPolicy: new(types.OverflowPolicyReject)}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{MaxQueueMessages: new(100), OverflowPolicy: new(types.OverflowPolicyReject)}))
 	defer mailbox.Close()
 
 	must(mailbox.SendWith("build.api", map[string]any{"step": "lint"},
@@ -538,7 +539,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var mailbox = new Mailbox { MaxQueueMessages = 100, OverflowPolicy = "Reject" };
+using var mailbox = new Mailbox(maxQueueMessages: 100, overflowPolicy: "Reject");
 mailbox.Send("build.api", new { step = "lint" }, messageClass: "OrdinaryNotifications");
 var message = mailbox.Pop();
 Console.WriteLine($"{message?.Topic} {message?.Payload}");
@@ -552,7 +553,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var mailbox = new Mailbox().withMaxQueueMessages(100).withOverflowPolicy(OverflowPolicy.REJECT)) {
+try (var mailbox = new Mailbox(new MailboxOptions().withMaxQueueMessages(100).withOverflowPolicy(OverflowPolicy.REJECT))) {
   mailbox.send("build.api", Map.of("step", "lint"),
       new EventsMailboxSendRequest().withMessageClass(MessageClass.ORDINARY_NOTIFICATIONS));
   var message = mailbox.pop();
@@ -612,11 +613,11 @@ mailbox.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsDurableMailboxClaimRequest;
-use ish_harness::Mailbox;
+use ish_harness::{Mailbox, MailboxOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let mailbox = Mailbox::new().path("./mailbox.db");
+    let mailbox = Mailbox::new(MailboxOptions::new().path("./mailbox.db"))?;
     mailbox.send("job.lint", json!({"repo": "api"}))?;
 
     if let Some(claim) = mailbox.claim_with(EventsDurableMailboxClaimRequest::new().lease_seconds(30.0))? {
@@ -648,7 +649,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mailbox := &ish.Mailbox{Path: new("./mailbox.db")}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{Path: new("./mailbox.db")}))
 	defer mailbox.Close()
 
 	must(mailbox.Send("job.lint", map[string]any{"repo": "api"}))
@@ -666,7 +667,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var mailbox = new Mailbox { Path = "./mailbox.db" };
+using var mailbox = new Mailbox(path: "./mailbox.db");
 mailbox.Send("job.lint", new { repo = "api" });
 
 var claim = mailbox.Claim(leaseSeconds: 30);
@@ -685,7 +686,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var mailbox = new Mailbox().withPath("./mailbox.db")) {
+try (var mailbox = new Mailbox(new MailboxOptions().withPath("./mailbox.db"))) {
   mailbox.send("job.lint", Map.of("repo", "api"));
 
   var claim = mailbox.claim(new EventsDurableMailboxClaimRequest().withLeaseSeconds(30.0));

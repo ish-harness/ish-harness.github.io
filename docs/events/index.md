@@ -71,11 +71,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsPublishRequest;
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
     bus.publish_with("build.api", json!({"status": "complete"}), EventsPublishRequest::new().source("builder"))?;
     let page = bus.poll(&subscription)?;
@@ -105,7 +105,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -136,7 +136,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("build.*");
   bus.publish("build.api", Map.of("status", "complete"), new EventsPublishRequest().withSource("builder"));
   var page = bus.poll(subscription);

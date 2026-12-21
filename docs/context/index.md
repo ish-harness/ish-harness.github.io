@@ -48,11 +48,11 @@ console.log(entry?.value, "rev:", revision);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::Context;
+use ish_harness::{Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     let stored = context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("coordinator"))?;
     let entry = context.get("case_status")?;
     println!("{:?} rev: {:?}", entry.map(|e| e.value), stored.revision);
@@ -81,7 +81,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	set := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
 	entry := must(context.Get("case_status"))
 	fmt.Println(entry.Value, "rev:", set.Revision)
@@ -109,7 +109,7 @@ import io.github.ishharness.types.*;
 
 public final class ContextBasics {
   public static void main(String[] args) throws Exception {
-    var context = new Context();
+    var context = new Context(new ContextOptions());
     var set = context.set("case_status", "under_review", new ContextSetRequest().withAuthor("coordinator"));
     var entry = context.get("case_status");
     System.out.println(entry.getValue() + " rev: " + set.getRevision());
@@ -164,12 +164,12 @@ context.set("case_status", { state: "under_review" });
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Context, Persistence};
+use ish_harness::{Context, ContextOptions, Persistence, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let state = Persistence::new().path("./agent-state.sqlite3");
-    let context = Context::new().persistence(&state).namespace("tenant-42");
+    let state = Persistence::new(PersistenceOptions::new().path("./agent-state.sqlite3"))?;
+    let context = Context::new(ContextOptions::new().persistence(&state).namespace("tenant-42"))?;
     context.set("case_status", json!({ "state": "under_review" }))?;
     Ok(())
 }
@@ -193,8 +193,8 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	state := &ish.Persistence{Path: "./agent-state.sqlite3"}
-	context := &ish.Context{Persistence: state, Namespace: new("tenant-42")}
+	state := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./agent-state.sqlite3"}))
+	context := must(ish.NewContext(ish.ContextOptions{Persistence: state, Namespace: new("tenant-42")}))
 	must(context.Set("case_status", map[string]any{"state": "under_review"}))
 }
 ```
@@ -205,8 +205,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var state = new Persistence { Path = "./agent-state.sqlite3" };
-var context = new Context { Persistence = state, Namespace = "tenant-42" };
+var state = new Persistence(path: "./agent-state.sqlite3");
+var context = new Context(persistence: state, @namespace: "tenant-42");
 context.Set("case_status", new { state = "under_review" });
 ```
 
@@ -219,8 +219,8 @@ import java.util.Map;
 
 public final class DurableContext {
   public static void main(String[] args) throws Exception {
-    var state = new Persistence().withPath("./agent-state.sqlite3");
-    var context = new Context().withPersistence(state).withNamespace("tenant-42");
+    var state = new Persistence(new PersistenceOptions().withPath("./agent-state.sqlite3"));
+    var context = new Context(new ContextOptions().withPersistence(state).withNamespace("tenant-42"));
     context.set("case_status", Map.of("state", "under_review"));
   }
 }
@@ -239,9 +239,12 @@ configures the rooted file area. The three `Context` members involved are:
 | `namespace` | The application-level isolation boundary for the entries |
 | `storage_dir` | The rooted file area used by `write_file` and `read_file`; it does not persist values |
 
-In Go and C# the members are `Persistence`, `Namespace`, and `StorageDir`; in
-Java they are set with `withPersistence`, `withNamespace`, and `withStorageDir`;
-in Rust with the `persistence`, `namespace`, and `storage_dir` setters.
+In Go the members are the fields `Persistence`, `Namespace`, and `StorageDir` of
+`ContextOptions`; in C# the named arguments `persistence`, `@namespace`, and
+`storageDir`; in Java they are set with `withPersistence`, `withNamespace`, and
+`withStorageDir` of `ContextOptions`; in Rust with the `persistence`,
+`namespace`, and `storage_dir` setters of `ContextOptions`. The constructor
+creates the context and raises the Rust error if it cannot.
 
 The namespace is an application-level isolation boundary. Recreate the
 `Context` with the same persistence backend and namespace to load its entries

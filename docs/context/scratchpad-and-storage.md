@@ -49,11 +49,11 @@ console.log(context.readFile("summary.txt").content);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::Context;
+use ish_harness::{Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new().storage_dir("./artifacts");
+    let context = Context::new(ContextOptions::new().storage_dir("./artifacts"))?;
 
     context.set_with("q3_revenue", json!(4_200_000), ContextSetRequest::new().author("analyst"))?;
     println!("{:?}", context.get("q3_revenue")?.map(|e| e.value));
@@ -85,7 +85,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	context := &ish.Context{StorageDir: "./artifacts"}
+	context := must(ish.NewContext(ish.ContextOptions{StorageDir: "./artifacts"}))
 
 	must(context.SetWith("q3_revenue", 4_200_000, types.ContextSetRequest{Author: "analyst"}))
 	fmt.Println(must(context.Get("q3_revenue")).Value)
@@ -101,7 +101,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var context = new Context { StorageDir = "./artifacts" };
+var context = new Context(storageDir: "./artifacts");
 
 context.Set("q3_revenue", 4_200_000, author: "analyst");
 Console.WriteLine(context.Get("q3_revenue")?.Value);
@@ -119,7 +119,7 @@ import io.github.ishharness.types.*;
 
 public final class RevenueFiles {
   public static void main(String[] args) throws Exception {
-    var context = new Context().withStorageDir("./artifacts");
+    var context = new Context(new ContextOptions().withStorageDir("./artifacts"));
 
     context.set("q3_revenue", 4_200_000, new ContextSetRequest().withAuthor("analyst"));
     System.out.println(context.get("q3_revenue").getValue());
@@ -173,7 +173,8 @@ confinement (`check_storage_path`) on every `write_file` / `writeFile` /
 
 All six SDKs expose `Context` through the shared Rust context operations as
 a generated class: pass the root as its `storage_dir` member (`StorageDir` in
-Go and C#, `withStorageDir` in Java, `.storage_dir(...)` in Rust). The file
+Go, `.storage_dir(...)` of `ContextOptions` in Rust, `withStorageDir` of
+`ContextOptions` in Java, the `storageDir` argument in C#). The file
 methods take the file name (and, for writes, the content) as positional
 parameters. `check_storage_path(filename)` runs the same check without reading
 or writing, and returns the resolved path.
@@ -226,11 +227,11 @@ console.log(nodeA.get("phase").value); // test
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ScratchpadSetRequest;
-use ish_harness::Scratchpad;
+use ish_harness::{Scratchpad, ScratchpadOptions};
 
 fn main() -> Result<(), Error> {
-    let node_a = Scratchpad::new().node_id("node-a");
-    let node_b = Scratchpad::new().node_id("node-b");
+    let node_a = Scratchpad::new(ScratchpadOptions::new().node_id("node-a"))?;
+    let node_b = Scratchpad::new(ScratchpadOptions::new().node_id("node-b"))?;
 
     node_a.set_with("phase", "build", ScratchpadSetRequest::new().timestamp(100.0))?;
     node_b.set_with("phase", "test", ScratchpadSetRequest::new().timestamp(105.0))?;
@@ -268,8 +269,8 @@ func check(err error) {
 }
 
 func main() {
-	nodeA := &ish.Scratchpad{NodeID: "node-a"}
-	nodeB := &ish.Scratchpad{NodeID: "node-b"}
+	nodeA := must(ish.NewScratchpad(ish.ScratchpadOptions{NodeID: "node-a"}))
+	nodeB := must(ish.NewScratchpad(ish.ScratchpadOptions{NodeID: "node-b"}))
 
 	check(nodeA.SetWith("phase", "build", types.ScratchpadSetRequest{Timestamp: new(100.0)}))
 	check(nodeB.SetWith("phase", "test", types.ScratchpadSetRequest{Timestamp: new(105.0)}))
@@ -285,8 +286,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var nodeA = new Scratchpad { NodeId = "node-a" };
-var nodeB = new Scratchpad { NodeId = "node-b" };
+var nodeA = new Scratchpad(nodeId: "node-a");
+var nodeB = new Scratchpad(nodeId: "node-b");
 
 nodeA.Set("phase", "build", timestamp: 100.0);
 nodeB.Set("phase", "test", timestamp: 105.0);
@@ -304,8 +305,8 @@ import io.github.ishharness.types.*;
 
 public final class WorkerUpdates {
   public static void main(String[] args) throws Exception {
-    var nodeA = new Scratchpad().withNodeId("node-a");
-    var nodeB = new Scratchpad().withNodeId("node-b");
+    var nodeA = new Scratchpad(new ScratchpadOptions().withNodeId("node-a"));
+    var nodeB = new Scratchpad(new ScratchpadOptions().withNodeId("node-b"));
 
     nodeA.set("phase", "build", new ScratchpadSetRequest().withTimestamp(100.0));
     nodeB.set("phase", "test", new ScratchpadSetRequest().withTimestamp(105.0));

@@ -350,6 +350,9 @@ System.out.println(stream.result().getContent());
 
 `AgentRunResponse` is the result of `run` and of `AgentStream.result()`; its
 members are listed in [Agents](../primitives/agents#results-checkpoints).
+A run you cancel with a `Cancellation` returns a result whose `stop_reason` is
+`cancelled`; it does not raise. Use an `AgentSession` for a long-lived,
+cancellable conversation (see [events and sessions](../ui/events-and-sessions)).
 `AgentStream` is iterable in every SDK, and also has `next()` for one event at
 a time, `demand(n)` to request more events, `result()` (which fails with
 `stream_not_finished` before the last event), and `close()` to stop the run

@@ -90,7 +90,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Metrics};
 
 fn main() -> Result<(), Error> {
-    let metrics = Metrics::new();
+    let metrics = Metrics::new()?;
     let agent = Agent::new()
         .name("profiled_assistant")
         .model("openai:gpt-4o-mini")
@@ -122,7 +122,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	metrics := &ish.Metrics{}
+	metrics := must(ish.NewMetrics())
 	agent := ish.Agent{
 		Name:               new("profiled_assistant"),
 		Model:              "openai:gpt-4o-mini",
@@ -464,14 +464,14 @@ console.log(agent.run("Analyze Q4 performance and save key metrics.").content);
 {/* ish:no-run: exports spans to a Langfuse server and needs its credentials */}
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, OtelExporter};
+use ish_harness::{Agent, OtelExporter, OtelExporterOptions};
 
 fn main() -> Result<(), Error> {
-    let traces = OtelExporter::new()
+    let traces = OtelExporter::new(OtelExporterOptions::new()
         .preset("langfuse")
         .service_name("finance-workflow")
         .trace_export_data("digest")
-        .genai(true);
+        .genai(true))?;
     let agent = Agent::new()
         .name("financial_analyst")
         .model("openai:gpt-4o")
@@ -503,7 +503,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := &ish.OtelExporter{Preset: "langfuse", ServiceName: "finance-workflow", TraceExportData: "digest", Genai: true}
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{Preset: "langfuse", ServiceName: "finance-workflow", TraceExportData: "digest", Genai: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o",
@@ -520,13 +520,11 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var traces = new OtelExporter
-{
-    Preset = "langfuse",
-    ServiceName = "finance-workflow",
-    TraceExportData = "digest",
-    Genai = true,
-};
+var traces = new OtelExporter(
+    preset: "langfuse",
+    serviceName: "finance-workflow",
+    traceExportData: "digest",
+    genai: true);
 var agent = new Agent
 {
     Name = "financial_analyst",
@@ -546,11 +544,11 @@ import java.util.List;
 
 public final class LangfuseExport {
     public static void main(String[] argv) throws Exception {
-        var traces = new OtelExporter()
+        var traces = new OtelExporter(new OtelExporterOptions()
             .withPreset("langfuse")
             .withServiceName("finance-workflow")
             .withTraceExportData("digest")
-            .withGenai(true);
+            .withGenai(true));
         var agent = new Agent()
             .withName("financial_analyst")
             .withModel("openai:gpt-4o")
@@ -607,13 +605,13 @@ console.log(traces.exportedSpans());
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, OtelExporter};
+use ish_harness::{Agent, OtelExporter, OtelExporterOptions};
 
 fn main() -> Result<(), Error> {
-    let traces = OtelExporter::new()
+    let traces = OtelExporter::new(OtelExporterOptions::new()
         .service_name("finance-workflow")
         .trace_export_data("digest")
-        .export_to_memory(true);
+        .export_to_memory(true))?;
     let agent = Agent::new()
         .name("financial_analyst")
         .model("openai:gpt-4o-mini")
@@ -645,7 +643,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := &ish.OtelExporter{ServiceName: "finance-workflow", TraceExportData: "digest", ExportToMemory: true}
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "finance-workflow", TraceExportData: "digest", ExportToMemory: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o-mini",
@@ -662,12 +660,10 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var traces = new OtelExporter
-{
-    ServiceName = "finance-workflow",
-    TraceExportData = "digest",
-    ExportToMemory = true,
-};
+var traces = new OtelExporter(
+    serviceName: "finance-workflow",
+    traceExportData: "digest",
+    exportToMemory: true);
 var agent = new Agent
 {
     Name = "financial_analyst",
@@ -687,10 +683,10 @@ import java.util.List;
 
 public final class InMemorySpans {
     public static void main(String[] argv) throws Exception {
-        var traces = new OtelExporter()
+        var traces = new OtelExporter(new OtelExporterOptions()
             .withServiceName("finance-workflow")
             .withTraceExportData("digest")
-            .withExportToMemory(true);
+            .withExportToMemory(true));
         var agent = new Agent()
             .withName("financial_analyst")
             .withModel("openai:gpt-4o-mini")

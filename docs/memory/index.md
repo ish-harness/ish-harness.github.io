@@ -52,10 +52,10 @@ console.log(mem.get("deployment_review", { scope: "agent" }));
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{MemoryGetRequest, MemoryStoreRequest};
-use ish_harness::Memory;
+use ish_harness::{Memory, MemoryOptions};
 
 fn main() -> Result<(), Error> {
-    let mem = Memory::new();
+    let mem = Memory::new(MemoryOptions::new())?;
     mem.store_with("deployment_review", "Check migrations before rollout", MemoryStoreRequest::new().scope("agent"))?;
     println!("{:?}", mem.get_with("deployment_review", MemoryGetRequest::new().scope("agent"))?);
     Ok(())
@@ -89,7 +89,7 @@ func check(err error) {
 }
 
 func main() {
-	mem := &ish.Memory{}
+	mem := must(ish.NewMemory(ish.MemoryOptions{}))
 	check(mem.StoreWith("deployment_review", "Check migrations before rollout", types.MemoryStoreRequest{Scope: new("agent")}))
 	fmt.Println(must(mem.GetWith("deployment_review", types.MemoryGetRequest{Scope: "agent"})))
 }
@@ -115,7 +115,7 @@ import io.github.ishharness.types.*;
 
 public final class MemoryBasics {
   public static void main(String[] args) throws Exception {
-    var mem = new Memory();
+    var mem = new Memory(new MemoryOptions());
     mem.store("deployment_review", "Check migrations before rollout", new MemoryStoreRequest().withScope("agent"));
     System.out.println(mem.get("deployment_review", new MemoryGetRequest().withScope("agent")));
   }
@@ -159,11 +159,11 @@ memory.store("deployment_review", "Check migrations before rollout");
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Memory, Persistence};
+use ish_harness::{Memory, MemoryOptions, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let store = Persistence::new().path("./data/agent-state.sqlite3");
-    let memory = Memory::new().persistence(&store).namespace("deployment-reviewer").default_scope("agent");
+    let store = Persistence::new(PersistenceOptions::new().path("./data/agent-state.sqlite3"))?;
+    let memory = Memory::new(MemoryOptions::new().persistence(&store).namespace("deployment-reviewer").default_scope("agent"))?;
     memory.store("deployment_review", "Check migrations before rollout")?;
     Ok(())
 }
@@ -193,8 +193,8 @@ func check(err error) {
 }
 
 func main() {
-	store := &ish.Persistence{Path: "./data/agent-state.sqlite3"}
-	memory := &ish.Memory{Persistence: store, Namespace: new("deployment-reviewer"), DefaultScope: new("agent")}
+	store := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/agent-state.sqlite3"}))
+	memory := must(ish.NewMemory(ish.MemoryOptions{Persistence: store, Namespace: new("deployment-reviewer"), DefaultScope: new("agent")}))
 	check(memory.Store("deployment_review", "Check migrations before rollout"))
 }
 ```
@@ -205,8 +205,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var store = new Persistence { Path = "./data/agent-state.sqlite3" };
-var memory = new Memory { Persistence = store, Namespace = "deployment-reviewer", DefaultScope = "agent" };
+var store = new Persistence(path: "./data/agent-state.sqlite3");
+var memory = new Memory(persistence: store, @namespace: "deployment-reviewer", defaultScope: "agent");
 memory.Store("deployment_review", "Check migrations before rollout");
 ```
 
@@ -218,8 +218,8 @@ import io.github.ishharness.*;
 
 public final class DurableMemory {
   public static void main(String[] args) throws Exception {
-    var store = new Persistence().withPath("./data/agent-state.sqlite3");
-    var memory = new Memory().withPersistence(store).withNamespace("deployment-reviewer").withDefaultScope("agent");
+    var store = new Persistence(new PersistenceOptions().withPath("./data/agent-state.sqlite3"));
+    var memory = new Memory(new MemoryOptions().withPersistence(store).withNamespace("deployment-reviewer").withDefaultScope("agent"));
     memory.store("deployment_review", "Check migrations before rollout");
   }
 }
@@ -242,8 +242,12 @@ is not required by the store.
 
 In every SDK the durable store is built from the same three members:
 `persistence` (the `Persistence` object), `namespace` and `default_scope`
-(`Persistence`, `Namespace`, `DefaultScope` in Go and C#; `withPersistence`,
-`withNamespace`, `withDefaultScope` in Java). Pass the same `Persistence`
+(fields `Persistence`, `Namespace`, `DefaultScope` of `MemoryOptions` in Go,
+`.persistence()`, `.namespace()`, `.default_scope()` of `MemoryOptions` in Rust,
+`withPersistence`, `withNamespace`, `withDefaultScope` of `MemoryOptions` in
+Java, and the named arguments `persistence`, `@namespace`, `defaultScope` in
+C#). The constructor creates the memory and raises the Rust error if it cannot.
+Pass the same `Persistence`
 object as the agent's `persistence` member to save conversation messages in the
 same database.
 

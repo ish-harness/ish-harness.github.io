@@ -11,8 +11,8 @@ import TabItem from '@theme/TabItem';
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.2.0`) across Python, TypeScript, Go, C#, Java, and Rust.
-- **Standalone tools (optional):** [`ish-code`](./ish-code) is a separate Rust coding-agent CLI; `ish-studio` is forthcoming—neither is required to use the SDKs.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.2.1`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Standalone tools (optional):** [`ish code`](./ish-code) is the coding-agent CLI in the `ish` binary; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
 ## Safety before trying production tools
@@ -45,7 +45,7 @@ runtime directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.2.0`. See [Language SDKs](./getting-started/sdks)
+The registry packages are version `0.2.1`. See [Language SDKs](./getting-started/sdks)
 for install commands and pins. Moving from a `0.1.x` release? The
 [migration guide](./migration) maps every removed name to its replacement.
 
@@ -395,10 +395,10 @@ console.log(`Saved messages: ${saved.length}`);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::AgentRunRequest;
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("agent-state.sqlite");
+    let persistence = Persistence::new(PersistenceOptions::new().path("agent-state.sqlite"))?;
     let agent = Agent::new().name("assistant").model("openai:gpt-4o-mini").persistence(&persistence);
 
     let answer = agent.run_with("Check order 42.", AgentRunRequest::new().session_id("customer-42"))?;
@@ -430,7 +430,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "agent-state.sqlite"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "agent-state.sqlite"}))
 	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o-mini", Persistence: persistence}
 
 	answer := must(agent.RunWith("Check order 42.", types.AgentRunRequest{SessionID: new("customer-42")}))
@@ -446,7 +446,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "agent-state.sqlite" };
+var persistence = new Persistence(path: "agent-state.sqlite");
 var agent = new Agent { Name = "assistant", Model = "openai:gpt-4o-mini", Persistence = persistence };
 
 var answer = agent.Run("Check order 42.", sessionId: "customer-42");
@@ -461,11 +461,12 @@ Console.WriteLine($"Saved messages: {saved.Count}");
 ```java
 import io.github.ishharness.Agent;
 import io.github.ishharness.Persistence;
+import io.github.ishharness.PersistenceOptions;
 import io.github.ishharness.types.AgentRunRequest;
 
 public final class History {
   public static void main(String[] args) throws Exception {
-    var persistence = new Persistence().withPath("agent-state.sqlite");
+    var persistence = new Persistence(new PersistenceOptions().withPath("agent-state.sqlite"));
     var agent = new Agent().withName("assistant").withModel("openai:gpt-4o-mini").withPersistence(persistence);
 
     var answer = agent.run("Check order 42.", new AgentRunRequest().withSessionId("customer-42"));
@@ -545,21 +546,21 @@ console.log(memoryAgain.get("preferred_style"));
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Context, Memory, Persistence};
+use ish_harness::{Context, Memory, Persistence, ContextOptions, MemoryOptions, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("agent-state.sqlite");
+    let persistence = Persistence::new(PersistenceOptions::new().path("agent-state.sqlite"))?;
 
-    let context = Context::new().persistence(&persistence).namespace("project-17");
+    let context = Context::new(ContextOptions::new().persistence(&persistence).namespace("project-17"))?;
     context.set("ticket", json!({"status": "open"}))?;
 
-    let memory = Memory::new().persistence(&persistence).namespace("assistant-17");
+    let memory = Memory::new(MemoryOptions::new().persistence(&persistence).namespace("assistant-17"))?;
     memory.store("preferred_style", "concise")?;
 
     // In a later process, recreate the objects with the same backend and namespaces.
-    let context_again = Context::new().persistence(&persistence).namespace("project-17");
-    let memory_again = Memory::new().persistence(&persistence).namespace("assistant-17");
+    let context_again = Context::new(ContextOptions::new().persistence(&persistence).namespace("project-17"))?;
+    let memory_again = Memory::new(MemoryOptions::new().persistence(&persistence).namespace("assistant-17"))?;
     println!("{:?}", context_again.get("ticket")?.map(|entry| entry.value));
     println!("{:?}", memory_again.get("preferred_style")?);
     Ok(())
@@ -592,17 +593,17 @@ func check(err error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "agent-state.sqlite"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "agent-state.sqlite"}))
 
-	context := &ish.Context{Persistence: persistence, Namespace: new("project-17")}
+	context := must(ish.NewContext(ish.ContextOptions{Persistence: persistence, Namespace: new("project-17")}))
 	must(context.Set("ticket", map[string]any{"status": "open"}))
 
-	memory := &ish.Memory{Persistence: persistence, Namespace: new("assistant-17")}
+	memory := must(ish.NewMemory(ish.MemoryOptions{Persistence: persistence, Namespace: new("assistant-17")}))
 	check(memory.Store("preferred_style", "concise"))
 
 	// In a later process, recreate the objects with the same backend and namespaces.
-	contextAgain := &ish.Context{Persistence: persistence, Namespace: new("project-17")}
-	memoryAgain := &ish.Memory{Persistence: persistence, Namespace: new("assistant-17")}
+	contextAgain := must(ish.NewContext(ish.ContextOptions{Persistence: persistence, Namespace: new("project-17")}))
+	memoryAgain := must(ish.NewMemory(ish.MemoryOptions{Persistence: persistence, Namespace: new("assistant-17")}))
 	fmt.Println(must(contextAgain.Get("ticket")).Value)
 	fmt.Println(must(memoryAgain.Get("preferred_style")))
 }
@@ -614,17 +615,17 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "agent-state.sqlite" };
+var persistence = new Persistence(path: "agent-state.sqlite");
 
-var context = new Context { Persistence = persistence, Namespace = "project-17" };
+var context = new Context(persistence: persistence, @namespace: "project-17");
 context.Set("ticket", new { status = "open" });
 
-var memory = new Memory { Persistence = persistence, Namespace = "assistant-17" };
+var memory = new Memory(persistence: persistence, @namespace: "assistant-17");
 memory.Store("preferred_style", "concise");
 
 // In a later process, recreate the objects with the same backend and namespaces.
-var contextAgain = new Context { Persistence = persistence, Namespace = "project-17" };
-var memoryAgain = new Memory { Persistence = persistence, Namespace = "assistant-17" };
+var contextAgain = new Context(persistence: persistence, @namespace: "project-17");
+var memoryAgain = new Memory(persistence: persistence, @namespace: "assistant-17");
 Console.WriteLine(contextAgain.Get("ticket")?.Value);
 Console.WriteLine(memoryAgain.Get("preferred_style"));
 ```
@@ -634,23 +635,26 @@ Console.WriteLine(memoryAgain.Get("preferred_style"));
 
 ```java
 import io.github.ishharness.Context;
+import io.github.ishharness.ContextOptions;
 import io.github.ishharness.Memory;
+import io.github.ishharness.MemoryOptions;
 import io.github.ishharness.Persistence;
+import io.github.ishharness.PersistenceOptions;
 import java.util.Map;
 
 public final class SavedState {
   public static void main(String[] args) throws Exception {
-    var persistence = new Persistence().withPath("agent-state.sqlite");
+    var persistence = new Persistence(new PersistenceOptions().withPath("agent-state.sqlite"));
 
-    var context = new Context().withPersistence(persistence).withNamespace("project-17");
+    var context = new Context(new ContextOptions().withPersistence(persistence).withNamespace("project-17"));
     context.set("ticket", Map.of("status", "open"));
 
-    var memory = new Memory().withPersistence(persistence).withNamespace("assistant-17");
+    var memory = new Memory(new MemoryOptions().withPersistence(persistence).withNamespace("assistant-17"));
     memory.store("preferred_style", "concise");
 
     // In a later process, recreate the objects with the same backend and namespaces.
-    var contextAgain = new Context().withPersistence(persistence).withNamespace("project-17");
-    var memoryAgain = new Memory().withPersistence(persistence).withNamespace("assistant-17");
+    var contextAgain = new Context(new ContextOptions().withPersistence(persistence).withNamespace("project-17"));
+    var memoryAgain = new Memory(new MemoryOptions().withPersistence(persistence).withNamespace("assistant-17"));
     System.out.println(contextAgain.get("ticket").getValue());
     System.out.println(memoryAgain.get("preferred_style"));
   }
@@ -754,7 +758,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, Graph, Workflow};
+use ish_harness::{Cancellation, Graph, Workflow, GraphOptions, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -763,7 +767,7 @@ fn main() -> Result<(), Error> {
     let calls = Arc::new(AtomicUsize::new(0));
     let (load_calls, double_calls) = (calls.clone(), calls.clone());
 
-    let graph = Graph::new().entry("load");
+    let graph = Graph::new(GraphOptions::new().entry("load"))?;
     graph.add_node("load", move |state: Args, _: Cancellation| {
         load_calls.fetch_add(1, Ordering::SeqCst);
         Ok(json!({"value": state["value"].as_i64().unwrap_or_default() + 1}))
@@ -775,9 +779,9 @@ fn main() -> Result<(), Error> {
     graph.add_edge("load", "double")?;
     graph.add_edge("double", "END")?;
 
-    let first = Workflow::new("order-42").path("workflow-state.sqlite").run_graph(&graph, json!({"value": 20}))?;
+    let first = Workflow::new("order-42", WorkflowOptions::new().path("workflow-state.sqlite"))?.run_graph(&graph, json!({"value": 20}))?;
     let calls_before_replay = calls.load(Ordering::SeqCst);
-    let resumed = Workflow::new("order-42").path("workflow-state.sqlite").run_graph(&graph, json!({"value": 20}))?;
+    let resumed = Workflow::new("order-42", WorkflowOptions::new().path("workflow-state.sqlite"))?.run_graph(&graph, json!({"value": 20}))?;
     println!("{:?}", first.state);
     println!("{:?}", resumed.state);
     println!("Callbacks during replay: {}", calls.load(Ordering::SeqCst) - calls_before_replay);
@@ -819,15 +823,15 @@ func double(state map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	graph := &ish.Graph{Entry: new("load")}
+	graph := must(ish.NewGraph(ish.GraphOptions{Entry: new("load")}))
 	must(graph.AddNode("load", load))
 	must(graph.AddNode("double", double))
 	must(graph.AddEdge("load", "double"))
 	must(graph.AddEdge("double", "END"))
 
-	first := must((&ish.Workflow{WorkflowID: "order-42", Path: "workflow-state.sqlite"}).RunGraph(graph, map[string]any{"value": 20}))
+	first := must(must(ish.NewWorkflow("order-42", ish.WorkflowOptions{Path: "workflow-state.sqlite"})).RunGraph(graph, map[string]any{"value": 20}))
 	callsBeforeReplay := calls
-	resumed := must((&ish.Workflow{WorkflowID: "order-42", Path: "workflow-state.sqlite"}).RunGraph(graph, map[string]any{"value": 20}))
+	resumed := must(must(ish.NewWorkflow("order-42", ish.WorkflowOptions{Path: "workflow-state.sqlite"})).RunGraph(graph, map[string]any{"value": 20}))
 	fmt.Println(first.State)
 	fmt.Println(resumed.State)
 	fmt.Printf("Callbacks during replay: %d\n", calls-callsBeforeReplay)
@@ -841,7 +845,7 @@ func main() {
 using Ish.Harness;
 
 var calls = 0;
-var graph = new Graph { Entry = "load" };
+var graph = new Graph(entry: "load");
 graph.AddNode("load", (state, c) =>
 {
     calls++;
@@ -855,9 +859,9 @@ graph.AddNode("double", (state, c) =>
 graph.AddEdge("load", "double");
 graph.AddEdge("double", "END");
 
-var first = new Workflow("order-42") { Path = "workflow-state.sqlite" }.RunGraph(graph, new { value = 20 });
+var first = new Workflow("order-42", path: "workflow-state.sqlite").RunGraph(graph, new { value = 20 });
 var callsBeforeReplay = calls;
-var resumed = new Workflow("order-42") { Path = "workflow-state.sqlite" }.RunGraph(graph, new { value = 20 });
+var resumed = new Workflow("order-42", path: "workflow-state.sqlite").RunGraph(graph, new { value = 20 });
 Console.WriteLine(first.State);
 Console.WriteLine(resumed.State);
 Console.WriteLine($"Callbacks during replay: {calls - callsBeforeReplay}");
@@ -868,14 +872,16 @@ Console.WriteLine($"Callbacks during replay: {calls - callsBeforeReplay}");
 
 ```java
 import io.github.ishharness.Graph;
+import io.github.ishharness.GraphOptions;
 import io.github.ishharness.Workflow;
+import io.github.ishharness.WorkflowOptions;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Replay {
   public static void main(String[] args) throws Exception {
     var calls = new AtomicInteger();
-    var graph = new Graph().withEntry("load");
+    var graph = new Graph(new GraphOptions().withEntry("load"));
     graph.addNode("load", (state, c) -> {
       calls.incrementAndGet();
       return Map.of("value", state.get("value").asLong() + 1);
@@ -887,9 +893,9 @@ public final class Replay {
     graph.addEdge("load", "double");
     graph.addEdge("double", "END");
 
-    var first = new Workflow("order-42").withPath("workflow-state.sqlite").runGraph(graph, Map.of("value", 20));
+    var first = new Workflow("order-42", new WorkflowOptions().withPath("workflow-state.sqlite")).runGraph(graph, Map.of("value", 20));
     int callsBeforeReplay = calls.get();
-    var resumed = new Workflow("order-42").withPath("workflow-state.sqlite").runGraph(graph, Map.of("value", 20));
+    var resumed = new Workflow("order-42", new WorkflowOptions().withPath("workflow-state.sqlite")).runGraph(graph, Map.of("value", 20));
     System.out.println(first.getState());
     System.out.println(resumed.getState());
     System.out.println("Callbacks during replay: " + (calls.get() - callsBeforeReplay));
@@ -922,8 +928,8 @@ or create tables for you.
 
 ## Names across languages
 
-The following names are the 0.2.0 public surface of each SDK. All six SDKs have
-one shape: every class is a value built from its members, required values are
+The following names are the 0.2.1 public surface of each SDK. All six SDKs have
+one shape: every class is built eagerly by its constructor, required values are
 positional, and optional values are named. They differ only in casing and in
 how an optional value is written.
 
@@ -932,20 +938,20 @@ how an optional value is written.
 | Agent | `Agent(name=..., model="openai:gpt-4o-mini", tools=[...]).run(prompt)` (`run_async` for the async form) | `new Agent({ name, model, tools }).run(prompt)` (`runAsync`) | `Agent::new().name(..).model(..).tools([..]).run(prompt)?` (`run_async`) |
 | Per-run option | `agent.run(prompt, session_id="case-42")` | `agent.run(prompt, { session_id: "case-42" })` | `agent.run_with(prompt, AgentRunRequest::new().session_id("case-42"))?` |
 | Tool | `Tool("add_one", description, "value: integer", fn)` in `Agent(tools=[...])` | `new Tool("add_one", description, "value: integer", fn)` in `tools` | `Tool::new("add_one", description, "value: integer", f)` in `.tools([..])` |
-| Working context | `Context(persistence=persistence, namespace="project-17")` | `new Context({ persistence, namespace: "project-17" })` | `Context::new().persistence(&persistence).namespace("project-17")` |
+| Working context | `Context(persistence=persistence, namespace="project-17")` | `new Context({ persistence, namespace: "project-17" })` | `Context::new(ContextOptions::new().persistence(&persistence).namespace("project-17"))?` |
 | Long-term memory write | `memory.store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")?` |
-| Persistence | `Persistence(path="agent-state.sqlite")` | `new Persistence({ path: "agent-state.sqlite" })` | `Persistence::new().path("agent-state.sqlite")` |
-| Durable workflow | `Workflow("order-42", path=...).run_graph(graph, state)` | `new Workflow("order-42", { path }).runGraph(graph, state)` | `Workflow::new("order-42").path(..).run_graph(&graph, state)?` |
+| Persistence | `Persistence(path="agent-state.sqlite")` | `new Persistence({ path: "agent-state.sqlite" })` | `Persistence::new(PersistenceOptions::new().path("agent-state.sqlite"))?` |
+| Durable workflow | `Workflow("order-42", path=...).run_graph(graph, state)` | `new Workflow("order-42", { path }).runGraph(graph, state)` | `Workflow::new("order-42", WorkflowOptions::new().path(..))?.run_graph(&graph, state)?` |
 
 | Capability | Go | C# | Java |
 | --- | --- | --- | --- |
 | Agent | `ish.Agent{Name: ..., Model: "openai:gpt-4o-mini", Tools: ...}.Run(prompt)` (`RunAsync(prompt).Wait()` for the async form) | `new Agent { Name = ..., Model = ..., Tools = [...] }.Run(prompt)` (`await RunAsync`) | `new Agent().withName(...).withModel(...).withTools(List.of(...)).run(prompt)` (`runAsync` returns a `CompletableFuture`) |
 | Per-run option | `agent.RunWith(prompt, types.AgentRunRequest{SessionID: new("case-42")})` | `agent.Run(prompt, sessionId: "case-42")` | `agent.run(prompt, new AgentRunRequest().withSessionId("case-42"))` |
 | Tool | `ish.Tool{Name: "add_one", Description: ..., Parameters: "value: integer", Function: fn}` in `ish.Agent{Tools: ...}` | `new Tool("add_one", description, "value: integer", Fn)` in `Tools = [...]` | `new Tool("add_one", description, "value: integer", Cls::fn)` in `withTools(List.of(...))` |
-| Working context | `&ish.Context{Persistence: persistence, Namespace: new("project-17")}` | `new Context { Persistence = persistence, Namespace = "project-17" }` | `new Context().withPersistence(persistence).withNamespace("project-17")` |
+| Working context | `must(ish.NewContext(ish.ContextOptions{Persistence: persistence, Namespace: new("project-17")}))` | `new Context(persistence: persistence, @namespace: "project-17")` | `new Context(new ContextOptions().withPersistence(persistence).withNamespace("project-17"))` |
 | Long-term memory write | `memory.Store("preferred_style", "concise")` | `memory.Store("preferred_style", "concise")` | `memory.store("preferred_style", "concise")` |
-| Persistence | `&ish.Persistence{Path: "agent-state.sqlite"}` | `new Persistence { Path = "agent-state.sqlite" }` | `new Persistence().withPath("agent-state.sqlite")` |
-| Durable workflow | `(&ish.Workflow{WorkflowID: "order-42", Path: ...}).RunGraph(graph, state)` | `new Workflow("order-42") { Path = ... }.RunGraph(graph, state)` | `new Workflow("order-42").withPath(...).runGraph(graph, state)` |
+| Persistence | `must(ish.NewPersistence(ish.PersistenceOptions{Path: "agent-state.sqlite"}))` | `new Persistence(path: "agent-state.sqlite")` | `new Persistence(new PersistenceOptions().withPath("agent-state.sqlite"))` |
+| Durable workflow | `must(ish.NewWorkflow("order-42", ish.WorkflowOptions{Path: ...})).RunGraph(graph, state)` | `new Workflow("order-42", path: ...).RunGraph(graph, state)` | `new Workflow("order-42", new WorkflowOptions().withPath(...)).runGraph(graph, state)` |
 
 Every SDK writes a memory the same way: `store(key, content)`, with the key and
 content as positional arguments in that order. Optional values are named
@@ -956,8 +962,8 @@ extra argument. Java sets members with `withX(...)` and reads them with `getX()`
 Methods return their result directly: `memory.get(key)` returns the saved text,
 not a response object.
 
-How a value is spelled (keyword arguments, object literals, struct literals,
-object initializers), the async model, error wrappers, and cleanup syntax are
+How a value is spelled (keyword arguments, option objects, options structs,
+named arguments), the async model, error wrappers, and cleanup syntax are
 the only differences between the SDKs; the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
 lists them. The [changelog](./changelog) lists names renamed or removed by

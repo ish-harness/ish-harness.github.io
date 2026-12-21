@@ -77,7 +77,7 @@ use ish_harness::types::{SkillsActivateRequest, SkillsPromptRequest, SkillsRegis
 use ish_harness::Skills;
 
 fn main() -> Result<(), Error> {
-    let catalog = Skills::new();
+    let catalog = Skills::new()?;
     let result = catalog.add_search_path("./skills")?;
     println!("Loaded: {:?}", result.loaded);
     println!("Diagnostics: {:?}", result.diagnostics);
@@ -125,7 +125,7 @@ func check(err error) {
 }
 
 func main() {
-	catalog := &ish.Skills{}
+	catalog := must(ish.NewSkills())
 	defer catalog.Close()
 
 	result := must(catalog.AddSearchPath("./skills"))

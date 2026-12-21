@@ -132,7 +132,7 @@ use ish_harness::errors::Error;
 use ish_harness::types::{
     CompareOperator, Condition, ConditionCompare, ConditionalBranch, NodeKind, StateReducer, WorkflowGraphAddNodeRequest,
 };
-use ish_harness::{Cancellation, Graph, Workflow};
+use ish_harness::{Cancellation, Graph, Workflow, GraphOptions, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -151,7 +151,7 @@ fn draft(state: Args, _: Cancellation) -> Result<Value, Error> {
 fn verify(_: Args, _: Cancellation) -> Result<Value, Error> { Ok(json!({"verified": true})) }
 
 fn main() -> Result<(), Error> {
-    let graph = Graph::new().entry("start").max_steps(20);
+    let graph = Graph::new(GraphOptions::new().entry("start").max_steps(20))?;
     graph.add_node("start", load)?;
     graph.add_node("left", left)?;
     graph.add_node("right", right)?;
@@ -175,7 +175,7 @@ fn main() -> Result<(), Error> {
     graph.set_reducer("reports", StateReducer::APPEND)?;
     graph.set_reducer("score", StateReducer::MAX)?;
 
-    let workflow = Workflow::new("review-42").path("./data/review.db");
+    let workflow = Workflow::new("review-42", WorkflowOptions::new().path("./data/review.db"))?;
     let result = workflow.run_graph(&graph, json!({}))?;
     println!("{:?} {:?} {:?}", result.status, result.executed_steps, result.state);
     Ok(())
@@ -235,7 +235,7 @@ func draft(state map[string]any, _ *ish.Cancellation) (any, error) {
 func verify(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"verified": true}, nil }
 
 func main() {
-	graph := &ish.Graph{Entry: new("start"), MaxSteps: new(20)}
+	graph := must(ish.NewGraph(ish.GraphOptions{Entry: new("start"), MaxSteps: new(20)}))
 	must(graph.AddNode("start", load))
 	must(graph.AddNode("left", left))
 	must(graph.AddNode("right", right))
@@ -257,7 +257,7 @@ func main() {
 	check(graph.SetReducer("reports", "append"))
 	check(graph.SetReducer("score", "max"))
 
-	workflow := &ish.Workflow{WorkflowID: "review-42", Path: "./data/review.db"}
+	workflow := must(ish.NewWorkflow("review-42", ish.WorkflowOptions{Path: "./data/review.db"}))
 	result := must(workflow.RunGraph(graph, map[string]any{}))
 	fmt.Println(result.Status, result.ExecutedSteps, result.State)
 }
@@ -280,7 +280,7 @@ static object DoubleItem(JsonObject state, Cancellation c) => (double)state["ite
 static object Draft(JsonObject state, Cancellation c) => new { score = (double)state["score"]! + 0.2 };
 static object Verify(JsonObject state, Cancellation c) => new { verified = true };
 
-var graph = new Graph { Entry = "start", MaxSteps = 20 };
+var graph = new Graph(entry: "start", maxSteps: 20);
 graph.AddNode("start", Load);
 graph.AddNode("left", Left);
 graph.AddNode("right", Right);
@@ -298,7 +298,7 @@ graph.AddBranch("verify", [new() { When = new ConditionCompare { Op = "lt", Path
 graph.SetReducer("reports", "append");
 graph.SetReducer("score", "max");
 
-var workflow = new Workflow("review-42") { Path = "./data/review.db" };
+var workflow = new Workflow("review-42", path: "./data/review.db");
 var result = workflow.RunGraph(graph, new { });
 Console.WriteLine($"{result.Status} {result.ExecutedSteps} {result.State}");
 ```
@@ -324,7 +324,7 @@ public final class Main {
     static Object verify(ObjectNode state, Cancellation c) { return Map.of("verified", true); }
 
     public static void main(String[] argv) throws Exception {
-        var graph = new Graph().withEntry("start").withMaxSteps(20);
+        var graph = new Graph(new GraphOptions().withEntry("start").withMaxSteps(20));
         graph.addNode("start", (state, c) -> load(state, c));
         graph.addNode("left", (state, c) -> left(state, c));
         graph.addNode("right", (state, c) -> right(state, c));
@@ -345,7 +345,7 @@ public final class Main {
         graph.setReducer("reports", StateReducer.APPEND);
         graph.setReducer("score", StateReducer.MAX);
 
-        var workflow = new Workflow("review-42").withPath("./data/review.db");
+        var workflow = new Workflow("review-42", new WorkflowOptions().withPath("./data/review.db"));
         var result = workflow.runGraph(graph, Map.of());
         System.out.println(result.getStatus() + " " + result.getExecutedSteps() + " " + result.getState());
     }
@@ -418,12 +418,12 @@ console.log(new Persistence({ path: "./data/review.db" }).workflows());
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Persistence, Workflow};
+use ish_harness::{Persistence, Workflow, PersistenceOptions, WorkflowOptions};
 
 fn main() -> Result<(), Error> {
-    let workflow = Workflow::new("review-42").path("./data/review.db");
+    let workflow = Workflow::new("review-42", WorkflowOptions::new().path("./data/review.db"))?;
     println!("{:?}", workflow.steps()?);
-    println!("{:?}", Persistence::new().path("./data/review.db").workflows()?);
+    println!("{:?}", Persistence::new(PersistenceOptions::new().path("./data/review.db"))?.workflows()?);
     Ok(())
 }
 ```
@@ -448,9 +448,9 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	workflow := &ish.Workflow{WorkflowID: "review-42", Path: "./data/review.db"}
+	workflow := must(ish.NewWorkflow("review-42", ish.WorkflowOptions{Path: "./data/review.db"}))
 	fmt.Println(must(workflow.Steps()))
-	fmt.Println(must((&ish.Persistence{Path: "./data/review.db"}).Workflows()))
+	fmt.Println(must(must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/review.db"})).Workflows()))
 }
 ```
 
@@ -460,9 +460,9 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var workflow = new Workflow("review-42") { Path = "./data/review.db" };
+var workflow = new Workflow("review-42", path: "./data/review.db");
 Console.WriteLine(workflow.Steps());
-Console.WriteLine(new Persistence { Path = "./data/review.db" }.Workflows());
+Console.WriteLine(new Persistence(path: "./data/review.db").Workflows());
 ```
 
   </TabItem>
@@ -473,9 +473,9 @@ import io.github.ishharness.*;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var workflow = new Workflow("review-42").withPath("./data/review.db");
+        var workflow = new Workflow("review-42", new WorkflowOptions().withPath("./data/review.db"));
         System.out.println(workflow.steps());
-        System.out.println(new Persistence().withPath("./data/review.db").workflows());
+        System.out.println(new Persistence(new PersistenceOptions().withPath("./data/review.db")).workflows());
     }
 }
 ```

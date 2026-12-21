@@ -120,7 +120,7 @@ context.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::{Agent, Context};
+use ish_harness::{Agent, Context, ContextOptions};
 use serde_json::json;
 
 const INCIDENT_LOG: &str = "# Incident 402\n\n\
@@ -129,7 +129,7 @@ const INCIDENT_LOG: &str = "# Incident 402\n\n\
     09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     let coordinator = || ContextSetRequest::new().author("coordinator");
 
     // 1. Seed shared structured state and a large incident log document.
@@ -187,7 +187,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	defer context.Close()
 	coordinator := types.ContextSetRequest{Author: "coordinator"}
 
@@ -274,7 +274,7 @@ var incidentLog =
         + "09:04 UTC - Retries succeeded after failover to secondary pool.\n"
         + "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-var context = new Context();
+var context = new Context(new ContextOptions());
 
 // 1. Seed shared structured state and a large incident log document.
 var seeded = context.set("case_status", "triage", new ContextSetRequest().withAuthor("coordinator"));

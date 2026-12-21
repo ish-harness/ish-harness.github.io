@@ -23,8 +23,9 @@ Every SDK is generated from the same description of the Rust operations, so
 Go, a request built with `with` setters in Java, the `_with` form in Rust), and
 each method returns its result directly. Each method also has an async form
 (`set` / `set_async`, `set` / `setAsync`, `Set` / `SetAsync`). The object is
-built from its members with `Context()` (`&ish.Context{}` in Go,
-`Context::new()` in Rust) and released with `close()`. To give an agent the
+built by its constructor, which creates the Rust handle and can fail: `Context()`
+(`ish.NewContext(ish.ContextOptions{})` in Go, `Context::new(ContextOptions::new())?`
+in Rust), and released with `close()`. To give an agent the
 store, pass it as the agent's `context` member; the agent uses it but never
 closes it.
 
@@ -67,11 +68,11 @@ context.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::Context;
+use ish_harness::{Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     let stored = context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("coordinator"))?;
     let entry = context.get("case_status")?;
     println!("{:?} {:?}", stored.revision, entry.map(|e| e.value));
@@ -100,7 +101,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	store := &ish.Context{}
+	store := must(ish.NewContext(ish.ContextOptions{}))
 	defer store.Close()
 
 	stored := must(store.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
@@ -129,7 +130,7 @@ Console.WriteLine($"{stored.Revision} {entry?.Value}");
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 
-try (var context = new Context()) {
+try (var context = new Context(new ContextOptions())) {
   var stored = context.set("case_status", "under_review", new ContextSetRequest().withAuthor("coordinator"));
   var entry = context.get("case_status");
   System.out.println(stored.getRevision() + " " + (entry != null ? entry.getValue() : null));
@@ -171,7 +172,7 @@ everywhere:
 | **Prompt Block** | `prompt_text` | Renders keys, authors, revisions, and single-line 120-char previews so models browse on demand instead of ingesting full values. |
 | **Document Retrieval** | `inspect_document`, `search_document`, `compare_document`, `read_document`, `document_stats`, plus `section` and `project` | Modality-aware structural outlines (`json`, `yaml`, `markdown`, `code`, `text`), cached BM25 (`k1=1.5, b=0.75`) passage search, and bounded 80-line slices (`MAX_OUTPUT_CHARS = 9,000`). |
 | **Slice & Patch** | `read_lines`, `read_bytes`, `read_text`, `grep`, `append`, `replace_lines`, `patch` | Line-range, byte-offset, regex match, append, line-splice, and structural JSON merge-patch / code-anchor mutations. |
-| **Rooted Artifacts** | `write_file`, `read_file`, `check_storage_path`, `storage_directory` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
+| **Rooted Artifacts** | `write_file`, `read_file`, `check_storage_path`, `storage_directory()` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
 | **Agent Tools** | `Agent(context=...)` | Passing the object as the agent's `context` member gives the run the Rust-backed context tools (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) and the context prompt block; Rust runs each tool call against the store. |
 
 ## Portability
@@ -186,12 +187,12 @@ held by Rust. For other kinds of state, use the dedicated stores:
 
 - **Large or binary payloads.** [`BlobTable`](../context/scratchpad-and-storage)
   stores content-addressed bytes referenced by `$BLOB:<sha256>` handles. It is
-  `BlobTable` in every SDK (`&ish.BlobTable{}` in Go).
+  `BlobTable` in every SDK (`ish.NewBlobTable(ish.BlobTableOptions{})` in Go).
 - **Opaque byte objects by reference.** The Rust-backed `ObjectTable` is
-  available in every SDK (`&ish.ObjectTable{}` in Go).
+  available in every SDK (`ish.NewObjectTable(ish.ObjectTableOptions{})` in Go).
 - **Multi-writer state.** Use a last-writer-wins scratchpad when independent
   writers need `(timestamp, node_id)` convergence instead of strict revision
-  checks: `Scratchpad` in every SDK (`&ish.Scratchpad{}` in Go).
+  checks: `Scratchpad` in every SDK (`ish.NewScratchpad(ish.ScratchpadOptions{})` in Go).
 
 See [context architecture](../context), [Blackboard and progressive retrieval](../context/blackboard),
 [scratchpad and storage](../context/scratchpad-and-storage), and

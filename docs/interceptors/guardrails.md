@@ -242,12 +242,12 @@ if (violation) {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::Guardrail;
+use ish_harness::{Guardrail, GuardrailOptions};
 
 fn main() -> Result<(), Error> {
-    let guardrail = Guardrail::new()
+    let guardrail = Guardrail::new(GuardrailOptions::new()
         .denied_commands(["rm -rf"])
-        .blocked_keywords(["DROP TABLE", "SHUTDOWN"]);
+        .blocked_keywords(["DROP TABLE", "SHUTDOWN"]))?;
     if let Some(violation) = guardrail.check("drop   table orders")? {
         println!("Blocked ({:?}): {:?}", violation.r#type, violation.message);
     }
@@ -275,7 +275,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	guardrail := &ish.Guardrail{DeniedCommands: []string{"rm -rf"}, BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"}}
+	guardrail := must(ish.NewGuardrail(ish.GuardrailOptions{DeniedCommands: []string{"rm -rf"}, BlockedKeywords: []string{"DROP TABLE", "SHUTDOWN"}}))
 	if violation := must(guardrail.Check("drop   table orders")); violation != nil {
 		fmt.Printf("Blocked (%v): %v\n", violation.Type, violation.Message)
 	}
@@ -288,7 +288,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var guardrail = new Guardrail { DeniedCommands = ["rm -rf"], BlockedKeywords = ["DROP TABLE", "SHUTDOWN"] };
+var guardrail = new Guardrail(deniedCommands: ["rm -rf"], blockedKeywords: ["DROP TABLE", "SHUTDOWN"]);
 var violation = guardrail.Check("drop   table orders");
 if (violation is not null)
 {
@@ -305,9 +305,9 @@ import java.util.List;
 
 public final class CheckPayload {
     public static void main(String[] argv) throws Exception {
-        var guardrail = new Guardrail()
+        var guardrail = new Guardrail(new GuardrailOptions()
             .withDeniedCommands(List.of("rm -rf"))
-            .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN"));
+            .withBlockedKeywords(List.of("DROP TABLE", "SHUTDOWN")));
         var violation = guardrail.check("drop   table orders");
         if (violation != null) {
             System.out.println("Blocked (" + violation.getType() + "): " + violation.getMessage());
@@ -655,13 +655,13 @@ console.log(permissions.check("secrets/api-key", { operation: "read" }));
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{PermissionRule, PermissionsCheckRequest};
-use ish_harness::Permissions;
+use ish_harness::{Permissions, PermissionsOptions};
 
 fn main() -> Result<(), Error> {
-    let permissions = Permissions::new().default_mode("deny").rules([
+    let permissions = Permissions::new(PermissionsOptions::new().default_mode("deny").rules([
         PermissionRule::new().paths([".env*", "secrets/**"]).operations(["*"]).mode("deny"),
         PermissionRule::new().paths(["**"]).operations(["read", "write"]).mode("allow"),
-    ]);
+    ]))?;
     println!("{:?}", permissions.check_with("secrets/api-key", PermissionsCheckRequest::new().operation("read"))?);
     Ok(())
 }
@@ -688,13 +688,13 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	permissions := &ish.Permissions{
+	permissions := must(ish.NewPermissions(ish.PermissionsOptions{
 		DefaultMode: new("deny"),
 		Rules: []types.PermissionRule{
 			{Paths: new([]string{".env*", "secrets/**"}), Operations: new([]string{"*"}), Mode: new("deny")},
 			{Paths: new([]string{"**"}), Operations: new([]string{"read", "write"}), Mode: new("allow")},
 		},
-	}
+	}))
 	fmt.Println(must(permissions.CheckWith("secrets/api-key", types.PermissionsCheckRequest{Operation: new("read")})))
 }
 ```
@@ -705,15 +705,13 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var permissions = new Permissions
-{
-    DefaultMode = "deny",
-    Rules =
+var permissions = new Permissions(
+    defaultMode: "deny",
+    rules:
     [
         new() { Paths = [".env*", "secrets/**"], Operations = ["*"], Mode = "deny" },
         new() { Paths = ["**"], Operations = ["read", "write"], Mode = "allow" },
-    ],
-};
+    ]);
 Console.WriteLine(permissions.Check("secrets/api-key", operation: "read"));
 ```
 
@@ -727,11 +725,11 @@ import java.util.List;
 
 public final class PathPermissions {
     public static void main(String[] argv) throws Exception {
-        var permissions = new Permissions()
+        var permissions = new Permissions(new PermissionsOptions()
             .withDefaultMode("deny")
             .withRules(List.of(
                 new PermissionRule().withPaths(List.of(".env*", "secrets/**")).withOperations(List.of("*")).withMode("deny"),
-                new PermissionRule().withPaths(List.of("**")).withOperations(List.of("read", "write")).withMode("allow")));
+                new PermissionRule().withPaths(List.of("**")).withOperations(List.of("read", "write")).withMode("allow"))));
         System.out.println(permissions.check("secrets/api-key", new PermissionsCheckRequest().withOperation("read")));
     }
 }

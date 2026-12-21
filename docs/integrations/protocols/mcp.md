@@ -202,10 +202,10 @@ try {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::McpTransportGetPromptRequest;
-use ish_harness::McpClient;
+use ish_harness::{McpClient, McpClientOptions};
 
 fn main() -> Result<(), Error> {
-    let mcp = McpClient::new().url("https://mcp.example.com/mcp").headers([("Authorization", "Bearer token")]);
+    let mcp = McpClient::new(McpClientOptions::new().url("https://mcp.example.com/mcp").headers([("Authorization", "Bearer token")]))?;
 
     let resources = mcp.resources()?;
     let doc = mcp.read_resource(resources[0]["uri"].as_str().unwrap_or_default())?;
@@ -241,7 +241,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mcp := &ish.McpClient{URL: new("https://mcp.example.com/mcp"), Headers: map[string]string{"Authorization": "Bearer token"}}
+	mcp := must(ish.NewMcpClient(ish.McpClientOptions{URL: new("https://mcp.example.com/mcp"), Headers: map[string]string{"Authorization": "Bearer token"}}))
 	defer mcp.Close()
 
 	resources := must(mcp.Resources())
@@ -263,11 +263,7 @@ func main() {
 using System.Text.Json;
 using Ish.Harness;
 
-using var mcp = new McpClient
-{
-    Url = "https://mcp.example.com/mcp",
-    Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" },
-};
+using var mcp = new McpClient(url: "https://mcp.example.com/mcp", headers: new Dictionary<string, string> { ["Authorization"] = "Bearer token" });
 
 var resources = JsonSerializer.SerializeToElement(mcp.Resources());
 var doc = mcp.ReadResource(resources[0].GetProperty("uri").GetString()!);
@@ -292,7 +288,7 @@ import java.util.Map;
 public final class McpResources {
     public static void main(String[] argv) throws Exception {
         var mapper = new ObjectMapper();
-        try (var mcp = new McpClient().withUrl("https://mcp.example.com/mcp").withHeaders(Map.of("Authorization", "Bearer token"))) {
+        try (var mcp = new McpClient(new McpClientOptions().withUrl("https://mcp.example.com/mcp").withHeaders(Map.of("Authorization", "Bearer token")))) {
             JsonNode resources = mapper.valueToTree(mcp.resources());
             var doc = mcp.readResource(resources.get(0).get("uri").asText());
 
@@ -356,7 +352,7 @@ server.serveStdio([new Tool("add", "Add two integers.", "a: integer, b: integer"
 {/* ish:no-run: serve_stdio blocks reading JSON-RPC from standard input until the client closes it */}
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, McpServer, Tool};
+use ish_harness::{Cancellation, McpServer, McpServerOptions, Tool};
 use serde_json::{Map, Value};
 
 fn add(args: Map<String, Value>, _: Cancellation) -> Result<i64, Error> {
@@ -365,7 +361,7 @@ fn add(args: Map<String, Value>, _: Cancellation) -> Result<i64, Error> {
 
 fn main() -> Result<(), Error> {
     let add = Tool::new("add", "Add two integers.", "a: integer, b: integer", add);
-    let server = McpServer::new().server_name("example-mcp").server_version("1.0.0");
+    let server = McpServer::new(McpServerOptions::new().server_name("example-mcp").server_version("1.0.0"))?;
     server.serve_stdio([&add])?; // reads stdin, writes stdout
     Ok(())
 }
@@ -380,6 +376,13 @@ package main
 
 import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func add(args map[string]any, _ *ish.Cancellation) (any, error) {
 	a, _ := args["a"].(int64)
 	b, _ := args["b"].(int64)
@@ -388,7 +391,7 @@ func add(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	tool := ish.Tool{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Function: add}
-	server := &ish.McpServer{ServerName: "example-mcp", ServerVersion: "1.0.0"}
+	server := must(ish.NewMcpServer(ish.McpServerOptions{ServerName: "example-mcp", ServerVersion: "1.0.0"}))
 	defer server.Close()
 	// Reads JSON-RPC from stdin and writes responses to stdout.
 	if _, err := server.ServeStdio([]ish.Tool{tool}); err != nil {
@@ -407,7 +410,7 @@ using Ish.Harness;
 
 static object Add(JsonObject args, Cancellation c) => (long)args["a"]! + (long)args["b"]!;
 
-using var server = new McpServer { ServerName = "example-mcp", ServerVersion = "1.0.0" };
+using var server = new McpServer(serverName: "example-mcp", serverVersion: "1.0.0");
 server.ServeStdio([new Tool("add", "Add two integers.", "a: integer, b: integer", Add)]); // reads stdin, writes stdout
 ```
 
@@ -423,7 +426,7 @@ public final class McpStdioServer {
     public static void main(String[] argv) throws Exception {
         var add = new Tool("add", "Add two integers.", "a: integer, b: integer",
             (args, c) -> args.get("a").asLong() + args.get("b").asLong());
-        try (var server = new McpServer().withServerName("example-mcp").withServerVersion("1.0.0")) {
+        try (var server = new McpServer(new McpServerOptions().withServerName("example-mcp").withServerVersion("1.0.0"))) {
             server.serveStdio(List.of(add)); // reads stdin, writes stdout
         }
     }
@@ -472,7 +475,7 @@ server.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, McpServer, Tool};
+use ish_harness::{Cancellation, McpServer, McpServerOptions, Tool};
 use serde_json::{json, Map, Value};
 
 fn add(args: Map<String, Value>, _: Cancellation) -> Result<i64, Error> {
@@ -481,7 +484,7 @@ fn add(args: Map<String, Value>, _: Cancellation) -> Result<i64, Error> {
 
 fn main() -> Result<(), Error> {
     let add = Tool::new("add", "Add two integers.", "a: integer, b: integer", add);
-    let server = McpServer::new().server_name("example-mcp").server_version("1.0.0");
+    let server = McpServer::new(McpServerOptions::new().server_name("example-mcp").server_version("1.0.0"))?;
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "add", "arguments": { "a": 40, "b": 2 } } });
     let response = server.handle(request, [&add])?.unwrap_or_default();
     println!("{}", response["result"]["content"][0]["text"]);
@@ -517,7 +520,7 @@ func add(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	tool := ish.Tool{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Function: add}
-	server := &ish.McpServer{ServerName: "example-mcp", ServerVersion: "1.0.0"}
+	server := must(ish.NewMcpServer(ish.McpServerOptions{ServerName: "example-mcp", ServerVersion: "1.0.0"}))
 	defer server.Close()
 
 	response := must(server.Handle(map[string]any{
@@ -541,7 +544,7 @@ using Ish.Harness;
 
 static object Add(JsonObject args, Cancellation c) => (long)args["a"]! + (long)args["b"]!;
 
-using var server = new McpServer { ServerName = "example-mcp", ServerVersion = "1.0.0" };
+using var server = new McpServer(serverName: "example-mcp", serverVersion: "1.0.0");
 var request = new
 {
     jsonrpc = "2.0",
@@ -569,7 +572,7 @@ public final class McpHandle {
         var mapper = new ObjectMapper();
         var add = new Tool("add", "Add two integers.", "a: integer, b: integer",
             (args, c) -> args.get("a").asLong() + args.get("b").asLong());
-        try (var server = new McpServer().withServerName("example-mcp").withServerVersion("1.0.0")) {
+        try (var server = new McpServer(new McpServerOptions().withServerName("example-mcp").withServerVersion("1.0.0"))) {
             var request = Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/call",
                 "params", Map.of("name", "add", "arguments", Map.of("a", 40, "b", 2)));
             JsonNode response = mapper.valueToTree(server.handle(request, List.of(add)));

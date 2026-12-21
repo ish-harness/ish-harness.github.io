@@ -76,10 +76,10 @@ try {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{MemoryGetRequest, MemoryStoreRequest};
-use ish_harness::Memory;
+use ish_harness::{Memory, MemoryOptions};
 
 fn main() -> Result<(), Error> {
-    let memory = Memory::new();
+    let memory = Memory::new(MemoryOptions::new())?;
 
     for (key, content, scope) in [
         ("deployment_policy", "Review migrations before rollout", "agent"),
@@ -126,7 +126,7 @@ func check(err error) {
 }
 
 func main() {
-	memory := &ish.Memory{}
+	memory := must(ish.NewMemory(ish.MemoryOptions{}))
 	defer memory.Close()
 
 	for _, entry := range [][3]string{
@@ -174,7 +174,7 @@ foreach (var entry in memory.Search("rollout").Results)
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 
-try (var memory = new Memory()) {
+try (var memory = new Memory(new MemoryOptions())) {
   memory.store("deployment_policy", "Review migrations before rollout", new MemoryStoreRequest().withScope("agent"));
   memory.store("primary_region", "eu-west-1", new MemoryStoreRequest().withScope("project"));
   memory.store("rollback_check", "Keep the previous image available", new MemoryStoreRequest().withScope("agent"));

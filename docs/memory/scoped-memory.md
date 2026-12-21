@@ -66,10 +66,10 @@ for (const entry of mem.search("rollout").results) {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{MemoryGetRequest, MemoryStoreRequest};
-use ish_harness::Memory;
+use ish_harness::{Memory, MemoryOptions};
 
 fn main() -> Result<(), Error> {
-    let mem = Memory::new();
+    let mem = Memory::new(MemoryOptions::new())?;
     let store = |key: &str, content: &str, scope: &str| mem.store_with(key, content, MemoryStoreRequest::new().scope(scope));
     store("deployment_policy", "Review migrations before rollout", "agent")?;
     store("primary_region", "eu-west-1", "project")?;
@@ -111,7 +111,7 @@ func check(err error) {
 }
 
 func main() {
-	mem := &ish.Memory{}
+	mem := must(ish.NewMemory(ish.MemoryOptions{}))
 	store := func(key, content, scope string) {
 		check(mem.StoreWith(key, content, types.MemoryStoreRequest{Scope: new(scope)}))
 	}
@@ -156,7 +156,7 @@ import io.github.ishharness.types.*;
 
 public final class ScopedMemory {
   public static void main(String[] args) throws Exception {
-    var mem = new Memory();
+    var mem = new Memory(new MemoryOptions());
     mem.store("deployment_policy", "Review migrations before rollout", new MemoryStoreRequest().withScope("agent"));
     mem.store("primary_region", "eu-west-1", new MemoryStoreRequest().withScope("project"));
     mem.store("rollback_check", "Verify the previous image remains available", new MemoryStoreRequest().withScope("agent"));
@@ -244,10 +244,10 @@ members such as `scope` are named arguments. Only the casing and the
 | --- | --- | --- |
 | Python | `Memory()` | `mem.store(key, content, scope=...)` |
 | TypeScript | `new Memory()` | `mem.store(key, content, { scope })` |
-| Rust | `Memory::new()` | `mem.store_with(key, content, MemoryStoreRequest::new().scope(..))?` |
-| Go | `&ish.Memory{}` | `mem.StoreWith(key, content, types.MemoryStoreRequest{Scope: new(scope)})` |
+| Rust | `Memory::new(MemoryOptions::new())?` | `mem.store_with(key, content, MemoryStoreRequest::new().scope(..))?` |
+| Go | `ish.NewMemory(ish.MemoryOptions{})` | `mem.StoreWith(key, content, types.MemoryStoreRequest{Scope: new(scope)})` |
 | C# | `new Memory()` | `mem.Store(key, content, scope: ...)` |
-| Java | `new Memory()` | `mem.store(key, content, new MemoryStoreRequest().withScope(..))` |
+| Java | `new Memory(new MemoryOptions())` | `mem.store(key, content, new MemoryStoreRequest().withScope(..))` |
 
 `close()` releases a `Memory` when you are done. `get` returns the stored
 content directly, or nothing (`None`, `null`, `nil`) when no entry matches.
@@ -336,10 +336,10 @@ console.log(agent.run("What should be checked before deployment?").content);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::MemoryStoreRequest;
-use ish_harness::{Agent, Memory};
+use ish_harness::{Agent, Memory, MemoryOptions};
 
 fn main() -> Result<(), Error> {
-    let mem = Memory::new();
+    let mem = Memory::new(MemoryOptions::new())?;
     mem.store_with("deployment_policy", "Review migrations before rollout", MemoryStoreRequest::new().scope("agent"))?;
 
     let agent = Agent::new()
@@ -379,7 +379,7 @@ func check(err error) {
 }
 
 func main() {
-	mem := &ish.Memory{}
+	mem := must(ish.NewMemory(ish.MemoryOptions{}))
 	check(mem.StoreWith("deployment_policy", "Review migrations before rollout", types.MemoryStoreRequest{Scope: new("agent")}))
 
 	agent := ish.Agent{
@@ -420,7 +420,7 @@ import io.github.ishharness.types.*;
 
 public final class MemoryAgent {
   public static void main(String[] args) throws Exception {
-    var mem = new Memory();
+    var mem = new Memory(new MemoryOptions());
     mem.store("deployment_policy", "Review migrations before rollout", new MemoryStoreRequest().withScope("agent"));
 
     var agent = new Agent()

@@ -139,12 +139,12 @@ sandbox.close();
 use std::fs;
 
 use ish_harness::types::SandboxWasmExecuteRequest;
-use ish_harness::Sandbox;
+use ish_harness::{Sandbox, SandboxOptions};
 use serde_json::json;
 
 fs::create_dir_all("./workspace")?;
 let workspace = fs::canonicalize("./workspace")?.to_string_lossy().into_owned(); // profile roots must be absolute paths
-let sandbox = Sandbox::new().root_dir(&workspace).kernel_isolation(true);
+let sandbox = Sandbox::new(SandboxOptions::new().root_dir(&workspace).kernel_isolation(true))?;
 
 let assessment = sandbox.assess_profile(
     json!({ "read_roots": [workspace], "write_roots": [], "required_isolation": "runtime" }),
@@ -177,6 +177,13 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 if err := os.MkdirAll("./workspace", 0o755); err != nil {
 	panic(err)
 }
@@ -184,7 +191,7 @@ workspace, err := filepath.Abs("./workspace") // profile roots must be absolute 
 if err != nil {
 	panic(err)
 }
-sandbox := &ish.Sandbox{RootDir: new(workspace), KernelIsolation: true}
+sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new(workspace), KernelIsolation: true}))
 defer sandbox.Close()
 
 assessment, err := sandbox.AssessProfile(
@@ -220,7 +227,7 @@ using Ish.Harness;
 
 Directory.CreateDirectory("./workspace");
 var workspace = Path.GetFullPath("./workspace"); // profile roots must be absolute paths
-using var sandbox = new Sandbox { RootDir = workspace, KernelIsolation = true };
+using var sandbox = new Sandbox(rootDir: workspace, kernelIsolation: true);
 
 var assessment = sandbox.AssessProfile(
     new { read_roots = new[] { workspace }, write_roots = Array.Empty<string>(), required_isolation = "runtime" },
@@ -249,7 +256,7 @@ import java.util.Map;
 
 Path directory = Files.createDirectories(Path.of("./workspace").toAbsolutePath().normalize());
 String workspace = directory.toString(); // profile roots must be absolute paths
-try (var sandbox = new Sandbox().withRootDir(workspace).withKernelIsolation(true)) {
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(workspace).withKernelIsolation(true))) {
   var assessment = sandbox.assessProfile(
       Map.of("read_roots", List.of(workspace), "write_roots", List.of(), "required_isolation", "runtime"),
       Map.of("isolation_level", "runtime", "read_roots", true, "write_roots", true, "deny_network", true));
@@ -327,9 +334,9 @@ sandbox.close();
 
 ```rust
 use ish_harness::types::{SandboxEditFileRequest, SandboxReadFileRequest};
-use ish_harness::{Agent, Sandbox};
+use ish_harness::{Agent, Sandbox, SandboxOptions};
 
-let sandbox = Sandbox::new().root_dir("./workspace");
+let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./workspace"))?;
 sandbox.write_file("notes/todo.txt", "Add tests for sandbox.\n")?;
 sandbox.edit_file_with("notes/todo.txt", "Add tests", SandboxEditFileRequest::new().replacement("Write integration tests"))?;
 println!("{}", sandbox.read_file_with("notes/todo.txt", SandboxReadFileRequest::new().offset(1).limit(50))?);
@@ -356,7 +363,14 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./workspace")}))
 defer sandbox.Close()
 
 if _, err := sandbox.WriteFile("notes/todo.txt", "Add tests for sandbox.\n"); err != nil {
@@ -392,7 +406,7 @@ fmt.Println(result.Content)
 ```csharp
 using Ish.Harness;
 
-using var sandbox = new Sandbox { RootDir = "./workspace" };
+using var sandbox = new Sandbox(rootDir: "./workspace");
 sandbox.WriteFile("notes/todo.txt", "Add tests for sandbox.\n");
 sandbox.EditFile("notes/todo.txt", "Add tests", replacement: "Write integration tests");
 Console.WriteLine(sandbox.ReadFile("notes/todo.txt", offset: 1, limit: 50));
@@ -416,7 +430,7 @@ Console.WriteLine(agent.Run("Read notes/todo.txt and summarize it.").Content);
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 
-try (var sandbox = new Sandbox().withRootDir("./workspace")) {
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"))) {
   sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
   sandbox.editFile("notes/todo.txt", "Add tests", new SandboxEditFileRequest().withReplacement("Write integration tests"));
   System.out.println(sandbox.readFile("notes/todo.txt", new SandboxReadFileRequest().withOffset(1L).withLimit(50L)));
@@ -488,14 +502,16 @@ permissions.close();
 
 ```rust
 use ish_harness::types::{PermissionRule, PermissionsCheckRequest};
-use ish_harness::Permissions;
+use ish_harness::{Permissions, PermissionsOptions};
 
-let permissions = Permissions::new()
-    .rules([
-        PermissionRule::new().paths(["secrets/**", "*.env"]).operations(["read", "write"]).mode("deny"),
-        PermissionRule::new().paths(["src/**"]).operations(["read"]).mode("allow"),
-    ])
-    .default_mode("allow");
+let permissions = Permissions::new(
+    PermissionsOptions::new()
+        .rules([
+            PermissionRule::new().paths(["secrets/**", "*.env"]).operations(["read", "write"]).mode("deny"),
+            PermissionRule::new().paths(["src/**"]).operations(["read"]).mode("allow"),
+        ])
+        .default_mode("allow"),
+)?;
 
 let decision = permissions.check_with("secrets/prod.env", PermissionsCheckRequest::new().operation("read"))?;
 println!("Read secrets/prod.env allowed: {:?}", decision.allowed);
@@ -515,13 +531,20 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-permissions := &ish.Permissions{
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+permissions := must(ish.NewPermissions(ish.PermissionsOptions{
 	Rules: []types.PermissionRule{
 		{Paths: new([]string{"secrets/**", "*.env"}), Operations: new([]string{"read", "write"}), Mode: new("deny")},
 		{Paths: new([]string{"src/**"}), Operations: new([]string{"read"}), Mode: new("allow")},
 	},
 	DefaultMode: new("allow"),
-}
+}))
 defer permissions.Close()
 
 decision, err := permissions.CheckWith("secrets/prod.env", types.PermissionsCheckRequest{Operation: new("read")})
@@ -543,15 +566,13 @@ fmt.Println("Tool check:", tool)
 ```csharp
 using Ish.Harness;
 
-using var permissions = new Permissions
-{
-    Rules =
+using var permissions = new Permissions(
+    rules:
     [
         new() { Paths = ["secrets/**", "*.env"], Operations = ["read", "write"], Mode = "deny" },
         new() { Paths = ["src/**"], Operations = ["read"], Mode = "allow" },
     ],
-    DefaultMode = "allow",
-};
+    defaultMode: "allow");
 
 var decision = permissions.Check("secrets/prod.env", operation: "read");
 Console.WriteLine($"Read secrets/prod.env allowed: {decision.Allowed}");
@@ -567,11 +588,11 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.List;
 
-try (var permissions = new Permissions()
+try (var permissions = new Permissions(new PermissionsOptions()
     .withRules(List.of(
         new PermissionRule().withPaths(List.of("secrets/**", "*.env")).withOperations(List.of("read", "write")).withMode("deny"),
         new PermissionRule().withPaths(List.of("src/**")).withOperations(List.of("read")).withMode("allow")))
-    .withDefaultMode("allow")) {
+    .withDefaultMode("allow"))) {
   var decision = permissions.check("secrets/prod.env", new PermissionsCheckRequest().withOperation("read"));
   System.out.println("Read secrets/prod.env allowed: " + decision.getAllowed());
   System.out.println("Reason: " + decision.getReason());

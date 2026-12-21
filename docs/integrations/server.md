@@ -19,7 +19,7 @@ Every SDK includes a host-native agent HTTP server (`HttpServer`). Each one serv
 | `GET /events` | Stream event-bus messages for a topic, when an `events` tool is served. |
 | `GET` or `POST /v1/approvals/{id}`, `/resume/{id}` | Look up or resume a paused approval. |
 
-Rust owns the socket. It binds the address, checks the bearer token and body limit, routes each request, frames responses and event streams, keeps connections alive, times requests out, and cancels the handler of a client that leaves. Your code supplies the handlers that run the agent as `Tool` values, plain functions named by the route they serve (`run`, and optionally `stream`, `events`, `approval_lookup`, `approval_resume`, and `on_approval_required`), so every SDK behaves the same way. `HttpServer` takes the list of tools as its one positional argument; the bind settings (`host`, `port`, `auth_token`, and the webhook settings below) are members of the `HttpServer` itself. The `run` tool receives the `prompt` and returns the agent result as JSON.
+Rust owns the socket. It binds the address, checks the bearer token and body limit, routes each request, frames responses and event streams, keeps connections alive, times requests out, and cancels the handler of a client that leaves. Your code supplies the handlers that run the agent as `Tool` values, plain functions named by the route they serve (`run`, and optionally `stream`, `events`, `approval_lookup`, `approval_resume`, and `on_approval_required`), so every SDK behaves the same way. `HttpServer` takes the list of tools as its one positional argument; the bind settings (`host`, `port`, `auth_token`, and the webhook settings below) are its options: keyword arguments in Python, an options object in TypeScript, named arguments in C#, and an `HttpServerOptionsInit` value in Go, Rust, and Java. The constructor creates the server handle and raises the Rust error if it cannot; `start` binds the socket. The `run` tool receives the `prompt` and returns the agent result as JSON.
 
 The optional control plane (`ish-server`, or `ControlPlaneServer` in-process) is a separate operational service, not this agent HTTP adapter. See [Control Plane Server](./control-plane.md).
 
@@ -95,7 +95,7 @@ server.close();
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-use ish_harness::{Agent, Cancellation, HttpServer, Tool};
+use ish_harness::{Agent, Cancellation, HttpServer, HttpServerOptionsInit, Tool};
 use serde_json::{json, Map, Value};
 
 let agent = Agent::new().name("api_agent").model("openai:gpt-4o-mini").instructions("Serve agent requests over HTTP.");
@@ -103,7 +103,7 @@ let run = Tool::new("run", "Run the agent on a prompt.", "prompt: string", move 
     Ok(json!({ "content": agent.run(args["prompt"].as_str().unwrap_or_default())?.content }))
 });
 
-let server = HttpServer::new([&run]).host("127.0.0.1").port(0).auth_token("dev-token");
+let server = HttpServer::new([&run], HttpServerOptionsInit::new().host("127.0.0.1").port(0).auth_token("dev-token"))?;
 let started = server.start()?;
 println!("HTTP server listening at {:?}", started.url);
 
@@ -136,6 +136,13 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 agent := ish.Agent{Name: new("api_agent"), Model: "openai:gpt-4o-mini", Instructions: new("Serve agent requests over HTTP.")}
 run := ish.Tool{Name: "run", Description: "Run the agent on a prompt.", Parameters: "prompt: string",
 	Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
@@ -146,12 +153,11 @@ run := ish.Tool{Name: "run", Description: "Run the agent on a prompt.", Paramete
 		return map[string]any{"content": result.Content}, nil
 	}}
 
-server := &ish.HttpServer{
-	Tools:     []ish.Tool{run},
+server := must(ish.NewHttpServer([]ish.Tool{run}, ish.HttpServerOptionsInit{
 	Host:      "127.0.0.1",
 	Port:      new(0),
 	AuthToken: "dev-token",
-}
+}))
 defer server.Close()
 started, err := server.Start()
 if err != nil {
@@ -221,8 +227,8 @@ var agent = new Agent().withName("api_agent").withModel("openai:gpt-4o-mini").wi
 var run = new Tool("run", "Run the agent on a prompt.", "prompt: string",
     (args, c) -> Map.of("content", agent.run(args.get("prompt").asText()).getContent()));
 
-try (var server = new HttpServer(List.of(run))
-    .withHost("127.0.0.1").withPort(0L).withAuthToken("dev-token")) {
+try (var server = new HttpServer(List.of(run), new HttpServerOptionsInit()
+    .withHost("127.0.0.1").withPort(0L).withAuthToken("dev-token"))) {
   var started = server.start();
   System.out.println("HTTP server listening at " + started.getUrl());
 
@@ -242,6 +248,201 @@ try (var server = new HttpServer(List.of(run))
 
 `port: 0` binds a free port; `start` returns the bound address (`url`, `host`, `port`), and `stop` closes the server and reports whether it drained. `address()` returns the bound address at any time after `start`. Close the server with `close()` when you are done. The block starts the server, calls `/run` once with the bearer token, and stops it; a real service starts it and waits until the process is stopped.
 
+## Serve the session API with `Agent.serve_http`
+
+`HttpServer` serves handler tools that you write. To serve an agent's own session API over HTTP instead, call `Agent.serve_http` (`serveHttp` in TypeScript and Java, `ServeHttp` in Go and C#). Rust binds the socket and serves `POST /api/sessions` and the routes under `/api/sessions/{id}` (prompt, events, config, permissions, mode, jobs), the same operations an `AgentSession` offers in process. The call returns an `AgentHttpServer`: `address()` returns the bound `host`, `port`, and `url`, and `close()` stops the server (it is idempotent). The options are `host` (default `127.0.0.1`), `port` (`0` picks a free port), `auth_token`, `max_body_bytes`, `request_timeout_seconds`, and `keepalive_seconds`. Binding beyond loopback needs an `auth_token`, and with one set every route needs `Authorization: Bearer <token>`.
+
+The block starts the server on a free port, creates a session once without the token and once with it, and closes the server. It prints `without token: 401` and `with token: 200`.
+
+<Tabs groupId="language" queryString>
+<TabItem value="python" label="Python" default>
+
+```python
+import urllib.error
+import urllib.request
+
+from ish import Agent
+
+agent = Agent(name="session_agent", model="openai:gpt-4o-mini")
+server = agent.serve_http(host="127.0.0.1", port=0, auth_token="dev-token")
+address = server.address()
+
+
+def create_session(token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    call = urllib.request.Request(f"{address.url}/api/sessions", data=b"{}", headers=headers)
+    try:
+        return urllib.request.urlopen(call).status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+print("without token:", create_session())
+print("with token:", create_session("dev-token"))
+server.close()
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent } from "ish-harness";
+
+const agent = new Agent({ name: "session_agent", model: "openai:gpt-4o-mini" });
+const server = agent.serveHttp({ host: "127.0.0.1", port: 0, auth_token: "dev-token" });
+const address = server.address();
+
+async function createSession(token?: string): Promise<number> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const reply = await fetch(`${address.url}/api/sessions`, { method: "POST", headers, body: "{}" });
+  return reply.status;
+}
+
+console.log("without token:", await createSession());
+console.log("with token:", await createSession("dev-token"));
+server.close();
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+use ish_harness::types::{SessionHttpServerOptions, SessionServeHttpRequest};
+use ish_harness::Agent;
+
+let agent = Agent::new().name("session_agent").model("openai:gpt-4o-mini");
+let server = agent.serve_http_with(
+    SessionServeHttpRequest::new().options(SessionHttpServerOptions::new().host("127.0.0.1").port(0).auth_token("dev-token")),
+)?;
+let address = server.address()?;
+
+let create_session = |token: Option<&str>| -> std::io::Result<String> {
+    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let mut stream = TcpStream::connect(("127.0.0.1", address.port as u16))?;
+    write!(
+        stream,
+        "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+    )?;
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply)?;
+    Ok(reply.split_whitespace().nth(1).unwrap_or_default().to_string())
+};
+
+println!("without token: {}", create_session(None)?);
+println!("with token: {}", create_session(Some("dev-token"))?);
+server.close()?;
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
+
+```go
+import (
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+agent := ish.Agent{Name: new("session_agent"), Model: "openai:gpt-4o-mini"}
+server := must(agent.ServeHttpWith(types.SessionHttpServerOptions{Host: "127.0.0.1", Port: new(0), AuthToken: "dev-token"}))
+address := must(server.Address())
+
+createSession := func(token string) int {
+	call, err := http.NewRequest("POST", address.URL+"/api/sessions", strings.NewReader("{}"))
+	if err != nil {
+		panic(err)
+	}
+	call.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		call.Header.Set("Authorization", "Bearer "+token)
+	}
+	reply, err := http.DefaultClient.Do(call)
+	if err != nil {
+		panic(err)
+	}
+	defer reply.Body.Close()
+	return reply.StatusCode
+}
+
+fmt.Println("without token:", createSession(""))
+fmt.Println("with token:", createSession("dev-token"))
+if err := server.Close(); err != nil {
+	panic(err)
+}
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text;
+using Ish.Harness;
+
+var agent = new Agent { Name = "session_agent", Model = "openai:gpt-4o-mini" };
+using var server = agent.ServeHttp(host: "127.0.0.1", port: 0, authToken: "dev-token");
+var address = server.Address();
+using var http = new HttpClient();
+
+async Task<int> CreateSession(string? token)
+{
+    var call = new HttpRequestMessage(HttpMethod.Post, $"{address.Url}/api/sessions")
+    {
+        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+    };
+    if (token != null) call.Headers.Add("Authorization", $"Bearer {token}");
+    return (int)(await http.SendAsync(call)).StatusCode;
+}
+
+Console.WriteLine($"without token: {await CreateSession(null)}");
+Console.WriteLine($"with token: {await CreateSession("dev-token")}");
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+var agent = new Agent().withName("session_agent").withModel("openai:gpt-4o-mini");
+try (var server = agent.serveHttp(new SessionServeHttpRequest().withOptions(
+    new SessionHttpServerOptions().withHost("127.0.0.1").withPort(0L).withAuthToken("dev-token")))) {
+  var address = server.address();
+  var client = HttpClient.newHttpClient();
+  for (var token : new String[] {null, "dev-token"}) {
+    var call = HttpRequest.newBuilder(URI.create(address.getUrl() + "/api/sessions"))
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString("{}"));
+    if (token != null) call.header("Authorization", "Bearer " + token);
+    var status = client.send(call.build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    System.out.println((token == null ? "without token: " : "with token: ") + status);
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
 ## Bind, request, and route checks
 
 `HttpServer` applies the shared Rust bind, request, and route checks to every connection: it validates the bind address against the auth token, checks the bearer token and the body size of each request, and routes the request to the tool that serves it. The same rules frame responses, event streams, and approval webhooks in every SDK. These checks are part of the server, not separate public calls.
@@ -259,6 +460,6 @@ try (var server = new HttpServer(List.of(run))
 
 ## Approval webhooks
 
-Every SDK's HTTP server supports an optional approval webhook URL and public base URL: the `webhook_url` and `public_base_url` members of the server (`WebhookUrl` and `PublicBaseUrl` in Go and C#, `withWebhookUrl` and `withPublicBaseUrl` in Java). Rust builds the canonical approval notification and delivers it with a bounded timeout and concurrency.
+Every SDK's HTTP server supports an optional approval webhook URL and public base URL: the `webhook_url` and `public_base_url` options of the server (`WebhookUrl` and `PublicBaseUrl` of `HttpServerOptionsInit` in Go, `withWebhookUrl` and `withPublicBaseUrl` of `HttpServerOptionsInit` in Java, `webhookUrl` and `publicBaseUrl` in C#). Rust builds the canonical approval notification and delivers it with a bounded timeout and concurrency.
 
 A `202 approval_required` response includes `resume_url`. Rust builds it from the configured public base URL and the approval snapshot identifier, so the approval can be resumed through the server API.

@@ -363,7 +363,7 @@ fleet.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, Fleet, Subagent};
+use ish_harness::{Cancellation, Fleet, FleetOptions, Subagent};
 use serde_json::{Map, Value};
 
 fn research(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> {
@@ -371,8 +371,10 @@ fn research(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> 
 }
 
 fn main() -> Result<(), Error> {
-    let fleet = Fleet::new([Subagent::new("service_researcher", "Check a service in the background.", research)])
-        .db_path("async-jobs.sqlite");
+    let fleet = Fleet::new(
+        [Subagent::new("service_researcher", "Check a service in the background.", research)],
+        FleetOptions::new().db_path("async-jobs.sqlite"),
+    )?;
     println!("{:?}", fleet.launch("service_researcher", "billing-api")?);
     println!("{:?}", fleet.launch("service_researcher", "auth-api")?);
     fleet.drain()?;
@@ -405,10 +407,10 @@ func research(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	fleet := &ish.Fleet{
-		Subagents: []ish.Subagent{{Name: "service_researcher", Description: "Check a service in the background.", Function: research}},
-		DbPath:    "async-jobs.sqlite",
-	}
+	fleet := must(ish.NewFleet(
+		[]ish.Subagent{{Name: "service_researcher", Description: "Check a service in the background.", Function: research}},
+		ish.FleetOptions{DbPath: "async-jobs.sqlite"},
+	))
 	defer fleet.Close()
 	fmt.Println(must(fleet.Launch("service_researcher", "billing-api")))
 	fmt.Println(must(fleet.Launch("service_researcher", "auth-api")))
@@ -440,12 +442,13 @@ Console.WriteLine(fleet.List());
 
 ```java
 import io.github.ishharness.Fleet;
+import io.github.ishharness.FleetOptions;
 import io.github.ishharness.Subagent;
 import java.util.List;
 
 try (var fleet = new Fleet(List.of(new Subagent("service_researcher", "Check a service in the background.",
-        (args, cancellation) -> "Checked: " + args.get("prompt").asText() + " -> operational")))
-        .withDbPath("async-jobs.sqlite")) {
+        (args, cancellation) -> "Checked: " + args.get("prompt").asText() + " -> operational")),
+        new FleetOptions().withDbPath("async-jobs.sqlite"))) {
     System.out.println(fleet.launch("service_researcher", "billing-api"));
     System.out.println(fleet.launch("service_researcher", "auth-api"));
     fleet.drain();

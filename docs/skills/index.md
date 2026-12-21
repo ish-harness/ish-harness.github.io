@@ -65,7 +65,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Skills};
 
 fn main() -> Result<(), Error> {
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.add_search_path("./my-skills")?;
 
     let agent = Agent::new()
@@ -99,7 +99,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	skills := &ish.Skills{}
+	skills := must(ish.NewSkills())
 	defer skills.Close()
 	must(skills.AddSearchPath("./my-skills"))
 

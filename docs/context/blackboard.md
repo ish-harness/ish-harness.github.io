@@ -67,11 +67,11 @@ console.log(agent.run("Summarize the current case information.").content);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::{Agent, Context};
+use ish_harness::{Agent, Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     let first = context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("coordinator"))?;
     context.set_with("invoice_total", json!(1250.0), ContextSetRequest::new().author("coordinator"))?;
 
@@ -113,7 +113,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	first := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
 	must(context.SetWith("invoice_total", 1250.0, types.ContextSetRequest{Author: "coordinator"}))
 
@@ -163,7 +163,7 @@ import io.github.ishharness.types.*;
 
 public final class SharedCase {
   public static void main(String[] args) throws Exception {
-    var context = new Context();
+    var context = new Context(new ContextOptions());
     var first = context.set("case_status", "under_review", new ContextSetRequest().withAuthor("coordinator"));
     context.set("invoice_total", 1250.0, new ContextSetRequest().withAuthor("coordinator"));
 
@@ -221,8 +221,8 @@ sequenceDiagram
 ## Attaching Blackboard context across the 6 SDKs
 
 All six SDKs expose `Context` as a generated class. A `Context` is a value
-built from its members (`Context()`, `new Context()`, `&ish.Context{}`,
-`Context::new()`), and `close()` releases it when you are done. Each method
+built by its constructor (`Context()`, `new Context()`,
+`ish.NewContext(ish.ContextOptions{})`, `Context::new(ContextOptions::new())?`), and `close()` releases it when you are done. Each method
 takes its required members as positional parameters (`set(key, value)`,
 `get(key)`) and its optional members as named arguments: keyword arguments in
 Python, a trailing object in TypeScript, named arguments in C#, a request
@@ -323,7 +323,7 @@ use ish_harness::types::{
     ContextDocumentReadRequest, ContextDocumentSearchRequest, DocumentIndexCompareRequest, DocumentIndexReadRequest,
     DocumentIndexSearchRequest, DocumentQuery,
 };
-use ish_harness::{Context, DocumentIndex};
+use ish_harness::{Context, ContextOptions, DocumentIndex, DocumentIndexOptions};
 use serde_json::json;
 
 fn queries() -> [DocumentQuery; 2] {
@@ -336,14 +336,14 @@ fn queries() -> [DocumentQuery; 2] {
 fn main() -> Result<(), Error> {
     let source = r#"{"service":{"name":"ledger","retries":4},"notes":"Retry on 503."}"#;
 
-    let index = DocumentIndex::new(source);
+    let index = DocumentIndex::new(source, DocumentIndexOptions::new())?;
     println!("{}", index.inspect()?);
     println!("{}", index.search_with("ledger retry", DocumentIndexSearchRequest::new().limit(4))?);
     println!("{}", index.compare_with(queries(), DocumentIndexCompareRequest::new().limit_each(1))?);
     println!("{}", index.read_with(DocumentIndexReadRequest::new().path("$.service.retries"))?);
     println!("{:?}", index.stats()?);
 
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     context.set("config", json!(source))?;
     println!("{}", context.inspect_document("config")?);
     println!("{}", context.search_document_with("config", "ledger retry", ContextDocumentSearchRequest::new().limit(4))?);
@@ -380,14 +380,14 @@ func main() {
 		{Label: new("errors"), Query: "503"},
 	}
 
-	index := &ish.DocumentIndex{Source: source}
+	index := must(ish.NewDocumentIndex(source, ish.DocumentIndexOptions{}))
 	fmt.Println(must(index.Inspect()))
 	fmt.Println(must(index.SearchWith("ledger retry", types.DocumentIndexSearchRequest{Limit: new(4)})))
 	fmt.Println(must(index.CompareWith(queries, types.DocumentIndexCompareRequest{LimitEach: new(1)})))
 	fmt.Println(must(index.ReadWith(types.DocumentIndexReadRequest{Path: "$.service.retries"})))
 	fmt.Println(must(index.Stats()))
 
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	must(context.Set("config", source))
 	fmt.Println(must(context.InspectDocument("config")))
 	fmt.Println(must(context.SearchDocumentWith("config", "ledger retry", types.ContextDocumentSearchRequest{Limit: new(4)})))
@@ -440,14 +440,14 @@ public final class DocumentSearch {
         new DocumentQuery().withLabel("service").withQuery("ledger"),
         new DocumentQuery().withLabel("errors").withQuery("503"));
 
-    var index = new DocumentIndex(source);
+    var index = new DocumentIndex(source, new DocumentIndexOptions());
     System.out.println(index.inspect());
     System.out.println(index.search("ledger retry", new DocumentIndexSearchRequest().withLimit(4L)));
     System.out.println(index.compare(queries, new DocumentIndexCompareRequest().withLimitEach(1L)));
     System.out.println(index.read(new DocumentIndexReadRequest().withPath("$.service.retries")));
     System.out.println(index.stats());
 
-    var context = new Context();
+    var context = new Context(new ContextOptions());
     context.set("config", source);
     System.out.println(context.inspectDocument("config"));
     System.out.println(context.searchDocument("config", "ledger retry", new ContextDocumentSearchRequest().withLimit(4L)));

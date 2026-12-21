@@ -66,11 +66,11 @@ console.log(agent.run("What is the current case status?").content);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::{Agent, Context};
+use ish_harness::{Agent, Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("host"))?;
     let agent = Agent::new()
         .name("reviewer")
@@ -95,8 +95,15 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func main() {
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	if _, err := context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "host"}); err != nil {
 		panic(err)
 	}
@@ -138,11 +145,12 @@ Console.WriteLine(agent.Run("What is the current case status?").Content);
 ```java
 import io.github.ishharness.Agent;
 import io.github.ishharness.Context;
+import io.github.ishharness.ContextOptions;
 import io.github.ishharness.types.ContextSetRequest;
 
 public final class Overview {
   public static void main(String[] args) throws Exception {
-    var context = new Context();
+    var context = new Context(new ContextOptions());
     context.set("case_status", "under_review", new ContextSetRequest().withAuthor("host"));
     var agent = new Agent()
         .withName("reviewer")

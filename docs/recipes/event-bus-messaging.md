@@ -12,7 +12,7 @@ import TabItem from '@theme/TabItem';
 
 Use the Rust event bus to coordinate decoupled agents and background tasks with wildcard topic routing (`build.*`, `inbox.<agent>`), bounded subscriber queues, and missed-event reporting.
 
-Every SDK has the same `EventBus` class (`&ish.EventBus{}` in Go, `EventBus::new()` in Rust). Built from its members with no setup call, it owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
+Every SDK has the same `EventBus` class (`ish.NewEventBus(ish.EventBusOptions{})` in Go, `EventBus::new(EventBusOptions::new())?` in Rust). The constructor creates the bus, so there is no setup call; it owns the Rust handle, subscribes to a topic pattern, publishes, and polls a subscription.
 
 ```mermaid
 flowchart LR
@@ -74,11 +74,11 @@ try {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsPublishRequest;
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
 
     for (topic, artifact) in [("build.api", "api-v2"), ("build.web", "web-v2")] {
@@ -116,7 +116,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -156,7 +156,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   String subscription = bus.subscribe("build.*");
 
   bus.publish("build.api", Map.of("status", "complete", "artifact", "api-v2"),

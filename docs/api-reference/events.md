@@ -18,8 +18,9 @@ The event bus provides process-local publish/subscribe routing in every SDK:
 - targeted agent inboxes (`inbox.<recipient>`).
 
 Event payloads must be finite JSON values. Every SDK has the same generated
-`EventBus` class, built from its members with `EventBus()` (`&ish.EventBus{}`
-in Go, `EventBus::new()` in Rust). It owns the Rust handle and releases it on
+`EventBus` class, built by its constructor, which creates the Rust handle and can fail:
+`EventBus()` (`ish.NewEventBus(ish.EventBusOptions{})` in Go,
+`EventBus::new(EventBusOptions::new())?` in Rust). It owns the Rust handle and releases it on
 `close()` / `Close()` / `Dispose()`.
 
 <Tabs groupId="language" queryString>
@@ -61,11 +62,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsPublishRequest;
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("infra.*")?;
     bus.publish_with(
         "infra.database.failover",
@@ -102,7 +103,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("infra.*"))
@@ -141,7 +142,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("infra.*");
   bus.publish("infra.database.failover", Map.of("primary_node", "db-02", "status", "active"),
       new EventsPublishRequest().withSource("monitor"));
@@ -175,7 +176,7 @@ casing:
 
 | Operation | Python / Rust | TypeScript / Java | Go / C# | Returns |
 | --- | --- | --- | --- | --- |
-| Build bus | `EventBus(...)` (Rust: `EventBus::new()`) | `new EventBus(...)` | `&ish.EventBus{...}` (Go) / `new EventBus { ... }` (C#) | the bus |
+| Build bus | `EventBus(...)` (Rust: `EventBus::new(EventBusOptions::new()...)?`) | `new EventBus(...)` (Java: `new EventBus(new EventBusOptions()...)`) | `ish.NewEventBus(ish.EventBusOptions{...})` (Go) / `new EventBus(...)` (C#) | the bus |
 | Subscribe | `subscribe(pattern)` | `subscribe(pattern)` | `Subscribe(pattern)` | the subscription id |
 | Publish | `publish(topic, payload, source=...)` | `publish(topic, payload, ...)` | `Publish(topic, payload, ...)` | delivery count and the event |
 | Poll cursor | `poll(subscription, limit=..., wait_ms=...)`, `poll_async` | `poll`, `pollAsync` | `Poll`, `PollAsync` | `messages` and `lagged` |

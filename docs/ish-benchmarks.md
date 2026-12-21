@@ -169,5 +169,5 @@ Four repetitions are averaged per framework.
 
 - [`ish-benchmarks` Repository](https://github.com/ish-harness/ish-benchmarks)
 - [ISH Runtime & Six SDKs (`ish-harness`)](https://github.com/ish-harness/ish-harness)
-- [ISH Code CLI (`ish-code`)](https://github.com/ish-harness/ish-code)
+- [ISH Code CLI (`ish code`)](./ish-code)
 - [Six-Language Examples (`ish-examples`)](https://github.com/ish-harness/ish-examples)

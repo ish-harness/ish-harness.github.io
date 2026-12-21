@@ -32,7 +32,7 @@ This document is the operational manual and specification for AI coding agents o
 5. **Docusaurus Admonition Syntax**:
    - Use bracketed titles: `:::note[Title]`, `:::tip[Title]`, `:::warning[Title]`. Unbracketed directives will not parse as custom-titled admonition boxes in Docusaurus v3.
 6. **Versioned Docs**:
-   - `docs/` is the current release (labelled in `docusaurus.config.ts`; 0.2.0 now, with 0.1.8 archived in `versioned_docs/version-0.1.8/`). Older releases are archives in `versioned_docs/version-<X>/` and `versioned_sidebars/`, listed newest first in `versions.json`. Never edit an archive except to keep the versioned build passing.
+   - `docs/` is the current release (labelled in `docusaurus.config.ts`; 0.2.1 now, with 0.1.8 archived in `versioned_docs/version-0.1.8/`). Older releases are archives in `versioned_docs/version-<X>/` and `versioned_sidebars/`, listed newest first in `versions.json`. Never edit an archive except to keep the versioned build passing.
    - To cut a release, run `npx docusaurus docs:version <X>` before updating `docs/`, then add the version to the `versions` map in `docusaurus.config.ts`.
 7. **Snippets**:
    - Every Python, TypeScript, Rust, Go, C#, and Java block must compile against the released SDK. A block is a whole program or imports plus statements that declare everything they use: there is no client to open, so no snippet assumes a `client` variable or a value from an earlier block. A block that cannot run in a scripted environment is preceded by `{/* ish:no-run: reason */}`.

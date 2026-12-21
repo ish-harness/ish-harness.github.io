@@ -13,56 +13,61 @@ ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols throu
 
 ## Protocol entry points by language
 
-All six SDKs expose the same classes for MCP, A2A, ACP, and AG-UI. Each one is a value built from its members, like `Agent`: there is no client to open, and optional settings are constructor options. Server-side classes take your tools as `Tool` values, whose names select them, and release their Rust state with `close()`:
+All six SDKs expose the same classes for MCP, A2A and AG-UI, and the same `Agent` methods for ACP. A class you construct directly is built when you construct it, so a bad option fails there; required members come first and optional settings go in the constructor's options (`new Type(...)` in TypeScript, C# and Java, `Type(...)` in Python, `ish.NewType(...)` in Go and `Type::new(...)?` in Rust). Server-side classes take your tools as `Tool` values, whose names select them, and release their Rust state with `close()`:
 
 | Protocol | Classes |
 | :--- | :--- |
 | MCP | `McpClient` (a stdio `command` or an HTTP `url`), `McpServer` (`server_name`, `server_version`); an agent also takes MCP servers as strings in `mcp_servers` |
 | A2A | `A2aRouter` (`max_messages`, `max_bytes`), `RemoteAgent` (`url`) |
-| ACP | `AcpServer` |
+| ACP | `Agent.serve_acp()` runs the server on standard input and output; `Agent.start_session()` and `Agent.load_session()` return an `AgentSession` |
 | AG-UI | `AguiStream` for a queue of events, `AguiEvent` for one event |
 
-The snippet builds one of each server-side class and makes one call on it:
+The snippet builds one of each class and makes one call on it. `AcpServer` no longer exists: an editor talks to `agent.serve_acp()`, and an in-process app drives the same sessions through `AgentSession` (see [events and sessions](../../ui/events-and-sessions)).
 
 <Tabs groupId="language" queryString>
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
-from ish import A2aRouter, AcpServer, AguiStream, McpServer, Tool
+from ish import A2aRouter, Agent, AguiStream, McpServer, Tool
 
 echo = Tool("echo", "Echo the text back.", "text: string", lambda arguments, cancellation: arguments["text"])
 
 router = A2aRouter()
 print("A2aRouter", router.register_endpoint("echo"))
-print("AcpServer", AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echo]))
+agent = Agent(model="openai:gpt-4o-mini", tools=[echo])
+with agent.start_session() as session:
+    print("AgentSession", session.id() is not None)
 print("AguiStream", AguiStream().emit("status"))
 mcp = McpServer(server_name="example-mcp", server_version="1.0.0")
 print("McpServer", mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, [echo]))
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { A2aRouter, AcpServer, AguiStream, McpServer, Tool } from "ish-harness";
+import { A2aRouter, Agent, AguiStream, McpServer, Tool } from "ish-harness";
 
 const echo = new Tool("echo", "Echo the text back.", "text: string", (args: Record<string, unknown>) => String(args.text));
 
 const router = new A2aRouter();
 console.log("A2aRouter", router.registerEndpoint("echo"));
-console.log("AcpServer", new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echo]));
+const agent = new Agent({ model: "openai:gpt-4o-mini", tools: [echo] });
+const session = agent.startSession();
+console.log("AgentSession", session.id() !== undefined);
+session.close();
 console.log("AguiStream", new AguiStream().emit("status"));
 const mcp = new McpServer({ server_name: "example-mcp", server_version: "1.0.0" });
 console.log("McpServer", mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, [echo]));
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::AguiEventType;
-use ish_harness::{A2aRouter, AcpServer, AguiStream, Cancellation, McpServer, Tool};
+use ish_harness::{A2aRouter, A2aRouterOptions, Agent, AguiStream, Cancellation, McpServer, McpServerOptions, Tool};
 use serde_json::{json, Map, Value};
 
 fn main() -> Result<(), Error> {
@@ -70,18 +75,21 @@ fn main() -> Result<(), Error> {
         Ok(args["text"].clone())
     });
 
-    let router = A2aRouter::new();
+    let router = A2aRouter::new(A2aRouterOptions::new())?;
     println!("A2aRouter {:?}", router.register_endpoint("echo")?);
-    println!("AcpServer {:?}", AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&echo])?);
-    println!("AguiStream {:?}", AguiStream::new().emit(AguiEventType::STATUS)?);
-    let mcp = McpServer::new().server_name("example-mcp").server_version("1.0.0");
+    let agent = Agent::new().model("openai:gpt-4o-mini").tools([&echo]);
+    let session = agent.start_session()?;
+    println!("AgentSession {}", !session.id()?.is_empty());
+    session.close()?;
+    println!("AguiStream {:?}", AguiStream::new()?.emit(AguiEventType::STATUS)?);
+    let mcp = McpServer::new(McpServerOptions::new().server_name("example-mcp").server_version("1.0.0"))?;
     println!("McpServer {:?}", mcp.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), [&echo])?);
     Ok(())
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
 package main
@@ -104,23 +112,24 @@ func echoText(args map[string]any, _ *ish.Cancellation) (any, error) { return ar
 func main() {
 	echo := ish.Tool{Name: "echo", Description: "Echo the text back.", Parameters: "text: string", Function: echoText}
 
-	router := &ish.A2aRouter{}
+	router := must(ish.NewA2aRouter(ish.A2aRouterOptions{}))
 	defer router.Close()
 	fmt.Println("A2aRouter", must(router.RegisterEndpoint("echo")))
-	acp := &ish.AcpServer{}
-	defer acp.Close()
-	fmt.Println("AcpServer", must(acp.ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{echo})))
-	agui := &ish.AguiStream{}
+	agent := ish.Agent{Model: "openai:gpt-4o-mini", Tools: []ish.Tool{echo}}
+	session := must(agent.StartSession())
+	defer session.Close()
+	fmt.Println("AgentSession", must(session.ID()) != "")
+	agui := must(ish.NewAguiStream())
 	defer agui.Close()
 	fmt.Println("AguiStream", must(agui.Emit("status")))
-	mcp := &ish.McpServer{ServerName: "example-mcp", ServerVersion: "1.0.0"}
+	mcp := must(ish.NewMcpServer(ish.McpServerOptions{ServerName: "example-mcp", ServerVersion: "1.0.0"}))
 	defer mcp.Close()
 	fmt.Println("McpServer", must(mcp.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, []ish.Tool{echo})))
 }
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -132,16 +141,17 @@ var echo = new Tool("echo", "Echo the text back.", "text: string", EchoText);
 
 using var router = new A2aRouter();
 Console.WriteLine($"A2aRouter {router.RegisterEndpoint("echo")}");
-using var acp = new AcpServer();
-Console.WriteLine($"AcpServer {acp.ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [echo])}");
+var agent = new Agent { Model = "openai:gpt-4o-mini", Tools = [echo] };
+using var session = agent.StartSession();
+Console.WriteLine($"AgentSession {session.Id() != null}");
 using var agui = new AguiStream();
 Console.WriteLine($"AguiStream {agui.Emit("status")}");
-using var mcp = new McpServer { ServerName = "example-mcp", ServerVersion = "1.0.0" };
+using var mcp = new McpServer(serverName: "example-mcp", serverVersion: "1.0.0");
 Console.WriteLine($"McpServer {mcp.Handle(new { jsonrpc = "2.0", id = 1, method = "tools/list" }, [echo])}");
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
 import io.github.ishharness.*;
@@ -152,13 +162,14 @@ import java.util.Map;
 public final class Protocols {
     public static void main(String[] argv) throws Exception {
         var echo = new Tool("echo", "Echo the text back.", "text: string", (args, c) -> args.get("text").asText());
+        var agent = new Agent().withModel("openai:gpt-4o-mini").withTools(List.of(echo));
 
-        try (var router = new A2aRouter();
-             var acp = new AcpServer();
+        try (var router = new A2aRouter(new A2aRouterOptions());
+             var session = agent.startSession();
              var agui = new AguiStream();
-             var mcp = new McpServer().withServerName("example-mcp").withServerVersion("1.0.0")) {
+             var mcp = new McpServer(new McpServerOptions().withServerName("example-mcp").withServerVersion("1.0.0"))) {
             System.out.println("A2aRouter " + router.registerEndpoint("echo"));
-            System.out.println("AcpServer " + acp.serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(echo)));
+            System.out.println("AgentSession " + (session.id() != null));
             System.out.println("AguiStream " + agui.emit(AguiEventType.STATUS));
             System.out.println("McpServer " + mcp.handle(Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/list"), List.of(echo)));
         }
@@ -166,7 +177,7 @@ public final class Protocols {
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ```mermaid

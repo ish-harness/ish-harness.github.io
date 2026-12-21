@@ -253,12 +253,12 @@ console.log(metrics.snapshot());
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{LifecycleRequest, MetricsObserverRequest, ObservedEntityType, ObservedEvent};
-use ish_harness::{Agent, Metrics, OtelExporter};
+use ish_harness::{Agent, Metrics, OtelExporter, OtelExporterOptions};
 use serde_json::Value;
 
 fn main() -> Result<(), Error> {
-    let metrics = Metrics::new();
-    let traces = OtelExporter::new().export_to_memory(true);
+    let metrics = Metrics::new()?;
+    let traces = OtelExporter::new(OtelExporterOptions::new().export_to_memory(true))?;
 
     let metrics_observer = metrics.observer_with(
         MetricsObserverRequest::new()
@@ -300,8 +300,8 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	metrics := &ish.Metrics{}
-	traces := &ish.OtelExporter{ExportToMemory: true}
+	metrics := must(ish.NewMetrics())
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{ExportToMemory: true}))
 
 	agent := ish.Agent{
 		Name:  new("observed_assistant"),
@@ -331,7 +331,7 @@ using Ish.Harness;
 using Ish.Harness.Types;
 
 var metrics = new Metrics();
-var traces = new OtelExporter { ExportToMemory = true };
+var traces = new OtelExporter(exportToMemory: true);
 
 var agent = new Agent
 {
@@ -365,7 +365,7 @@ import java.util.List;
 public final class Observers {
     public static void main(String[] argv) throws Exception {
         var metrics = new Metrics();
-        var traces = new OtelExporter().withExportToMemory(true);
+        var traces = new OtelExporter(new OtelExporterOptions().withExportToMemory(true));
 
         var agent = new Agent()
             .withName("observed_assistant")

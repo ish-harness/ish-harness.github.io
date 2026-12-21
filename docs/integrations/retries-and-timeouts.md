@@ -1,0 +1,193 @@
+---
+id: retries-and-timeouts
+title: Retries and timeouts
+description: "How ish streams model replies, the three transport limits that replace the total deadline, retries with Retry-After, broken streams and the reply limit."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Retries and timeouts for model calls
+
+Every model call is a streaming request, whether or not you read the stream. A long reply from a slow model is not cut
+off by a total deadline.
+
+## Three limits, no total deadline
+
+| Limit | Default | Setting |
+| :--- | :--- | :--- |
+| Connect | 30 s | `connect_timeout` |
+| Response headers | 300 s | `headers_timeout` |
+| Idle between chunks | 30 minutes | `idle_timeout` |
+
+All three are seconds (a number with fractions) on the model configuration. A reply may take as long as it likes while
+chunks keep arriving. The earlier fixed 120-second deadline is gone.
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent, ModelConfig, ProviderKind
+
+config = ModelConfig(
+    providers=[{"provider": ProviderKind.OPENAI_CHAT, "model": "gpt-4o-mini"}],
+    connect_timeout=10.0,
+    headers_timeout=120.0,
+    idle_timeout=600.0,
+)
+agent = Agent(name="assistant", model_config=config)
+print(agent.run("Say hello.").content)
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, ModelConfig, ProviderKind } from "ish-harness";
+
+const config: ModelConfig = {
+  providers: [{ provider: ProviderKind.OPENAI_CHAT, model: "gpt-4o-mini" }],
+  connect_timeout: 10.0,
+  headers_timeout: 120.0,
+  idle_timeout: 600.0,
+};
+const agent = new Agent({ name: "assistant", model_config: config });
+console.log(agent.run("Say hello.").content);
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::ModelProvider;
+use ish_harness::{Agent, ModelConfig, ProviderKind};
+
+fn main() -> Result<(), Error> {
+    let config = ModelConfig::new()
+        .providers([ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini")])
+        .connect_timeout(10.0)
+        .headers_timeout(120.0)
+        .idle_timeout(600.0);
+    let agent = Agent::new().name("assistant").model_config(config);
+    println!("{}", agent.run("Say hello.")?.content);
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func main() {
+	agent := ish.Agent{
+		Name: new("assistant"),
+		ModelConfig: &ish.ModelConfig{
+			Providers: new([]types.ModelProvider{
+				{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini"},
+			}),
+			ConnectTimeout: new(10.0),
+			HeadersTimeout: new(120.0),
+			IdleTimeout:    new(600.0),
+		},
+	}
+	result, err := agent.Run("Say hello.")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Content)
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using Ish.Harness;
+
+var agent = new Agent
+{
+    Name = "assistant",
+    ModelConfig = new ModelConfig
+    {
+        Providers = [new() { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini" }],
+        ConnectTimeout = 10.0,
+        HeadersTimeout = 120.0,
+        IdleTimeout = 600.0,
+    },
+};
+Console.WriteLine(agent.Run("Say hello.").Content);
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.List;
+
+var config = new ModelConfig()
+    .withProviders(List.of(new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini")))
+    .withConnectTimeout(10.0)
+    .withHeadersTimeout(120.0)
+    .withIdleTimeout(600.0);
+var agent = new Agent().withName("assistant").withModelConfig(config);
+System.out.println(agent.run("Say hello.").getContent());
+```
+
+  </TabItem>
+</Tabs>
+
+## Retries
+
+A request is retried up to **5 times** when the provider answers 429 or any 5xx status (599 included), and when a stream
+breaks. The waits are 1, 2, 4, 8 and 16 seconds, plus up to 25% jitter. A `Retry-After` header is honoured, in seconds
+or as an HTTP date, and capped at 60 seconds.
+
+A **broken stream** is one that ends without its terminal event (`[DONE]` or a `finish_reason` on Chat Completions,
+`message_stop` on Anthropic, `response.completed` or `response.incomplete` on Responses, `finishReason` on Gemini), or
+that is idle longer than the idle limit. ish discards every partial fragment of that reply and asks again. This is safe
+because no tool runs from a reply until the reply is complete, so a retry can cost tokens but never repeat an action.
+
+You can see it happen:
+
+- Each attempt's chunks carry an attempt number, and the `stream_retry` event (with the attempt) comes before the new
+  attempt's chunks.
+- The usage of every attempt that reports usage is added to the run's totals.
+- Text already streamed is not taken back silently: a client that shows the stream will show the failed attempt's text,
+  then the retried reply. Over ACP, which cannot retract a chunk, the retry arrives as an `_ish/session_event`
+  notification. The stored history and the final result hold only the final attempt.
+
+## Reply limit
+
+ish never sizes the reply limit from its own estimate alone. When the window `W` and the prompt size `C` are known, the
+limit sent is the smaller of your limit and `W − C − 4,096`; before the first request it is the smaller of your limit and
+a quarter of the window. When the limit is unknown, none is sent, except on Anthropic, which requires one (8,192). A reply
+cut by the limit is continued, and tool calls from a cut reply never run.
+
+Some providers answer 400 for a length problem. ish retries once with the limit halved and then ends with stop reason
+`length_error`. A 400 that names `max_completion_tokens` is retried once with `max_tokens`, and a 400 for
+`stream_options` once without it; the endpoint's choice is kept for the rest of the run. A context-overflow 400 starts
+[compaction](../context/conversation-compaction).
+
+## Messy replies are not the end of a run
+
+An empty reply, a reasoning-only reply, malformed tool-call JSON, tool calls written as text (a `<tool_call>` JSON tag, an XML `<function=…>` form, or a `[TOOL_CALLS]` list), an unknown tool and bad arguments each become
+a message to the model saying what was wrong, and the run continues. A final empty reply is asked about once; if the next
+one is empty too the run ends with stop reason `empty_final`. These notes arrive inside a tool result where possible, so
+the model's earlier reasoning is not dropped by a trailing user message.
+
+## The stuck guard
+
+If the same call (tool, arguments and a hash of the result) occurs three times in a row, the model gets one nudge for it.
+The guard never stops the run, and repeating a test command after an edit is not a repeat because its result changes.

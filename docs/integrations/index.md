@@ -58,10 +58,10 @@ sandbox.close();
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{Agent, Persistence, Sandbox};
+use ish_harness::{Agent, Persistence, PersistenceOptions, Sandbox, SandboxOptions};
 
-let sandbox = Sandbox::new().root_dir("./workspace");
-let persistence = Persistence::new().path("./data/traces.db");
+let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./workspace"))?;
+let persistence = Persistence::new(PersistenceOptions::new().path("./data/traces.db"))?;
 let agent = Agent::new()
     .name("workspace_assistant")
     .model("openai:gpt-4o-mini")
@@ -84,9 +84,16 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./workspace")}))
 defer sandbox.Close()
-persistence := &ish.Persistence{Path: "./data/traces.db"}
+persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/traces.db"}))
 defer persistence.Close()
 
 agent := ish.Agent{
@@ -110,8 +117,8 @@ fmt.Println(result.Content)
 ```csharp
 using Ish.Harness;
 
-using var sandbox = new Sandbox { RootDir = "./workspace" };
-using var persistence = new Persistence { Path = "./data/traces.db" };
+using var sandbox = new Sandbox(rootDir: "./workspace");
+using var persistence = new Persistence(path: "./data/traces.db");
 var agent = new Agent
 {
     Name = "workspace_assistant",
@@ -130,8 +137,8 @@ Console.WriteLine(agent.Run("List files in the workspace.").Content);
 ```java
 import io.github.ishharness.*;
 
-try (var sandbox = new Sandbox().withRootDir("./workspace");
-     var persistence = new Persistence().withPath("./data/traces.db")) {
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"));
+     var persistence = new Persistence(new PersistenceOptions().withPath("./data/traces.db"))) {
   var agent = new Agent()
       .withName("workspace_assistant")
       .withModel("openai:gpt-4o-mini")

@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.0."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.1."
 ---
 
 # Release Changelog
@@ -9,7 +9,55 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.2.0` (Current)
+## `0.2.1` (Current)
+
+A release about how an agent behaves by default, what a user interface can drive, and the coding CLI. All six SDKs get the same generated surface and the same defaults. See the [migration guide](./migration#021-changes) for what to change.
+
+### Model wire and loop
+
+- **Earlier reasoning is sent back** on every turn in the field and shape it came in (Chat Completions, Responses, Anthropic and Gemini), and the effort setting is sent on every call. See [reasoning and effort](./integrations/reasoning-and-effort).
+- **No default temperature.** Nothing is sent unless you set it, and a value you set is always sent.
+- **Messy replies continue the run.** Empty and reasoning-only replies, malformed tool-call JSON, tool calls written as text, unknown tools and bad arguments each tell the model what was wrong. Argument-name variants such as `file_path` and `cmd` are accepted.
+- **Every model call streams.** The 120 s total deadline is replaced by connect (30 s), headers (300 s) and idle (30 min) limits, and retries go to 5 with backoff, jitter and `Retry-After`. See [retries and timeouts](./integrations/retries-and-timeouts).
+- **Compaction is on by default**, triggered by the model's window with a written summary of older turns. See [compaction](./context/conversation-compaction).
+- **Concurrent tool calls** run together, including several calls to one tool; calls on the same path keep their order.
+- **A stuck guard** sends one nudge when the same call returns the same result three times; it never stops the run.
+
+### Tools and the `coding` preset
+
+- **The `coding` preset:** a short prompt and four tools (`bash`, `read`, `edit`, `write`), identical in every SDK and the default of `ish code`. No turn cap. See [the coding preset](./coding/preset).
+- **A new shell:** `bash`, a 300 s default timeout, only the timed-out call's process group stopped, and tracked background jobs that outlive a run when the sandbox is `isolated`. See [shell, jobs and isolation](./coding/shell-and-jobs).
+- **An output cap:** long output is shown as its head and tail and stored whole in a file the model can read. See [the output cap](./context/tool-output-management).
+- **A new `edit`** with several edits per call, changed lines on success and the closest lines on failure, and a read-only mode that mounts only `read`, `grep` and `glob`.
+- **Images** are decoded, converted and scaled before sending.
+
+### Public surface
+
+- **Typed `ModelUsage`:** all 11 fields, including cached, cache-write and reasoning tokens.
+- **Typed content parts, warnings, `stop_reason` and `background_jobs`** on run results; cancelling a run returns a result.
+- **Removed request options:** `compaction_turn_threshold`, `context_compaction`, `auto_virtualize`, `virtualize_threshold`, `tombstone_observations`, `tombstone_threshold`, `context_offload` and `model.supports_temperature`.
+- **Handles are created eagerly** and `Context.storage_directory()` is a method in every SDK.
+
+### UI layer
+
+- **One event and control model** with three adapters: the SDK stream (`AgentSession`), ACP and HTTP/SSE. Sessions are stored, replayed and resumed with `Last-Event-ID`. See [events and sessions](./ui/events-and-sessions).
+- **ACP v1:** `agent.serve_acp()` replaces `AcpServer`, with streaming updates, cancel, permissions, modes, session load, and `fs` and `terminal` delegation. See [ACP](./integrations/protocols/acp).
+- **HTTP:** `agent.serve_http()` and the `ish-server` binary share the `/api/sessions/*` routes, which replace `/api/chat/stream`, and ten stable error codes. See [HTTP routes and error codes](./ui/http-routes-and-errors).
+
+### `ish code`
+
+- **`ish-code` is now `ish code`,** a subcommand of the single `ish` binary in this workspace. Install with `cargo install ish-cli` or the release tarball. See [ish code](./ish-code).
+- **Headless runs** are configured by flags and `ISH_*` variables, with exit statuses, a one-line JSON result, an ATIF trajectory and `ish code settings --format json`. See [headless runs and CI](./ish-code/headless-and-ci).
+- **`ish code serve-acp`** is the core ACP server.
+
+### Documentation
+
+- New pages for the `coding` preset, shell and jobs, the output cap, compaction, reasoning and effort, retries and timeouts, events and sessions, HTTP routes and error codes, and the `ish code` section.
+- SDK code samples for the 0.2.1 surface are added once the public names are final.
+
+---
+
+## `0.2.0`
 
 A breaking release that replaces the request API with plain values. All six SDKs change together and keep no aliases or compatibility layer. See [Migrating from 0.1.x](./migration) for what every 0.1.8 symbol became.
 

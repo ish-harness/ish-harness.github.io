@@ -207,7 +207,7 @@ use std::fs;
 
 use ish_harness::errors::Error;
 use ish_harness::types::{AgentRunRequest, ApprovalResumeSessionFinishRequest, ResumeFinishStatus};
-use ish_harness::{Agent, ApprovalSession, Cancellation, Persistence, Sandbox, Tool};
+use ish_harness::{Agent, ApprovalSession, ApprovalSessionOptions, Cancellation, Persistence, PersistenceOptions, Sandbox, SandboxOptions, Tool};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -215,17 +215,17 @@ type Args = Map<String, Value>;
 const PROMPT: &str = "Check the workspace for stale_report.csv and delete it if present.";
 const INSTRUCTIONS: &str = "Inspect files in the workspace first. Only delete files when confirmed stale.";
 
-fn workspace() -> Sandbox {
-    Sandbox::new().root_dir("./workspace")
+fn workspace() -> Result<Sandbox, Error> {
+    Sandbox::new(SandboxOptions::new().root_dir("./workspace"))
 }
 
 fn list_workspace(_: Args, _: Cancellation) -> Result<String, Error> {
-    workspace().list()
+    workspace()?.list()
 }
 
 fn delete_workspace_file(args: Args, _: Cancellation) -> Result<Value, Error> {
     let path = args["relative_path"].as_str().unwrap_or_default();
-    workspace().delete(path)?;
+    workspace()?.delete(path)?;
     Ok(json!({"deleted": true, "path": path, "reason": args["reason"]}))
 }
 
@@ -234,7 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./workspace")?;
     fs::write("./workspace/stale_report.csv", "id,status\n1,archived\n")?;
 
-    let persistence = Persistence::new().path("./data/traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./data/traces.db"))?;
     let list_tool = Tool::new("list_workspace", "List files currently inside the workspace.", "", list_workspace)
         .read_only(true);
     // requires_approval pauses the run before this tool runs.
@@ -266,9 +266,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let approved = false;
             let feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
             let session = if approved {
-                ApprovalSession::new(&persistence, &snapshot_id).approved(true)
+                ApprovalSession::new(&persistence, &snapshot_id, ApprovalSessionOptions::new().approved(true))?
             } else {
-                ApprovalSession::new(&persistence, &snapshot_id).approved(false).feedback(feedback)
+                ApprovalSession::new(&persistence, &snapshot_id, ApprovalSessionOptions::new().approved(false).feedback(feedback))?
             };
             println!("[REVIEW] {:?}", session.inspect()?);
 
@@ -327,9 +327,9 @@ func main() {
 	_ = os.MkdirAll("./workspace", 0o755)
 	_ = os.WriteFile("./workspace/stale_report.csv", []byte("id,status\n1,archived\n"), 0o644)
 
-	persistence := &ish.Persistence{Path: "./data/traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/traces.db"}))
 	defer persistence.Close()
-	sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./workspace")}))
 	defer sandbox.Close()
 
 	listTool := ish.Tool{Name: "list_workspace", Description: "List files currently inside the workspace.", Parameters: "",
@@ -363,9 +363,9 @@ func main() {
 		feedback := "Do not delete stale_report.csv. Summarize its contents instead."
 		var session *ish.ApprovalSession
 		if approved {
-			session = &ish.ApprovalSession{Persistence: persistence, SnapshotID: *details.SnapshotID, Approved: new(true)}
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, ish.ApprovalSessionOptions{Approved: new(true)}))
 		} else {
-			session = &ish.ApprovalSession{Persistence: persistence, SnapshotID: *details.SnapshotID, Feedback: feedback}
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, ish.ApprovalSessionOptions{Feedback: feedback}))
 		}
 		fmt.Println("[REVIEW]", must(session.Inspect()))
 
@@ -406,8 +406,8 @@ Directory.CreateDirectory("./data");
 Directory.CreateDirectory("./workspace");
 File.WriteAllText("./workspace/stale_report.csv", "id,status\n1,archived\n");
 
-var persistence = new Persistence { Path = "./data/traces.db" };
-var sandbox = new Sandbox { RootDir = "./workspace" };
+var persistence = new Persistence(path: "./data/traces.db");
+var sandbox = new Sandbox(rootDir: "./workspace");
 
 var listTool = new Tool("list_workspace", "List files currently inside the workspace.", "", (args, c) => sandbox.List(),
     readOnly: true);
@@ -450,8 +450,8 @@ catch (ApprovalRequiredError pause)
     var approved = false;
     var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
     var session = approved
-        ? new ApprovalSession(persistence, snapshotId) { Approved = true }
-        : new ApprovalSession(persistence, snapshotId) { Approved = false, Feedback = feedback };
+        ? new ApprovalSession(persistence, snapshotId, approved: true)
+        : new ApprovalSession(persistence, snapshotId, approved: false, feedback: feedback);
     Console.WriteLine($"[REVIEW] {session.Inspect()}");
 
     result = approved
@@ -489,8 +489,8 @@ Files.createDirectories(Path.of("./data"));
 Files.createDirectories(Path.of("./workspace"));
 Files.writeString(Path.of("./workspace/stale_report.csv"), "id,status\n1,archived\n");
 
-var persistence = new Persistence().withPath("./data/traces.db");
-var sandbox = new Sandbox().withRootDir("./workspace");
+var persistence = new Persistence(new PersistenceOptions().withPath("./data/traces.db"));
+var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"));
 
 var listTool = new Tool("list_workspace", "List files currently inside the workspace.", "", (args, c) -> sandbox.list())
     .withReadOnly(true);
@@ -521,8 +521,8 @@ try {
   var approved = false;
   var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
   var session = approved
-      ? new ApprovalSession(persistence, details.getSnapshotId()).withApproved(true)
-      : new ApprovalSession(persistence, details.getSnapshotId()).withApproved(false).withFeedback(feedback);
+      ? new ApprovalSession(persistence, details.getSnapshotId(), new ApprovalSessionOptions().withApproved(true))
+      : new ApprovalSession(persistence, details.getSnapshotId(), new ApprovalSessionOptions().withApproved(false).withFeedback(feedback));
   System.out.println("[REVIEW] " + session.inspect());
 
   result = approved

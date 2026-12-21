@@ -73,7 +73,7 @@ try {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Cancellation, Persistence, Tool};
+use ish_harness::{Agent, Cancellation, Persistence, Tool, PersistenceOptions};
 use serde_json::{Map, Value};
 
 type Args = Map<String, Value>;
@@ -85,7 +85,7 @@ fn remove_report(args: Args, _: Cancellation) -> Result<String, Error> {
 fn main() -> Result<(), Error> {
     let tool = Tool::new("remove_report", "Remove a temporary report after human approval.", "path: string", remove_report)
         .requires_approval(true);
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     let agent = Agent::new()
         .name("cleaner")
         .model("openai:gpt-4o-mini")
@@ -116,6 +116,13 @@ import (
 	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func removeReport(args map[string]any, _ *ish.Cancellation) (any, error) {
 	return fmt.Sprintf("Removed %v.", args["path"]), nil
 }
@@ -123,7 +130,7 @@ func removeReport(args map[string]any, _ *ish.Cancellation) (any, error) {
 func main() {
 	tool := ish.Tool{Name: "remove_report", Description: "Remove a temporary report after human approval.",
 		Parameters: "path: string", Function: removeReport, RequiresApproval: true}
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	agent := ish.Agent{Name: new("cleaner"), Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}, Persistence: persistence}
 	result, err := agent.Run("Remove the temporary report.")
 	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
@@ -148,7 +155,7 @@ static object RemoveReport(JsonObject args, Cancellation c) => $"Removed {args["
 
 var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string", RemoveReport,
     requiresApproval: true);
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 var agent = new Agent { Name = "cleaner", Model = "openai:gpt-4o-mini", Tools = [tool], Persistence = persistence };
 try
 {
@@ -177,7 +184,7 @@ public final class Main {
     public static void main(String[] argv) throws Exception {
         var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string",
             (args, c) -> removeReport(args, c)).withRequiresApproval(true);
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         var agent = new Agent()
             .withName("cleaner")
             .withModel("openai:gpt-4o-mini")
@@ -229,7 +236,7 @@ persistence = Persistence()
 persistence.save_snapshot("snap_01", {
     "snapshot_id": "snap_01",
     "status": "pending_approval",
-    "history": [{"role": "user", "content": "Remove the temporary report."}],
+    "history": [{"role": "user", "content": [{"type": "text", "text": "Remove the temporary report."}]}],
     "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}],
 })
 
@@ -252,7 +259,7 @@ const persistence = new Persistence();
 persistence.saveSnapshot("snap_01", {
   snapshot_id: "snap_01",
   status: "pending_approval",
-  history: [{ role: "user", content: "Remove the temporary report." }],
+  history: [{ role: "user", content: [{ type: "text", text: "Remove the temporary report." }] }],
   pending_actions: [{ id: "call_1", name: "remove_report", arguments: { path: "report.txt" } }],
 });
 
@@ -272,19 +279,19 @@ if (!inspection.blocked) {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{ApprovalResumeSessionFinishRequest, ResumeFinishStatus};
-use ish_harness::{ApprovalSession, Persistence};
+use ish_harness::{ApprovalSession, ApprovalSessionOptions, Persistence, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new();
+    let persistence = Persistence::new(PersistenceOptions::new())?;
     persistence.save_snapshot("snap_01", json!({
         "snapshot_id": "snap_01",
         "status": "pending_approval",
-        "history": [{"role": "user", "content": "Remove the temporary report."}],
+        "history": [{"role": "user", "content": [{"type": "text", "text": "Remove the temporary report."}]}],
         "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}]
     }))?;
 
-    let session = ApprovalSession::new(&persistence, "snap_01").approved(true);
+    let session = ApprovalSession::new(&persistence, "snap_01", ApprovalSessionOptions::new().approved(true))?;
     let inspection = session.inspect()?;
     if !inspection.blocked {
         let state = session.state()?;
@@ -323,15 +330,15 @@ func check(err error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{}))
 	check(persistence.SaveSnapshot("snap_01", map[string]any{
 		"snapshot_id":     "snap_01",
 		"status":          "pending_approval",
-		"history":         []any{map[string]any{"role": "user", "content": "Remove the temporary report."}},
+		"history":         []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Remove the temporary report."}}}},
 		"pending_actions": []any{map[string]any{"id": "call_1", "name": "remove_report", "arguments": map[string]any{"path": "report.txt"}}},
 	}))
 
-	session := &ish.ApprovalSession{Persistence: persistence, SnapshotID: "snap_01", Approved: new(true)}
+	session := must(ish.NewApprovalSession(persistence, "snap_01", ish.ApprovalSessionOptions{Approved: new(true)}))
 	inspection := must(session.Inspect())
 	if !inspection.Blocked {
 		state := must(session.State())
@@ -353,11 +360,11 @@ persistence.SaveSnapshot("snap_01", new
 {
     snapshot_id = "snap_01",
     status = "pending_approval",
-    history = new[] { new { role = "user", content = "Remove the temporary report." } },
+    history = new[] { new { role = "user", content = new[] { new { type = "text", text = "Remove the temporary report." } } } },
     pending_actions = new[] { new { id = "call_1", name = "remove_report", arguments = new { path = "report.txt" } } },
 });
 
-var session = new ApprovalSession(persistence, "snap_01") { Approved = true };
+var session = new ApprovalSession(persistence, "snap_01", approved: true);
 var inspection = session.Inspect();
 if (!inspection.Blocked)
 {
@@ -379,15 +386,15 @@ import java.util.Map;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence();
+        var persistence = new Persistence(new PersistenceOptions());
         persistence.saveSnapshot("snap_01", Map.of(
             "snapshot_id", "snap_01",
             "status", "pending_approval",
-            "history", List.of(Map.of("role", "user", "content", "Remove the temporary report.")),
+            "history", List.of(Map.of("role", "user", "content", List.of(Map.of("type", "text", "text", "Remove the temporary report.")))),
             "pending_actions", List.of(Map.of("id", "call_1", "name", "remove_report",
                 "arguments", Map.of("path", "report.txt")))));
 
-        var session = new ApprovalSession(persistence, "snap_01").withApproved(true);
+        var session = new ApprovalSession(persistence, "snap_01", new ApprovalSessionOptions().withApproved(true));
         var inspection = session.inspect();
         if (!inspection.getBlocked()) {
             var state = session.state();

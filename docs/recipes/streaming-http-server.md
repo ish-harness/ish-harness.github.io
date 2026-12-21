@@ -136,7 +136,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ish_harness::errors::Error;
-use ish_harness::{Agent, AgentStream, Cancellation, HttpServer, Tool};
+use ish_harness::{Agent, AgentStream, Cancellation, HttpServer, HttpServerOptionsInit, Tool};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -189,10 +189,10 @@ fn main() -> Result<(), Error> {
         });
 
     // Rust validates the bind address, auth, routes, body limits and SSE framing.
-    let server = HttpServer::new([&run, &open_stream, &next_event, &close_stream])
+    let server = HttpServer::new([&run, &open_stream, &next_event, &close_stream], HttpServerOptionsInit::new()
         .host("127.0.0.1")
         .port(8000)
-        .auth_token("dev-token");
+        .auth_token("dev-token"))?;
     let started = server.start()?;
     println!("HTTP server listening at {:?}", started.url);
     loop {
@@ -279,12 +279,11 @@ func main() {
 		}}
 
 	// Rust validates the bind address, auth, routes, body limits and SSE framing.
-	server := &ish.HttpServer{
-		Tools:     []ish.Tool{run, openStream, nextEvent, closeStream},
+	server := must(ish.NewHttpServer([]ish.Tool{run, openStream, nextEvent, closeStream}, ish.HttpServerOptionsInit{
 		Host:      "127.0.0.1",
 		Port:      new(8000),
 		AuthToken: "dev-token",
-	}
+	}))
 	defer server.Close()
 
 	started := must(server.Start())
@@ -384,10 +383,10 @@ var closeStream = new Tool("stream_close", "Release an open stream.", "request_i
 });
 
 // Rust validates the bind address, auth, routes, body limits and SSE framing.
-var server = new HttpServer(List.of(run, openStream, nextEvent, closeStream))
+var server = new HttpServer(List.of(run, openStream, nextEvent, closeStream), new HttpServerOptionsInit()
     .withHost("127.0.0.1")
     .withPort(8000L)
-    .withAuthToken("dev-token");
+    .withAuthToken("dev-token"));
 var started = server.start();
 System.out.println("HTTP server listening at " + started.getUrl());
 Thread.currentThread().join(); // serve until the process is stopped

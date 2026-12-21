@@ -28,7 +28,7 @@ crate. The async methods run on a Tokio runtime; the blocking methods need
 none.
 
 ```bash
-cargo add ish-harness@0.2.0
+cargo add ish-harness@0.2.1
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -138,7 +138,7 @@ The separate `ish-cli` crate installs the `ish` command for one-shot tasks. It
 is distinct from the SDK crate and from `ish-server`, which runs the Control
 Plane service.
 
-Install it with `cargo install ish-cli --version 0.2.0`, or run it from a
+Install it with `cargo install ish-cli --version 0.2.1`, or run it from a
 source checkout with `OPENAI_API_KEY` set:
 
 ```bash

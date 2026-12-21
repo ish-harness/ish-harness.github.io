@@ -82,7 +82,7 @@ router.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{A2aHistoryRequest, A2aMessageInput};
-use ish_harness::{A2aRouter, Cancellation, Tool};
+use ish_harness::{A2aRouter, A2aRouterOptions, Cancellation, Tool};
 use serde_json::{json, Map, Value};
 
 fn review(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
@@ -91,7 +91,7 @@ fn review(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
 
 fn main() -> Result<(), Error> {
     let reviewer = Tool::new("reviewer", "Review a pull request.", "payload: object", review);
-    let router = A2aRouter::new().max_messages(100).max_bytes(1024 * 1024);
+    let router = A2aRouter::new(A2aRouterOptions::new().max_messages(100).max_bytes(1024 * 1024))?;
     router.register_endpoint("reviewer")?;
 
     let message = A2aMessageInput::new()
@@ -137,7 +137,7 @@ func review(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	reviewer := ish.Tool{Name: "reviewer", Description: "Review a pull request.", Parameters: "payload: object", Function: review}
-	router := &ish.A2aRouter{MaxMessages: new(100), MaxBytes: new(1024 * 1024)}
+	router := must(ish.NewA2aRouter(ish.A2aRouterOptions{MaxMessages: new(100), MaxBytes: new(1024 * 1024)}))
 	defer router.Close()
 	must(router.RegisterEndpoint("reviewer"))
 
@@ -165,7 +165,7 @@ using Ish.Harness;
 static object Review(JsonObject args, Cancellation c) => new { status = "approved", pr = (int)args["payload"]!["pr"]! };
 
 var reviewer = new Tool("reviewer", "Review a pull request.", "payload: object", Review);
-using var router = new A2aRouter { MaxMessages = 100, MaxBytes = 1024 * 1024 };
+using var router = new A2aRouter(maxMessages: 100, maxBytes: 1024 * 1024);
 router.RegisterEndpoint("reviewer");
 
 var response = router.Send(new()
@@ -195,7 +195,7 @@ public final class A2aExample {
     public static void main(String[] argv) throws Exception {
         var reviewer = new Tool("reviewer", "Review a pull request.", "payload: object",
             (args, c) -> Map.of("status", "approved", "pr", args.get("payload").get("pr").asInt()));
-        try (var router = new A2aRouter().withMaxMessages(100).withMaxBytes(1024 * 1024)) {
+        try (var router = new A2aRouter(new A2aRouterOptions().withMaxMessages(100).withMaxBytes(1024 * 1024))) {
             router.registerEndpoint("reviewer");
 
             var message = new A2aMessageInput().withSender("planner").withRecipient("reviewer").withAction("delegate")

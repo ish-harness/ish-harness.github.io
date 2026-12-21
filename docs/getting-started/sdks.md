@@ -25,7 +25,7 @@ Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 
 ## Install a release
 
-The current SDK release is **0.2.0**. Registry versions can differ while a
+The current SDK release is **0.2.1**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -33,35 +33,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.2.0
+pip install ish-harness==0.2.1
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.2.0
+npm install ish-harness@0.2.1
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.2.0
+cargo add ish-harness@0.2.1
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.2.0
+go get github.com/ish-harness/ish-harness/sdks/go@v0.2.1
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.2.0
+dotnet add package Ish.Harness --version 0.2.1
 ```
 
   </TabItem>
@@ -71,16 +71,16 @@ dotnet add package Ish.Harness --version 0.2.0
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
 </dependency>
 ```
 
   </TabItem>
 </Tabs>
 
-The [ish-code CLI](../ish-code) is a separate Rust application with its own
-source installer, and the `ish` task runner is the separate `ish-cli` crate
-(`cargo install ish-cli`); neither is an SDK package.
+The [`ish code` CLI](../ish-code) and the `ish run` task runner are subcommands of
+the one `ish` binary, built by the `ish-cli` crate (`cargo install ish-cli`);
+neither is an SDK package.
 
 ## Package requirements
 
@@ -227,7 +227,7 @@ of the SDK README. The ones you meet first:
 
 | Area | Python | TypeScript | Rust | Go | C# | Java |
 | --- | --- | --- | --- | --- | --- | --- |
-| Building a value | keyword arguments | `new T({ ... })` | chained setters, `T::new().x(...)` | struct literal | object initializer | `new T().withX(...)` |
+| Building a value | `T(required, **options)` | `new T(required, { ... })` | `T::new(required, TOptions::new().x(...))?` | `must(ish.NewT(required, ish.TOptions{...}))` | `new T(required, named: ...)` | `new T(required, new TOptions().withX(...))` |
 | Optional call arguments | named arguments | options object | `x_with(req)` | `XWith(req)` | named arguments | request builder |
 | Async form | `async`/`await` | `Promise` | `async fn` (Tokio) | `*Future[T]` with `Wait()` | `Task<T>` | `CompletableFuture<T>` |
 | Errors | exception subclasses | `Error` subclasses | `Error` with typed conversion | wrapper structs, checked with `errors.As` | exception subclasses | exception subclasses |

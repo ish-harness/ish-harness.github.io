@@ -85,7 +85,7 @@ fn main() -> Result<(), Error> {
     let event = AguiEvent::new().event_type(AguiEventType::STATUS).data(json!({ "step": "planning" }));
     println!("{}", event.sse()?.sse.unwrap_or_default());
 
-    let stream = AguiStream::new();
+    let stream = AguiStream::new()?;
     stream.emit_with(AguiEventType::STATUS, AguiStreamEmitRequest::new().data(json!({ "step": "planning" })))?;
     stream.emit_with(AguiEventType::DONE, AguiStreamEmitRequest::new().data(json!({ "ok": true })))?;
     stream.end()?; // finish; queued events remain available
@@ -125,7 +125,7 @@ func main() {
 	event := ish.AguiEvent{EventType: new(types.AguiEventTypeStatus), Data: map[string]any{"step": "planning"}}
 	fmt.Print(must(event.Sse()).Sse)
 
-	stream := &ish.AguiStream{}
+	stream := must(ish.NewAguiStream())
 	defer stream.Close() // release the stream and discard anything unread
 
 	must(stream.EmitWith("status", types.AguiStreamEmitRequest{Data: map[string]any{"step": "planning"}}))

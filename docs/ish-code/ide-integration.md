@@ -1,0 +1,168 @@
+---
+id: ide-integration
+title: Editors, ACP and MCP
+description: "Connect editors to ish code through the Agent Client Protocol (ish code serve-acp) and expose it to MCP clients (ish code serve-mcp)."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Editors, ACP and MCP
+
+## ACP: `ish code serve-acp`
+
+`ish code serve-acp` runs the **Agent Client Protocol** (ACP) server over standard input and output. An editor or
+desktop coding app starts it as a child process and speaks newline-delimited JSON-RPC to it.
+
+```sh
+ish code serve-acp --workspace . --model my-model
+```
+
+It is the same ACP server every SDK exposes as `agent.serve_acp()`, not a separate loop: protocol version 1, a
+`session/prompt` turn that streams `session/update` messages while it runs, `session/cancel` that stops only the
+running turn, permission requests during a turn, modes and session load with replay. See
+[ACP](../integrations/protocols/acp) for the protocol mapping and [events and sessions](../ui/events-and-sessions)
+for the event model behind it.
+
+What the editor can lend `ish code` when it advertises the capability in `initialize`:
+
+- **`fs`:** `read` and `write` go through the editor's `fs/read_text_file` and `fs/write_text_file`, so the agent sees
+  unsaved buffers. Without the capability the local workspace is used.
+- **`terminal`:** `bash` runs through the editor's `terminal/*` methods. Background jobs started this way end with the
+  session, because ACP's `terminal/release` ends editor-owned commands.
+
+`authMethods` lists one `env_var` method per credential variable the provider reads, plus the variable named by
+`--api-key-env` when it is set. `authenticate` succeeds when one of them is set and otherwise fails with the
+`auth_required` error naming them.
+
+## MCP: `ish code serve-mcp`
+
+`ish code serve-mcp` runs an MCP server over stdio that exposes a `run` tool, so another agent or an IDE with MCP
+support can hand ish a task.
+
+```sh
+ish code serve-mcp --workspace . --model my-model
+```
+
+An SDK agent serves the same protocol with `serve_acp`, which is how an editor extension embeds ish. It reads the editor's
+JSON-RPC from standard input, so run it as the editor's child process:
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```python
+from ish import Agent, Sandbox
+
+agent = Agent(
+    name="assistant",
+    model="openai:gpt-4o-mini",
+    instructions="You are a coding assistant inside the user's editor.",
+    sandbox=Sandbox(root_dir="."),
+)
+agent.serve_acp()  # newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```typescript
+import { Agent, Sandbox } from "ish-harness";
+
+const agent = new Agent({
+  name: "assistant",
+  model: "openai:gpt-4o-mini",
+  instructions: "You are a coding assistant inside the user's editor.",
+  sandbox: new Sandbox({ root_dir: "." }),
+});
+agent.serveAcp(); // newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Sandbox, SandboxOptions};
+
+fn main() -> Result<(), Error> {
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("."))?;
+    let agent = Agent::new()
+        .name("assistant")
+        .model("openai:gpt-4o-mini")
+        .instructions("You are a coding assistant inside the user's editor.")
+        .sandbox(&sandbox);
+    agent.serve_acp()?; // newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```go
+package main
+
+import "github.com/ish-harness/ish-harness/sdks/go/ish"
+
+func main() {
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new(".")})
+	if err != nil {
+		panic(err)
+	}
+	agent := ish.Agent{
+		Name:         new("assistant"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("You are a coding assistant inside the user's editor."),
+		Sandbox:      sandbox,
+	}
+	// Newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects.
+	if err := agent.ServeAcp(); err != nil {
+		panic(err)
+	}
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```csharp
+using Ish.Harness;
+
+var agent = new Agent
+{
+    Name = "assistant",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "You are a coding assistant inside the user's editor.",
+    Sandbox = new Sandbox(rootDir: "."),
+};
+agent.ServeAcp(); // newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+{/* ish:no-run: serve_acp reads the editor's JSON-RPC from standard input and never returns until it closes */}
+```java
+import io.github.ishharness.Agent;
+import io.github.ishharness.Sandbox;
+import io.github.ishharness.SandboxOptions;
+
+public final class EditorEntryPoint {
+  public static void main(String[] args) throws Exception {
+    var agent = new Agent()
+        .withName("assistant")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("You are a coding assistant inside the user's editor.")
+        .withSandbox(new Sandbox(new SandboxOptions().withRootDir(".")));
+    agent.serveAcp(); // newline-delimited JSON-RPC on stdin and stdout, until the editor disconnects
+  }
+}
+```
+
+  </TabItem>
+</Tabs>

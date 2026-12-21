@@ -45,7 +45,7 @@ own plumbing, such as the `abi.*` and `host.*` operations, are internal: the
 kernels and the conformance runners use them, and they are not part of any
 SDK's public API.
 
-The examples below write and read one entry of a `Context`. The first call
+The examples below write and read one entry of a `Context`. The constructor
 creates the context's native handle, and each call is one Rust operation
 (`context.set`, `context.get`). None of them needs a model provider.
 
@@ -78,11 +78,11 @@ context.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::Context;
+use ish_harness::{Context, ContextOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     context.set("plan", json!({ "steps": 3 }))?;
     println!("{:?}", context.get("plan")?);
     Ok(())
@@ -102,7 +102,10 @@ import (
 )
 
 func main() {
-	store := &ish.Context{}
+	store, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		panic(err)
+	}
 	defer store.Close()
 	if _, err := store.Set("plan", map[string]any{"steps": 3}); err != nil {
 		panic(err)
@@ -131,9 +134,10 @@ Console.WriteLine(context.Get("plan"));
 
 ```java
 import io.github.ishharness.Context;
+import io.github.ishharness.ContextOptions;
 import java.util.Map;
 
-try (var context = new Context()) {
+try (var context = new Context(new ContextOptions())) {
     context.set("plan", Map.of("steps", 3));
     System.out.println(context.get("plan"));
 }
@@ -176,16 +180,16 @@ int main(void) {
 ## Functions for callbacks
 
 An operation that calls back into your code, such as `A2aRouter.send`,
-`AcpServer.serve_rpc`, `McpServer.serve_stdio`, or `HttpServer`, takes a list
+`McpServer.handle`, `McpServer.serve_stdio`, or `HttpServer`, takes a list
 of `Tool` values. The name is in each value, so there is no map of handlers:
 Rust dispatches each call to the tool with that name, and only to the tools
 you passed.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import AcpServer, Tool
+from ish import McpServer, Tool
 
 
 def echo(arguments, cancellation):
@@ -193,8 +197,8 @@ def echo(arguments, cancellation):
 
 
 echo_tool = Tool("echo", "Echo the arguments.", "text: string", echo)
-server = AcpServer()
-print(server.serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echo_tool]))
+server = McpServer(server_name="example-mcp", server_version="1.0.0")
+print(server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, [echo_tool]))
 server.close()
 ```
 
@@ -202,13 +206,13 @@ server.close()
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { AcpServer, Tool } from "ish-harness";
+import { McpServer, Tool } from "ish-harness";
 
 const echoTool = new Tool("echo", "Echo the arguments.", "text: string", (args: Record<string, unknown>) => ({
   echo: args,
 }));
-const server = new AcpServer();
-console.log(server.serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [echoTool]));
+const server = new McpServer({ server_name: "example-mcp", server_version: "1.0.0" });
+console.log(server.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, [echoTool]));
 server.close();
 ```
 
@@ -217,7 +221,7 @@ server.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{AcpServer, Cancellation, Tool};
+use ish_harness::{Cancellation, McpServer, McpServerOptions, Tool};
 use serde_json::{json, Map, Value};
 
 fn echo(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
@@ -226,8 +230,8 @@ fn echo(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
 
 fn main() -> Result<(), Error> {
     let echo_tool = Tool::new("echo", "Echo the arguments.", "text: string", echo);
-    let server = AcpServer::new();
-    println!("{:?}", server.serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&echo_tool])?);
+    let server = McpServer::new(McpServerOptions::new().server_name("example-mcp").server_version("1.0.0"))?;
+    println!("{:?}", server.handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), [&echo_tool])?);
     Ok(())
 }
 ```
@@ -250,9 +254,12 @@ func echo(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	echoTool := ish.Tool{Name: "echo", Description: "Echo the arguments.", Parameters: "text: string", Function: echo}
-	server := &ish.AcpServer{}
+	server, err := ish.NewMcpServer(ish.McpServerOptions{ServerName: "example-mcp", ServerVersion: "1.0.0"})
+	if err != nil {
+		panic(err)
+	}
 	defer server.Close()
-	response, err := server.ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{echoTool})
+	response, err := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, []ish.Tool{echoTool})
 	if err != nil {
 		panic(err)
 	}
@@ -270,22 +277,23 @@ using Ish.Harness;
 static object Echo(JsonObject args, Cancellation c) => new { echo = args };
 
 var echoTool = new Tool("echo", "Echo the arguments.", "text: string", Echo);
-using var server = new AcpServer();
-Console.WriteLine(server.ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [echoTool]));
+using var server = new McpServer(serverName: "example-mcp", serverVersion: "1.0.0");
+Console.WriteLine(server.Handle(new { jsonrpc = "2.0", id = 1, method = "tools/list" }, [echoTool]));
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.AcpServer;
+import io.github.ishharness.McpServer;
+import io.github.ishharness.McpServerOptions;
 import io.github.ishharness.Tool;
 import java.util.List;
 import java.util.Map;
 
 var echoTool = new Tool("echo", "Echo the arguments.", "text: string", (args, cancellation) -> Map.of("echo", args));
-try (var server = new AcpServer()) {
-    System.out.println(server.serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(echoTool)));
+try (var server = new McpServer(new McpServerOptions().withServerName("example-mcp").withServerVersion("1.0.0"))) {
+    System.out.println(server.handle(Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/list"), List.of(echoTool)));
 }
 ```
 

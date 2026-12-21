@@ -60,7 +60,7 @@ console.log(result.output);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::WorkflowCallbackStepRunRequest;
-use ish_harness::{Cancellation, Workflow};
+use ish_harness::{Cancellation, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -71,7 +71,7 @@ fn fetch_record(args: Args, _: Cancellation) -> Result<Value, Error> {
 
 fn main() -> Result<(), Error> {
     // Reuse this workflow ID when resuming this same business job.
-    let workflow = Workflow::new("run-123").path("./data/workflow.db");
+    let workflow = Workflow::new("run-123", WorkflowOptions::new().path("./data/workflow.db"))?;
     let result = workflow.run_step_with("fetch_record", "fetch-rec-123", fetch_record,
         WorkflowCallbackStepRunRequest::new().input(json!({"id": "rec-123"})))?;
     println!("{:?}", result.output);
@@ -105,7 +105,7 @@ func fetchRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
 
 func main() {
 	// Reuse this workflow ID when resuming this same business job.
-	workflow := &ish.Workflow{WorkflowID: "run-123", Path: "./data/workflow.db"}
+	workflow := must(ish.NewWorkflow("run-123", ish.WorkflowOptions{Path: "./data/workflow.db"}))
 	result := must(workflow.RunStepWith("fetch_record", "fetch-rec-123", fetchRecord,
 		types.WorkflowCallbackStepRunRequest{Input: map[string]any{"id": "rec-123"}}))
 	fmt.Println(result.Output)
@@ -122,7 +122,7 @@ using Ish.Harness;
 static object FetchRecord(JsonObject args, Cancellation c) => new { id = (string?)args["id"], status = "ready" };
 
 // Reuse this workflow ID when resuming this same business job.
-var workflow = new Workflow("run-123") { Path = "./data/workflow.db" };
+var workflow = new Workflow("run-123", path: "./data/workflow.db");
 var result = workflow.RunStep("fetch_record", "fetch-rec-123", FetchRecord, input: new { id = "rec-123" });
 Console.WriteLine(result.Output);
 ```
@@ -143,7 +143,7 @@ public final class Main {
 
     public static void main(String[] argv) throws Exception {
         // Reuse this workflow ID when resuming this same business job.
-        var workflow = new Workflow("run-123").withPath("./data/workflow.db");
+        var workflow = new Workflow("run-123", new WorkflowOptions().withPath("./data/workflow.db"));
         var result = workflow.runStep("fetch_record", "fetch-rec-123", (args, c) -> fetchRecord(args, c),
             new WorkflowCallbackStepRunRequest().withInput(Map.of("id", "rec-123")));
         System.out.println(result.getOutput());

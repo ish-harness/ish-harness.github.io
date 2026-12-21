@@ -80,7 +80,7 @@ console.log(first.output, replayed.output);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::WorkflowCallbackStepRunRequest;
-use ish_harness::{Cancellation, Workflow};
+use ish_harness::{Cancellation, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -95,7 +95,7 @@ fn must_not_run(_: Args, _: Cancellation) -> Result<Value, Error> {
 }
 
 fn main() -> Result<(), Error> {
-    let workflow = Workflow::new("run-123").path("./data/workflow.db");
+    let workflow = Workflow::new("run-123", WorkflowOptions::new().path("./data/workflow.db"))?;
     let options = || WorkflowCallbackStepRunRequest::new().input(json!({"record_id": "rec-123"}));
     let first = workflow.run_step_with("load_record", "load-rec-123", load_record, options())?;
     // Same workflow ID, step key, and input returns the stored output without re-running.
@@ -136,7 +136,7 @@ func mustNotRun(map[string]any, *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	workflow := &ish.Workflow{WorkflowID: "run-123", Path: "./data/workflow.db"}
+	workflow := must(ish.NewWorkflow("run-123", ish.WorkflowOptions{Path: "./data/workflow.db"}))
 	options := types.WorkflowCallbackStepRunRequest{Input: map[string]any{"record_id": "rec-123"}}
 	first := must(workflow.RunStepWith("load_record", "load-rec-123", loadRecord, options))
 	// Same workflow ID, step key, and input returns the stored output without re-running.
@@ -156,7 +156,7 @@ using Ish.Harness;
 static object LoadRecord(JsonObject args, Cancellation c) => new { id = (string?)args["record_id"], status = "ready" };
 static object MustNotRun(JsonObject args, Cancellation c) => throw new InvalidOperationException("Should not execute on replay");
 
-var workflow = new Workflow("run-123") { Path = "./data/workflow.db" };
+var workflow = new Workflow("run-123", path: "./data/workflow.db");
 var first = workflow.RunStep("load_record", "load-rec-123", LoadRecord, input: new { record_id = "rec-123" });
 // Same workflow ID, step key, and input returns the stored output without re-running.
 var replayed = workflow.RunStep("load_record", "load-rec-123", MustNotRun, input: new { record_id = "rec-123" });
@@ -183,7 +183,7 @@ public final class Main {
     }
 
     public static void main(String[] argv) throws Exception {
-        var workflow = new Workflow("run-123").withPath("./data/workflow.db");
+        var workflow = new Workflow("run-123", new WorkflowOptions().withPath("./data/workflow.db"));
         var options = new WorkflowCallbackStepRunRequest().withInput(Map.of("record_id", "rec-123"));
         var first = workflow.runStep("load_record", "load-rec-123", (args, c) -> loadRecord(args, c), options);
         // Same workflow ID, step key, and input returns the stored output without re-running.
@@ -273,7 +273,7 @@ console.log(result);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{SideEffectCapabilityTier, TransactionalSideEffectRunRequest};
-use ish_harness::{Cancellation, Persistence, SideEffect};
+use ish_harness::{Cancellation, Persistence, SideEffect, PersistenceOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -289,7 +289,7 @@ fn lookup_charge_status(_: Args, _: Cancellation) -> Result<Value, Error> {
 }
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("./ish_state.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./ish_state.db"))?;
     let result = SideEffect::new(&persistence).execute_with("intent-charge-1", "charge_customer", "stripe_charge",
         SideEffectCapabilityTier::STATUS_LOOKUP, charge_api,
         TransactionalSideEffectRunRequest::new()
@@ -331,7 +331,7 @@ func lookupChargeStatus(map[string]any, *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "./ish_state.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./ish_state.db"}))
 	effect := &ish.SideEffect{Persistence: persistence}
 	result := must(effect.ExecuteWith("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup", chargeAPI,
 		types.TransactionalSideEffectRunRequest{
@@ -354,7 +354,7 @@ static object ChargeApi(JsonObject args, Cancellation c) => new { charge_id = "c
 // Ask the payment service whether the charge exists; null means it does not.
 static object LookupChargeStatus(JsonObject args, Cancellation c) => null!;
 
-var persistence = new Persistence { Path = "./ish_state.db" };
+var persistence = new Persistence(path: "./ish_state.db");
 var result = new SideEffect(persistence).Execute("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup",
     ChargeApi, statusLookup: LookupChargeStatus, arguments: new { amount_cents = 2500 });
 Console.WriteLine(result);
@@ -381,7 +381,7 @@ public final class Main {
     }
 
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence().withPath("./ish_state.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./ish_state.db"));
         var result = new SideEffect(persistence).execute("intent-charge-1", "charge_customer", "stripe_charge",
             SideEffectCapabilityTier.STATUS_LOOKUP, (args, c) -> chargeApi(args, c),
             new TransactionalSideEffectRunRequest()

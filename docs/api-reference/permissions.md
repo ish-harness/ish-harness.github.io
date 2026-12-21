@@ -95,17 +95,17 @@ console.log(agent.run("Review the latest logs.").content);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{DataPolicyEngineCheckRequest, RegisterAccessRule};
-use ish_harness::{Agent, DataPolicy};
+use ish_harness::{Agent, DataPolicy, DataPolicyOptions};
 
 fn main() -> Result<(), Error> {
-    let policy = DataPolicy::new()
+    let policy = DataPolicy::new(DataPolicyOptions::new()
         .rules([RegisterAccessRule::new()
             .agent_pattern("public_*")
             .source_tool_pattern("*")
             .target_tool_pattern("private_*")
             .mode("deny")])
         .default_mode("allow")
-        .mask_secrets(true);
+        .mask_secrets(true))?;
     let decision = policy.check_with(
         "read_logs",
         "private_sink",
@@ -140,7 +140,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	policy := &ish.DataPolicy{
+	policy := must(ish.NewDataPolicy(ish.DataPolicyOptions{
 		Rules: []types.RegisterAccessRule{{
 			AgentPattern:      "public_*",
 			SourceToolPattern: "*",
@@ -149,7 +149,7 @@ func main() {
 		}},
 		DefaultMode: new("allow"),
 		MaskSecrets: true,
-	}
+	}))
 	decision := must(policy.CheckWith("read_logs", "private_sink",
 		types.DataPolicyEngineCheckRequest{AgentName: new("public_worker")}))
 	fmt.Println("Decision:", decision)
@@ -166,10 +166,7 @@ func main() {
 using Ish.Harness;
 using Ish.Harness.Types;
 
-var policy = new DataPolicy
-{
-    Rules =
-    [
+var policy = new DataPolicy(rules: [
         new RegisterAccessRule
         {
             AgentPattern = "public_*",
@@ -177,10 +174,7 @@ var policy = new DataPolicy
             TargetToolPattern = "private_*",
             Mode = "deny",
         },
-    ],
-    DefaultMode = "allow",
-    MaskSecrets = true,
-};
+    ], defaultMode: "allow", maskSecrets: true);
 Console.WriteLine($"Decision: {policy.Check("read_logs", "private_sink", agentName: "public_worker")}");
 
 var agent = new Agent { Name = "reviewer", Model = "openai:gpt-4o-mini", DataPolicy = policy };
@@ -197,14 +191,14 @@ import java.util.List;
 
 public final class DataPolicyExample {
     public static void main(String[] argv) throws Exception {
-        var policy = new DataPolicy()
+        var policy = new DataPolicy(new DataPolicyOptions()
             .withRules(List.of(new RegisterAccessRule()
                 .withAgentPattern("public_*")
                 .withSourceToolPattern("*")
                 .withTargetToolPattern("private_*")
                 .withMode("deny")))
             .withDefaultMode("allow")
-            .withMaskSecrets(true);
+            .withMaskSecrets(true));
         var decision = policy.check("read_logs", "private_sink",
             new DataPolicyEngineCheckRequest().withAgentName("public_worker"));
         System.out.println("Decision: " + decision);
@@ -292,12 +286,12 @@ console.log(allowed, reference, masked);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{SecretMasker, Security};
+use ish_harness::{SecretMasker, SecretMaskerOptions, Security};
 
 fn main() -> Result<(), Error> {
     let allowed = Security::check_domain("https://api.example.com/v1/status", ["api.example.com"])?;
 
-    let masker = SecretMasker::new();
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     let reference = masker.register("example-secret")?;
     let masked = masker.mask("credential: example-secret")?;
     println!("{allowed} {reference} {masked}");
@@ -327,7 +321,7 @@ func must[T any](value T, err error) T {
 func main() {
 	allowed := must(ish.Security.CheckDomain("https://api.example.com/v1/status", []string{"api.example.com"}))
 
-	masker := &ish.SecretMasker{}
+	masker := must(ish.NewSecretMasker(ish.SecretMaskerOptions{}))
 	reference := must(masker.Register("example-secret"))
 	masked := must(masker.Mask("credential: example-secret"))
 	fmt.Println(allowed, reference, masked)
@@ -359,7 +353,7 @@ public final class DomainAndMasking {
     public static void main(String[] argv) throws Exception {
         var allowed = Security.checkDomain("https://api.example.com/v1/status", List.of("api.example.com"));
 
-        var masker = new SecretMasker();
+        var masker = new SecretMasker(new SecretMaskerOptions());
         var reference = masker.register("example-secret");
         var masked = masker.mask("credential: example-secret");
         System.out.println(allowed + " " + reference + " " + masked);

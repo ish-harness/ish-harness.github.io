@@ -262,11 +262,12 @@ result before resuming.
 
 | Type | Key fields shared across SDKs |
 | --- | --- |
-| `AgentRunResponse` (top level) | `trace_id`, `content`, `history`, `tool_calls_count`, `duration_ms`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `total_cost_usd`, `cost_is_estimate`, `model_usages`, `data`, `warnings` |
+| `AgentRunResponse` (top level) | `trace_id`, `content`, `history`, `tool_calls_count`, `duration_ms`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_cost_usd`, `cost_is_estimate`, `cost_estimate_complete`, `model_usages`, `data`, `stop_reason`, `background_jobs`, `warnings`, `verification` |
 | `StreamEvent` (top level) | an event with `event_type` (`token`, `tool_call`, `observation`, `done`), `data`, `trace_id`, `sequence`, and `event_id` |
-| `types.ChatMessage` | `role` (`user`, `assistant`, `system`, `tool`), `content`, `tool_calls`, `tool_call_id`, `name` |
+| `types.ChatMessage` | `role` (`user`, `assistant`, `system`, `tool`), `content` (a list of content parts: `TextPart`, `ImagePart`, `ReasoningPart`), `tool_calls`, `tool_call_id`, `name` |
 | `types.ToolCall` | `id`, `name`, `arguments` |
 | `types.ModelResponse` | `content`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `model` |
+| `types.ModelUsage` | `provider`, `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `reasoning_tokens`, `cached_prompt_tokens`, `cache_write_tokens`, `latency_ms`, `estimated_cost_usd`, `cost_rate_provenance` (eleven typed fields, no `extra` map) |
 
 ## Error signal catalog
 

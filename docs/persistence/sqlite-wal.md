@@ -60,11 +60,11 @@ console.log(persistence.journalMode());
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{PersistenceSpanLogRequest, PersistenceTraceStartRequest};
-use ish_harness::Persistence;
+use ish_harness::{Persistence, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     persistence.start_trace_with("tr_example", PersistenceTraceStartRequest::new().input_prompt("Audit repo"))?;
     persistence.save_span_with("sp_01", "tr_example", "list_files",
         PersistenceSpanLogRequest::new().entity_type("tool").output(json!({"count": 4})))?;
@@ -103,7 +103,7 @@ func check(err error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	check(persistence.StartTraceWith("tr_example", types.PersistenceTraceStartRequest{InputPrompt: "Audit repo"}))
 	check(persistence.SaveSpanWith("sp_01", "tr_example", "list_files",
 		types.PersistenceSpanLogRequest{EntityType: "tool", Output: map[string]any{"count": 4}}))
@@ -120,7 +120,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 persistence.StartTrace("tr_example", inputPrompt: "Audit repo");
 persistence.SaveSpan("sp_01", "tr_example", "list_files", entityType: "tool", output: new { count = 4 });
 persistence.FinishTrace("tr_example");
@@ -139,7 +139,7 @@ import java.util.Map;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         persistence.startTrace("tr_example", new PersistenceTraceStartRequest().withInputPrompt("Audit repo"));
         persistence.saveSpan("sp_01", "tr_example", "list_files",
             new PersistenceSpanLogRequest().withEntityType("tool").withOutput(Map.of("count", 4)));

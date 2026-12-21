@@ -50,10 +50,10 @@ console.log(result.content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     let agent = Agent::new()
         .name("audited_assistant")
         .model("openai:gpt-4o-mini")
@@ -85,7 +85,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	agent := ish.Agent{Name: new("audited_assistant"), Model: "openai:gpt-4o-mini", Persistence: persistence}
 	result := must(agent.Run("Summarize today's deployment checklist."))
 	must(persistence.Flush())
@@ -99,7 +99,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 var agent = new Agent { Name = "audited_assistant", Model = "openai:gpt-4o-mini", Persistence = persistence };
 var result = agent.Run("Summarize today's deployment checklist.");
 persistence.Flush();
@@ -114,7 +114,7 @@ import io.github.ishharness.*;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         var agent = new Agent()
             .withName("audited_assistant")
             .withModel("openai:gpt-4o-mini")

@@ -259,11 +259,11 @@ single run as a per-run option.
 | --- | --- |
 | `max_turns` | Maximum number of model/tool cycles |
 | `max_total_tokens` and `max_cost_usd` | Optional run budgets |
-| `context_window_tokens` | Starts proactive compaction before the context limit |
-| `auto_virtualize` and `virtualize_threshold` | Stores large tool results out of the prompt |
-| `context_offload` | Saves large results to files with a short preview |
-| `tombstone_observations` | Replaces older tool results in the conversation with a short note; tools can still access the original result during the run |
-| `enable_circuit_breaker` | Stops repeated identical tool calls |
+| `context_window_tokens` | The model's window, used by [compaction](../context/conversation-compaction), which is on by default |
+| `compaction` and `compaction_ceiling` | Turns compaction off, or compacts earlier at a fixed ceiling |
+| `tool_toggles` | Turns on the built-in tools the [`coding` preset](../coding/preset) leaves off |
+
+Large tool results are always capped and stored whole; see [the output cap](../context/tool-output-management).
 
 See the [API reference](../api-reference/agent) for the run, stream, and
 per-run options.
@@ -397,10 +397,14 @@ System.out.println("Final: " + stream.result().getContent());
 `AgentRunResponse` reports `trace_id`, `content`, `history`,
 `tool_calls_count`, `duration_ms`, `prompt_tokens`, `completion_tokens`,
 `reasoning_tokens`, `total_tokens`, `total_cost_usd`, `cost_is_estimate`,
-`cost_estimate_complete`, `model_usages`, `data`, `warnings`, and
-`verification`. The response is an open object: members it does not declare
-are kept in its `extra` members. `verification` (a `RunVerification`) has a
-`status` of `"passed"`, `"incomplete"`, or `"not_configured"`.
+`cost_estimate_complete`, `model_usages`, `data`, `stop_reason`,
+`background_jobs`, `warnings`, and `verification`. `stop_reason` is one of
+`end_turn`, `empty_final`, `max_turns`, `length_error`, `refusal`, or
+`cancelled` (a cancelled run returns its result; it does not raise). Each
+`model_usages` entry is a `ModelUsage` with eleven typed fields and no `extra`
+map, and a message in `history` holds its content as a list of parts
+(`TextPart`, `ImagePart`, `ReasoningPart`). `verification` (a `RunVerification`)
+has a `status` of `"passed"`, `"incomplete"`, or `"not_configured"`.
 
 Durable runner checkpoints bind the saved run to a fingerprint of its tools,
 instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to
@@ -525,9 +529,101 @@ System.out.println(remote.run("Where is order A-104?"));
 </Tabs>
 
 For coding tasks, compose the workspace tools, context, skills, memory,
-planning, policy gates, and subagents that `Agent` accepts as members. There
-is no one-call coding-agent constructor in the public SDK surface. The
-`ish-code` command-line application is a separate Rust application.
+planning, policy gates, and subagents that `Agent` accepts as members. The
+[`coding` preset](../coding/preset) gives an agent the same prompt and tools as
+the [`ish code`](../ish-code) command-line application.
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent, Sandbox
+
+sandbox = Sandbox(root_dir=".")
+agent = Agent(name="coder", model="openai:gpt-4o-mini", preset="coding", sandbox=sandbox)
+print(agent.run("Which files are in the workspace root? Answer in one sentence.").content)
+sandbox.close()
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, Sandbox } from "ish-harness";
+
+const sandbox = new Sandbox({ root_dir: "." });
+const agent = new Agent({ name: "coder", model: "openai:gpt-4o-mini", preset: "coding", sandbox });
+console.log(agent.run("Which files are in the workspace root? Answer in one sentence.").content);
+sandbox.close();
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Sandbox, SandboxOptions};
+
+fn main() -> Result<(), Error> {
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("."))?;
+    let agent = Agent::new().name("coder").model("openai:gpt-4o-mini").preset("coding").sandbox(&sandbox);
+    println!("{}", agent.run("Which files are in the workspace root? Answer in one sentence.")?.content);
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func main() {
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new(".")}))
+	defer sandbox.Close()
+
+	agent := ish.Agent{Name: new("coder"), Model: "openai:gpt-4o-mini", Preset: "coding", Sandbox: sandbox}
+	fmt.Println(must(agent.Run("Which files are in the workspace root? Answer in one sentence.")).Content)
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using Ish.Harness;
+
+using var sandbox = new Sandbox(rootDir: ".");
+var agent = new Agent { Name = "coder", Model = "openai:gpt-4o-mini", Preset = "coding", Sandbox = sandbox };
+Console.WriteLine(agent.Run("Which files are in the workspace root? Answer in one sentence.").Content);
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.*;
+
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("."))) {
+  var agent = new Agent().withName("coder").withModel("openai:gpt-4o-mini").withPreset("coding").withSandbox(sandbox);
+  System.out.println(agent.run("Which files are in the workspace root? Answer in one sentence.").getContent());
+}
+```
+
+  </TabItem>
+</Tabs>
 
 ## Continue reading
 

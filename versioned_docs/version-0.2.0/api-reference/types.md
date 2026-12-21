@@ -1,0 +1,280 @@
+---
+id: types
+title: Types, Errors Reference
+description: "Reference for shared ISH result, message, event, error, and configuration data types."
+slug: /api-reference/types
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Types, Error Signals
+
+The core runtime uses one JSON schema for the run result (`AgentRunResponse`),
+stream events (`StreamEvent`), `ChatMessage`, `ToolCall`, `ModelResponse`,
+approval interruptions, and budget errors across all six SDKs. The SDKs are
+generated from that schema: each wraps these contracts in native structs,
+records, classes, and exceptions with the same members, and Rust supplies every
+error code and message.
+
+The top level of each SDK exports only what programs write: `Agent`, `Tool`,
+`AsyncTool`, `Subagent`, `AsyncSubagent`, `Model`, `ModelConfig`,
+`ProviderKind`, `AgentRunResponse`, `AgentStream`, `StreamEvent`,
+`Cancellation`, and the public classes. Every other request, response, and data
+type lives in the `types` namespace, and every error class in the `errors`
+namespace:
+
+| Python | TypeScript | Go | C# | Java | Rust |
+| --- | --- | --- | --- | --- | --- |
+| `from ish import types, errors` | `import { types, errors } from "ish-harness"` | packages `ish/types`, `ish/errors` | namespaces `Ish.Harness.Types`, `Ish.Harness.Errors` | packages `io.github.ishharness.types`, `io.github.ishharness.errors` | modules `ish_harness::types`, `ish_harness::errors` |
+
+You name a type from `types` only for nested data in Java and Rust and for
+per-run or per-call options in Go, Java, and Rust (for example
+`types.AgentRunRequest`); Python, TypeScript, and C# write nested data as
+literals and options as named arguments.
+
+The example runs an agent whose tool requires approval, and catches the
+approval interrupt and a budget stop by their typed errors:
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Agent, Tool, errors
+
+
+def update_account(arguments, cancellation):
+    return {"account_id": arguments["account_id"], "status": arguments["status"]}
+
+
+tool = Tool(
+    "update_account",
+    "Update an account status after approval.",
+    "account_id: string, status: string",
+    update_account,
+    requires_approval=True,
+)
+agent = Agent(model="openai:gpt-4o-mini", tools=[tool])
+try:
+    result = agent.run("Suspend account A-104.")
+    print(result.content, result.total_tokens)
+except errors.ApprovalRequiredError as error:
+    print(f"Approval required: {error.details.reason}")
+except errors.BudgetExceededError as error:
+    print(f"Budget exceeded: {error.details.reason}")
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, Tool, errors } from "ish-harness";
+
+const tool = new Tool(
+  "update_account",
+  "Update an account status after approval.",
+  "account_id: string, status: string",
+  (args: Record<string, unknown>) => ({ account_id: args.account_id, status: args.status }),
+  { requires_approval: true },
+);
+const agent = new Agent({ model: "openai:gpt-4o-mini", tools: [tool] });
+try {
+  const result = agent.run("Suspend account A-104.");
+  console.log(result.content, result.total_tokens);
+} catch (error) {
+  if (error instanceof errors.ApprovalRequiredError) {
+    console.log(`Approval required: ${error.details.reason}`);
+  } else if (error instanceof errors.BudgetExceededError) {
+    console.log(`Budget exceeded: ${error.details.reason}`);
+  } else {
+    throw error;
+  }
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{json, Map, Value};
+
+fn update_account(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({ "account_id": args["account_id"], "status": args["status"] }))
+}
+
+fn main() -> Result<(), Error> {
+    let tool = Tool::new(
+        "update_account",
+        "Update an account status after approval.",
+        "account_id: string, status: string",
+        update_account,
+    )
+    .requires_approval(true);
+    let agent = Agent::new().model("openai:gpt-4o-mini").tools([&tool]);
+    match agent.run("Suspend account A-104.") {
+        Ok(result) => println!("{} {:?}", result.content, result.total_tokens),
+        Err(Error::ApprovalRequired(error)) => println!("Approval required: {}", error.details.reason),
+        Err(Error::BudgetExceeded(error)) => println!("Budget exceeded: {}", error.details.reason),
+        Err(other) => return Err(other),
+    }
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+)
+
+func updateAccount(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
+}
+
+func main() {
+	tool := ish.Tool{
+		Name:             "update_account",
+		Description:      "Update an account status after approval.",
+		Parameters:       "account_id: string, status: string",
+		Function:              updateAccount,
+		RequiresApproval: true,
+	}
+	agent := ish.Agent{Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}}
+	result, err := agent.Run("Suspend account A-104.")
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+		fmt.Println("Approval required:", approval.Details.Reason)
+	} else if budget, ok := errors.AsType[*isherrors.BudgetExceededError](err); ok {
+		fmt.Println("Budget exceeded:", budget.Details.Reason)
+	} else if err != nil {
+		panic(err)
+	} else {
+		fmt.Println(result.Content, result.TotalTokens)
+	}
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+
+static object UpdateAccount(JsonObject args, Cancellation c) =>
+    new { account_id = (string?)args["account_id"], status = (string?)args["status"] };
+
+var tool = new Tool(
+    "update_account",
+    "Update an account status after approval.",
+    "account_id: string, status: string",
+    UpdateAccount,
+    requiresApproval: true);
+var agent = new Agent { Model = "openai:gpt-4o-mini", Tools = [tool] };
+try
+{
+    var result = agent.Run("Suspend account A-104.");
+    Console.WriteLine($"{result.Content} {result.TotalTokens}");
+}
+catch (ApprovalRequiredError error)
+{
+    Console.WriteLine($"Approval required: {error.Details?.Reason}");
+}
+catch (BudgetExceededError error)
+{
+    Console.WriteLine($"Budget exceeded: {error.Details?.Reason}");
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.Agent;
+import io.github.ishharness.Tool;
+import io.github.ishharness.errors.ApprovalRequiredError;
+import io.github.ishharness.errors.BudgetExceededError;
+import java.util.List;
+import java.util.Map;
+
+var tool = new Tool(
+        "update_account",
+        "Update an account status after approval.",
+        "account_id: string, status: string",
+        (args, cancellation) -> Map.of(
+            "account_id", args.get("account_id").asText(),
+            "status", args.get("status").asText()))
+    .withRequiresApproval(true);
+var agent = new Agent().withModel("openai:gpt-4o-mini").withTools(List.of(tool));
+try {
+    var result = agent.run("Suspend account A-104.");
+    System.out.println(result.getContent() + " " + result.getTotalTokens());
+} catch (ApprovalRequiredError error) {
+    System.out.println("Approval required: " + error.getDetails().getReason());
+} catch (BudgetExceededError error) {
+    System.out.println("Budget exceeded: " + error.getDetails().getReason());
+}
+```
+
+  </TabItem>
+</Tabs>
+
+## Results, approvals, runtime errors
+
+Every Rust failure reaches the host as one base error type that carries a
+stable `code`, `details`, and Rust's message. Each code in Rust's error
+catalogue (`crates/ish-core/schemas/error-codes.json`) also has a typed error
+class in the `errors` namespace, so you can catch an approval interrupt or a
+budget stop directly. A typed error's `details` member holds its typed details;
+for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
+and `source_data`.
+
+| SDK | Base error | Typed error for `approval_required` |
+| --- | --- | --- |
+| Python | `IshError` subclasses (`code`, `message`, `details`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
+| TypeScript | `IshError` subclasses of `Error` (`code`, `message`, `details`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
+| Rust | `errors::Error`, one variant per class | `Error::ApprovalRequired(error)` (`error.details.reason`) |
+| Go | `Error` and one wrapper struct per class | `*errors.ApprovalRequiredError` through `errors.AsType` (`error.Details.Reason`) |
+| C# | `IshException` subclasses | `ApprovalRequiredError` in `Ish.Harness.Errors` (`error.Details.Reason`) |
+| Java | `IshError` subclasses | `io.github.ishharness.errors.ApprovalRequiredError` (`error.getDetails().getReason()`) |
+
+A function you supply can raise a typed error itself, and Rust applies its code
+and details. When a function you supplied fails a call, the error's cause is
+the exception your function raised.
+
+Durable workflow step approval is returned as a `pending_approval` result with
+a snapshot ID. A workflow graph run can ask Rust to raise it instead (the
+`raise_on_pending_approval` option of `Workflow.run_graph`), which ends the run
+with `ApprovalRequiredError` carrying `step_name` and `state`. Inspect the
+result before resuming.
+
+## Core shared fields
+
+| Type | Key fields shared across SDKs |
+| --- | --- |
+| `AgentRunResponse` (top level) | `trace_id`, `content`, `history`, `tool_calls_count`, `duration_ms`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `total_cost_usd`, `cost_is_estimate`, `model_usages`, `data`, `warnings` |
+| `StreamEvent` (top level) | an event with `event_type` (`token`, `tool_call`, `observation`, `done`), `data`, `trace_id`, `sequence`, and `event_id` |
+| `types.ChatMessage` | `role` (`user`, `assistant`, `system`, `tool`), `content`, `tool_calls`, `tool_call_id`, `name` |
+| `types.ToolCall` | `id`, `name`, `arguments` |
+| `types.ModelResponse` | `content`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `model` |
+
+## Error signal catalog
+
+| Condition | Python / TypeScript | Rust | Go | C# / Java |
+| --- | --- | --- | --- | --- |
+| Human approval interrupt | `errors.ApprovalRequiredError` | `Error::ApprovalRequired` | `*errors.ApprovalRequiredError` (code `approval_required`) | `ApprovalRequiredError` |
+| Workflow step approval | `pending_approval` result with `snapshot_id`, or `errors.ApprovalRequiredError` with `raise_on_pending_approval` | `pending_approval` result, or `Error::ApprovalRequired` with `raise_on_pending_approval` | `pending_approval` result, or `*errors.ApprovalRequiredError` with `RaiseOnPendingApproval` set | `pending_approval` result, or `ApprovalRequiredError` with `raiseOnPendingApproval` / `withRaiseOnPendingApproval` |
+| Budget stop | `errors.BudgetExceededError` | `Error::BudgetExceeded` | `*errors.BudgetExceededError` | `BudgetExceededError` |
+| Policy denial | `errors.DataPlanePolicyViolationError` | `Error::DataPlanePolicyViolation` | `*errors.DataPlanePolicyViolationError` | `DataPlanePolicyViolationError` |
+| Async function in a blocking call | `errors.AsyncHandlerInSyncCallError` | `Error::AsyncHandlerInSyncCall` | `*errors.AsyncHandlerInSyncCallError` | `AsyncHandlerInSyncCallError` |
+| Other native failure | the base error or its typed subclass | `Error` | `Error` | the base error or its typed subclass |

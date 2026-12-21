@@ -1,59 +1,114 @@
 ---
 id: tool-output-management
-title: Tool Output Management
-description: "Keep large tool results from overwhelming later model requests by storing and summarizing tool output."
+title: Tool Output Cap
+description: "Large tool output is shown to the model as its head and tail, and stored whole in a file the model can read. Nothing is discarded."
 sidebar_position: 3
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-# Keep large tool results out of the prompt
+# Large tool output: the cap and the full-output file
 
-Large tool results can dominate later model prompts if every result is copied
-into the conversation on every turn. ISH can hide sensitive values, store large
-results outside the conversation, and keep only a short reference in history.
-The next tool can still receive the full stored result when it needs it.
+A command can print a megabyte. The model needs the start and the end, because the command line is at the top and the
+error is at the bottom, and it does not need a megabyte in every later request. ish therefore caps what a tool result
+shows inline, and stores the whole output in a file the model can read when it needs more.
 
-In this page, “shorten” means replacing older tool output in the conversation
-with a short note. The original result remains available to tools that need it.
+This applies by default. There is nothing to turn on, and it replaces the earlier offload, virtualize and tombstone
+options (see the [0.2.1 migration notes](../migration#021-changes)).
 
-<Tabs groupId="language">
+## The rule
+
+Output of up to **12,000 characters** is shown whole. Output of more than 12,000 characters is shown as:
+
+1. its first 4,000 characters,
+2. a marker line,
+3. its last 8,000 characters.
+
+```text
+… the first 4,000 characters …
+[… 83214 characters omitted; full output: /work/.ish/out/call_17.txt — use grep, sed -n or read with offset to see more]
+… the last 8,000 characters …
+```
+
+The path in the marker above is only an example. The marker names the path of the **full-output file**, which holds every byte the command wrote before the call
+returned. The model can search it (`grep`, `sed -n 200,260p`) or page through it with `read` and `offset`. Nothing is
+discarded: a file the model needs is always reachable. When an agent has neither `bash` nor `read` (a custom tool set),
+ish mounts a `read` limited to its own output folder, read-only, so the path always opens.
+
+Characters here are Unicode scalar values of the view the model gets: the raw bytes decoded as UTF-8 with invalid bytes
+shown as U+FFFD, `\r\n` as a line end, and a lone `\r` starting the line over (so a progress bar collapses to its final
+state). The full-output file keeps the raw bytes before that.
+
+## Reads have their own limit
+
+The cap above does not apply to `read`. `read` returns up to **2,000 lines or 51,200 bytes** per call, numbered from
+line 1 and cut at a character boundary, and ends with `continue with offset=N` when there is more. A line longer than
+the byte cap comes back in pieces with `continue with offset=N byte_offset=B`. Together with the full-output files, this
+means the model can reach every byte of a large file or of a stored result.
+
+```sh
+# What the agent can do with a stored result, from the shell:
+grep -n "FAILED" /work/.ish/out/call_17.txt | head
+sed -n 4000,4050p /work/.ish/out/call_17.txt
+```
+
+## What is kept, and for how long
+
+- A call's full-output file holds every byte its output received until the call returned; it is closed and never
+  changed afterwards.
+- Output a background job writes after its call returned goes to the job's log, which is rotated at 10 MB (the latest is
+  always kept, at most 20 MB per job). It is the one place ish drops data, because a server's log has no end. See
+  [background jobs](../coding/shell-and-jobs#background-jobs).
+- The [ATIF trajectory](../ish-code/headless-and-ci#trajectory) records every call's full result, not the capped view.
+- Old tool results are never shortened between [compactions](./conversation-compaction): earlier messages stay
+  byte-for-byte the same, so the provider's prompt cache keeps working.
+
+<Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, Tool
 
-agent = Agent(
-    name="log_reader",
-    model="openai:gpt-4o-mini",
-    instructions="Inspect logs and report the relevant findings.",
-    context_offload={"max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800},
-    auto_virtualize=True,
-    virtualize_threshold=600,
-    tombstone_observations=True,
-    tombstone_threshold=150,
-)
-print(agent.run("Review the latest logs.").content)
+
+def big_report(arguments, cancellation):
+    return "x" * 50_000
+
+
+tool = Tool("big_report", "Return a very long report.", "topic: string", big_report)
+agent = Agent(model="openai:gpt-4o-mini", tools=[tool])
+result = agent.run("Run big_report for the topic logs.")
+for message in result.history:
+    if message["role"] == "tool":
+        text = "".join(str(part.get("text") or "") for part in message.get("content") or [])
+        print(len(text), "characters reach the model")
+        for line in text.splitlines():
+            if "characters omitted" in line:
+                print(line)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, Tool } from "ish-harness";
 
-const agent = new Agent({
-  name: "log_reader",
-  model: "openai:gpt-4o-mini",
-  instructions: "Inspect logs and report the relevant findings.",
-  context_offload: { max_bytes: 32_000, offload_dir: ".offload", preview_chars: 800 },
-  auto_virtualize: true,
-  virtualize_threshold: 600,
-  tombstone_observations: true,
-  tombstone_threshold: 150,
-});
-console.log(agent.run("Review the latest logs.").content);
+const bigReport = () => "x".repeat(50_000);
+
+const tool = new Tool("big_report", "Return a very long report.", "topic: string", bigReport);
+const agent = new Agent({ model: "openai:gpt-4o-mini", tools: [tool] });
+const result = agent.run("Run big_report for the topic logs.");
+for (const message of result.history) {
+  if (message.role === "tool") {
+    const text = (message.content ?? []).map((part) => ("text" in part ? (part.text ?? "") : "")).join("");
+    console.log(text.length, "characters reach the model");
+    for (const line of text.split("\n")) {
+      if (line.includes("characters omitted")) {
+        console.log(line);
+      }
+    }
+  }
+}
 ```
 
   </TabItem>
@@ -61,20 +116,30 @@ console.log(agent.run("Review the latest logs.").content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::Agent;
-use serde_json::json;
+use ish_harness::types::ContentPart;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{Map, Value};
+
+fn big_report(_: Map<String, Value>, _: Cancellation) -> Result<String, Error> {
+    Ok("x".repeat(50_000))
+}
 
 fn main() -> Result<(), Error> {
-    let agent = Agent::new()
-        .name("log_reader")
-        .model("openai:gpt-4o-mini")
-        .instructions("Inspect logs and report the relevant findings.")
-        .context_offload(json!({ "max_bytes": 32_000, "offload_dir": ".offload", "preview_chars": 800 }))
-        .auto_virtualize(true)
-        .virtualize_threshold(600)
-        .tombstone_observations(true)
-        .tombstone_threshold(150);
-    println!("{}", agent.run("Review the latest logs.")?.content);
+    let tool = Tool::new("big_report", "Return a very long report.", "topic: string", big_report);
+    let agent = Agent::new().model("openai:gpt-4o-mini").tools([&tool]);
+    let result = agent.run("Run big_report for the topic logs.")?;
+    for message in &result.history {
+        if message.role == "tool" {
+            for part in message.content.iter().flatten() {
+                if let ContentPart::TextPart(text) = part {
+                    println!("{} characters reach the model", text.text.chars().count());
+                    for line in text.text.lines().filter(|line| line.contains("characters omitted")) {
+                        println!("{line}");
+                    }
+                }
+            }
+        }
+    }
     Ok(())
 }
 ```
@@ -87,34 +152,44 @@ package main
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func must[T any](value T, err error) T {
-	if err != nil {
-		panic(err)
-	}
-	return value
+func bigReport(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return strings.Repeat("x", 50000), nil
 }
 
 func main() {
-	agent := ish.Agent{
-		Name:         new("log_reader"),
-		Model:        "openai:gpt-4o-mini",
-		Instructions: new("Inspect logs and report the relevant findings."),
-		// ContextOffload takes the Rust schema's keys.
-		ContextOffload: map[string]any{
-			"max_bytes":     32_000,
-			"offload_dir":   ".offload",
-			"preview_chars": 800,
-		},
-		AutoVirtualize:        true,
-		VirtualizeThreshold:   new(600),
-		TombstoneObservations: true,
-		TombstoneThreshold:    new(150),
+	tool := ish.Tool{
+		Name:        "big_report",
+		Description: "Return a very long report.",
+		Parameters:  "topic: string",
+		Function:    bigReport,
 	}
-	fmt.Println(must(agent.Run("Review the latest logs.")).Content)
+	agent := ish.Agent{Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}}
+	result, err := agent.Run("Run big_report for the topic logs.")
+	if err != nil {
+		panic(err)
+	}
+	for _, message := range result.History {
+		if message.Role != "tool" || message.Content == nil {
+			continue
+		}
+		for _, part := range *message.Content {
+			if text, ok := part.(types.TextPart); ok {
+				fmt.Println(utf8.RuneCountInString(text.Text), "characters reach the model")
+				for _, line := range strings.Split(text.Text, "\n") {
+					if strings.Contains(line, "characters omitted") {
+						fmt.Println(line)
+					}
+				}
+			}
+		}
+	}
 }
 ```
 
@@ -122,41 +197,65 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
+using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Types;
 
-var agent = new Agent
+static object BigReport(JsonObject args, Cancellation cancellation) => new string('x', 50000);
+
+var tool = new Tool("big_report", "Return a very long report.", "topic: string", BigReport);
+var agent = new Agent { Model = "openai:gpt-4o-mini", Tools = [tool] };
+var result = agent.Run("Run big_report for the topic logs.");
+foreach (var message in result.History)
 {
-    Name = "log_reader",
-    Model = "openai:gpt-4o-mini",
-    Instructions = "Inspect logs and report the relevant findings.",
-    ContextOffload = new { max_bytes = 32_000, offload_dir = ".offload", preview_chars = 800 },
-    AutoVirtualize = true,
-    VirtualizeThreshold = 600,
-    TombstoneObservations = true,
-    TombstoneThreshold = 150,
-};
-Console.WriteLine(agent.Run("Review the latest logs.").Content);
+    if (message.Role != "tool") continue;
+    foreach (var part in message.Content ?? [])
+    {
+        if (part is TextPart text)
+        {
+            Console.WriteLine($"{text.Text.Length} characters reach the model");
+            foreach (var line in text.Text.Split('\n'))
+            {
+                if (line.Contains("characters omitted")) Console.WriteLine(line);
+            }
+        }
+    }
+}
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.*;
-import java.util.Map;
+import io.github.ishharness.types.TextPart;
+import java.util.List;
 
-public final class LogReader {
-  public static void main(String[] args) throws Exception {
-    var agent = new Agent()
-        .withName("log_reader")
-        .withModel("openai:gpt-4o-mini")
-        .withInstructions("Inspect logs and report the relevant findings.")
-        .withContextOffload(Map.of("max_bytes", 32_000, "offload_dir", ".offload", "preview_chars", 800))
-        .withAutoVirtualize(true)
-        .withVirtualizeThreshold(600)
-        .withTombstoneObservations(true)
-        .withTombstoneThreshold(150);
-    System.out.println(agent.run("Review the latest logs.").getContent());
+public final class BigReport {
+  static Object bigReport(ObjectNode args, Cancellation cancellation) {
+    return "x".repeat(50000);
+  }
+
+  public static void main(String[] argv) throws Exception {
+    var tool = new Tool("big_report", "Return a very long report.", "topic: string", (args, cancellation) -> bigReport(args, cancellation));
+    var agent = new Agent().withModel("openai:gpt-4o-mini").withTools(List.of(tool));
+    var result = agent.run("Run big_report for the topic logs.");
+    for (var message : result.getHistory()) {
+      if (!"tool".equals(message.getRole()) || message.getContent() == null) {
+        continue;
+      }
+      for (var part : message.getContent()) {
+        if (part instanceof TextPart text) {
+          System.out.println(text.getText().length() + " characters reach the model");
+          for (String line : text.getText().split("\n")) {
+            if (line.contains("characters omitted")) {
+              System.out.println(line);
+            }
+          }
+        }
+      }
+    }
   }
 }
 ```
@@ -164,47 +263,8 @@ public final class LogReader {
   </TabItem>
 </Tabs>
 
-```mermaid
-flowchart LR
-    Tool["Tool result"] --> Protect["Mask secrets and check output"]
-    Protect --> Store{"Large result?"}
-    Store -->|"Yes"| Reference["Store result; keep reference"]
-    Store -->|"No"| History["Keep result in recent history"]
-    Reference --> History
-    History --> Model["Next model request"]
-    Model -->|"Uses a reference"| Resolve["Check and resolve access"]
-    Resolve --> NextTool["Next tool receives the full value"]
-```
+## Your own tools
 
-## How large tool results are handled
-
-A tool can return far more text than the model needs to continue. Configure
-one or more of these stages as members of the `Agent` to keep prompts focused
-while preserving access to the full result. Each one applies to every run of
-that agent; Rust performs the offloading, so the same members behave the same
-way in every SDK.
-
-### Save a result as a file
-
-Enable `context_offload` when you want the full text on disk and a short preview in the conversation. Keep the offload directory available to any process that needs to read those files later.
-
-### Store a result behind a reference
-
-Enable `auto_virtualize` when later tools need the full value but the model does not need to see it all at once. The prompt receives a compact reference; authorized tools can use that reference as an argument.
-
-### Shorten older results
-
-Enable `tombstone_observations` to replace older, large tool results in the active conversation with a short notice. The original result remains available to tools during the run.
-
-## Choosing the right stage
-
-| Need | Choose | Prompt impact |
-| --- | --- | --- |
-| Keep full output on disk | File offload | Shows a short preview and file location |
-| Let later tools use the full value | Virtualization | Shows a compact reference |
-| Reduce older conversation content | Shorten old results | Replaces older results with a short note |
-
-Keep the configured offload directory available to downstream tools and resumed runs. For
-archiving older conversation turns across long multi-turn runs, see
-[conversation compaction](./conversation-compaction); for shared mutable task
-state, see [Blackboard](./blackboard).
+A host tool you write returns a string. The same cap applies to what the model sees of it. Output that is already small
+is untouched, and a short run never changes: a request is byte-identical whether or not the cap exists below its
+threshold.
