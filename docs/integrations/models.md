@@ -364,7 +364,9 @@ the same default. Without the variable, it uses the provider's own endpoint.
 
 `ModelConfig.providers` accepts an ordered list of these providers. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
-provider remains available.
+provider remains available. Context-overflow, length (`length_error`), and room-too-small
+errors stop the cascade and keep their own error codes instead of falling through or being
+wrapped as a generic failure.
 
 The provider names above configure agent model calls. `Decisions.decide`
 uses a separate provider setting: `openai` selects OpenAI Chat Completions for

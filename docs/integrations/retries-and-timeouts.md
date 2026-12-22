@@ -171,9 +171,10 @@ You can see it happen:
 ## Reply limit
 
 ish never sizes the reply limit from its own estimate alone. When the window `W` and the prompt size `C` are known, the
-limit sent is the smaller of your limit and `W − C − 4,096`; before the first request it is the smaller of your limit and
-a quarter of the window. When the limit is unknown, none is sent, except on Anthropic, which requires one (8,192). A reply
-cut by the limit is continued, and tool calls from a cut reply never run.
+limit sent is the smaller of your limit and `W − C − 4,096`; before the first request, and for small context windows
+under 16,384 tokens on every request, it is the smaller of your limit and a quarter of the window (`min(L, W / 4)`). When
+the limit is unknown, none is sent, except on Anthropic, which requires one (8,192). A reply cut by the limit is
+continued, and tool calls from a cut reply never run.
 
 Some providers answer 400 for a length problem. ish retries once with the limit halved and then ends with stop reason
 `length_error`. A 400 that names `max_completion_tokens` is retried once with `max_tokens`, and a 400 for

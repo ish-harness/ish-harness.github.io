@@ -205,13 +205,15 @@ System.out.println(result.getStopReason() + " " + (finished ? "finished" : "capp
 
 ## Trajectory
 
-`--trajectory` (or `ISH_TRAJECTORY`) writes an ATIF trajectory (the format runners that drive a CLI agent read). The file is
+`--trajectory` (or `ISH_TRAJECTORY`) writes an ATIF v1.6 (`ATIF-v1.6`) trajectory (the format runners that drive a CLI agent read). The file is
 written atomically after every step (a temporary file, then a rename), so a run killed mid-step leaves a file that
 parses and holds every completed step. U+2028 and U+2029 and binary output are escaped.
 
 The trajectory has full fidelity, independent of what the model saw: every tool call's full arguments and full result
 (not the [capped inline view](../context/tool-output-management)), the model's reasoning, each compaction with its
-summary, and each subagent's trajectory nested under the call that started it. For a result that is not valid UTF-8,
+summary, and each subagent's trajectory nested under the call that started it (`subagent_trajectory_ref`). Retried streams
+(`stream_retry`) discard buffered text and reasoning from the superseded attempt so only the final attempt's text is
+recorded. For a result that is not valid UTF-8,
 the step holds the text with U+FFFD and a `raw_output_path` that names the full-output file, whose bytes are exact.
 
 ## Settings record
@@ -219,7 +221,7 @@ the step holds the text with U+FFFD and a `raw_output_path` that names the full-
 `ish code settings --format json` takes the same flags and `ISH_*` variables as `ish code run`, and prints a
 machine-readable description of what that run will do: the preset, the prompt and its hash, the tool list, every
 default with its value, the wire API, network use and the trajectory format. Each entry carries a `file:line`
-reference into the ish-harness source tree, so a leaderboard form can quote it.
+reference into the ish-harness source tree, so any runner or audit record can quote it.
 
 ```sh
 ish code settings --format json --model <model> --provider-api chat-completions --effort high \

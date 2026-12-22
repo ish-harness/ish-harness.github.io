@@ -10,8 +10,10 @@ import TabItem from '@theme/TabItem';
 # HTTP routes and error codes
 
 `agent.serve_http(...)` in every SDK and the separate `ish-server` binary serve the same session routes with the same
-payloads. Every route is under `/api/`, the prefix `ish-server` already requires. Bodies and replies are JSON, and they
-match the arguments and results of the [`AgentSession`](./events-and-sessions#controls) methods.
+payloads. Every route is under `/api/`, the prefix `ish-server` already requires. Bodies and replies are JSON (with
+objects keeping a fixed key order), and they match the arguments and results of the
+[`AgentSession`](./events-and-sessions#controls) methods. Agent reply length follows `max_output_tokens` on the agent or
+model configuration.
 
 `serve_http` takes the options `host`, `port`, `auth_token`, `max_body_bytes`, `request_timeout_seconds` and
 `keepalive_seconds`. It is an agent-session server; the older [`HttpServer`](../integrations/server) with host handlers

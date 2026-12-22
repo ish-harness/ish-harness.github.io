@@ -329,8 +329,9 @@ ish-cli`, a wheel or an npm package carries it and nothing needs `ish` on the `P
 exactly the processes of a call, even ones that detached or whose parent exited, without touching anyone else's
 processes. Closing a non-isolated session ends the jobs it tracked.
 
-If the supervisor cannot be made executable (a `noexec` cache folder on macOS, for example), shell calls still run
-with weaker control: a warning event is emitted, and a job is the call's process group. Processes that left the group
+If the supervisor cannot be started (for example, a `noexec` cache folder on macOS), shell calls still run
+with weaker control: a `supervisor_fallback` warning event with the reason is emitted and listed in the run result's
+`warnings`, and a job is the call's process group. Processes that left the group
 (`setsid`) are not tracked, and after an ish restart earlier jobs cannot be reattached. On macOS and Windows the
 details differ (macOS cannot track a process that left the session, Windows ends every process of a call when it times
 out); processes ish does not track are never signalled. `ISH_JOB_SUPERVISOR` overrides the supervisor's path.

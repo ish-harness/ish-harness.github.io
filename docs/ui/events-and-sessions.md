@@ -183,7 +183,7 @@ public final class EventsOfAPrompt {
 
 A run that ends by the model's choice, a limit or your cancel returns a result with its `stop_reason`, in every adapter.
 The `turn_end` event, ACP's `_meta.ish.stop_reason` and the result of `agent.run` use these same values.
-Cancelling no longer raises an error. `context_overflow`, `interrupted` and provider failures raise the SDK's error type
+Cancelling no longer raises an error — even when cancelled during compaction or streaming, the run returns a result with `stop_reason` `cancelled` and the usage recorded so far. `context_overflow`, `interrupted` and provider failures raise the SDK's error type
 with the matching [error code](./http-routes-and-errors#error-codes).
 
 ## Sessions and replay
