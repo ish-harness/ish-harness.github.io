@@ -1,7 +1,7 @@
 ---
 id: http-routes-and-errors
 title: HTTP routes and error codes
-description: "The session routes shared by agent.serve_http and ish-server, the SSE stream, Last-Event-ID resume, and the eleven stable error codes with their JSON-RPC and HTTP mappings."
+description: "The session routes shared by agent.serve_http and ish-server, the SSE stream, Last-Event-ID resume, and the twelve stable error codes with their JSON-RPC and HTTP mappings."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -15,9 +15,7 @@ objects keeping a fixed key order), and they match the arguments and results of 
 [`AgentSession`](./events-and-sessions#controls) methods. Agent reply length follows `max_output_tokens` on the agent or
 model configuration.
 
-`serve_http` takes the options `host`, `port`, `auth_token`, `max_body_bytes`, `request_timeout_seconds` and
-`keepalive_seconds`. It is an agent-session server; the older [`HttpServer`](../integrations/server) with host handlers
-stays as it was.
+`serve_http` is an agent-session server; the older [`HttpServer`](../integrations/server) with host handlers is separate.
 
 `serve_http` returns a handle. Port 0 picks a free port, `address()` reports where it bound, and `close()` stops the server:
 
@@ -137,13 +135,38 @@ public final class ServeHttp {
   </TabItem>
 </Tabs>
 
+### Options of `serve_http`
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `host` | `127.0.0.1` | The interface to bind. Any other than loopback needs `auth_token`. |
+| `port` | `0` | The port to bind; `0` picks a free one. |
+| `auth_token` | none | The bearer token every request must carry. |
+| `max_body_bytes` | 8 MiB | The size of a request body; a larger one is 413. |
+| `max_connections` | 256 | Connections served at once, from 2 to 10,000. |
+| `request_timeout_seconds` | 30 | How long a request may take to arrive, and how long a connection may stay idle between two requests: from 0.1 to 86,400 seconds. |
+| `keepalive_seconds` | 15 | Silence on an event stream before a keepalive comment is sent, up to 86,400 seconds. |
+| `max_sessions` | 64 | Sessions the server's clients may have open at once. One more create or load is answered 503 with `details.max_sessions`. |
+| `session_idle_seconds` | 1800 | A session a client started or loaded is closed when nothing used it for this long: no turn runs, no event stream is open, no SDK object holds it and no request named it. Up to 86,400 seconds; `0` never closes one. |
+| `allow_stdio_mcp_servers` | `false` | Clients may name MCP servers with the `stdio` transport, which run a command on the server's host. |
+| `allow_private_mcp_servers` | `false` | Clients may name MCP servers at a non-public address (loopback, private or link-local, also when a host name resolves to one). |
+| `allow_session_cwd` | `false` | Clients may choose a session's `cwd`. |
+
+A value outside its range fails with `invalid_argument`. A request that needs one of the three `allow_*` options while it
+is off is answered 403 (`invalid_request`): `details.field` names the member of the request, `details.option` the option.
+The options do not affect the MCP servers and the folder you configure yourself.
+
+A session closed for being idle ends with a `session_closed` event whose reason is `idle`, and its background jobs and
+MCP servers end with it. It stays stored, so a client can load it again. `close()` first closes the sessions the
+server's clients started or loaded (reason `server_closed`), but not a session an `AgentSession` of your program holds.
+
 ## Routes
 
 | Method and path | Does |
 | :--- | :--- |
 | `POST /api/sessions` | Start a session. Body `{options}`, reply `{session_id}`. |
 | `POST /api/sessions/{id}/prompt` | Run a turn. The reply is an SSE stream of events with `id:` equal to `sequence`. |
-| `POST /api/sessions/{id}/load` | Load a stored session into this server (`{mcp_servers?}`), reply `{session_id, last_sequence}`. Read the replay with `GET …/events`. |
+| `POST /api/sessions/{id}/load` | Load a stored session into this server (`{mcp_servers?}`), reply `{session_id, last_sequence}`. Read the replay with `GET …/events`. See [MCP servers per session](./events-and-sessions#mcp-servers-per-session) for when `mcp_servers` is needed. |
 | `GET /api/sessions/{id}/events` | SSE of the session's events from `Last-Event-ID`, or from the start: replay and resume. |
 | `POST /api/sessions/{id}/cancel` | Cancel the turn in progress. |
 | `POST /api/sessions/{id}/permissions/{request_id}` | Answer a permission request with `{option_id}`. |
@@ -151,6 +174,15 @@ public final class ServeHttp {
 | `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. |
 | `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
 | `DELETE /api/sessions/{id}` | Close the session. |
+
+A session names at most 16 MCP servers. More are answered 400 with `details.max_mcp_servers`.
+
+The MCP servers and the `cwd` a client chose are checked against the server's options at every load, also when they come
+from the stored session. If the server no longer allows them, turn the option on, or load the session with
+`{"mcp_servers": []}`; an empty list does not clear a stored `cwd`.
+
+When private addresses are not allowed, the connections to a client's MCP servers do not go through a proxy, because a
+proxy would hide the address. Turn on `allow_private_mcp_servers` where a proxy is required.
 
 An error that happens after a prompt's stream has opened is an SSE `error` event carrying the error code, not an HTTP
 status, because the status was already sent.
@@ -168,14 +200,15 @@ session. Before reading a body, the server checks the request head with the same
 - A body must be sent with `Content-Type: application/json`.
 
 A refusal is `{"code": "invalid_request"}` with status 403, or 415 for the body type. The bearer token is checked
-first, so a request without it still gets 401.
+before these rules, so a request without it still gets 401.
 
 The `auth_token` you give must be non-empty visible ASCII without spaces, or the server does not start. A request
 carries exactly one `Authorization: Bearer <token>` header; a second one is answered 401.
 
 `serve_http` serves at most 256 connections at once; one more is answered 503 (`invalid_request`) and closed. At most 224
-of them can be event streams, so short requests such as a cancel always have room; one more stream is answered 503 too. A write to a client that does not read for 30 seconds drops that client. A refusal
-sent before the request was read whole is delivered before the connection closes.
+of them can be event streams, so short requests such as a cancel always have room; one more stream is answered 503 too. A client must read a whole
+response within 30 seconds, and each event of a stream within 30 seconds; a client that reads too slowly is disconnected.
+A refusal sent before the request was read whole is delivered before the connection closes.
 
 Requests are read strictly, by the same rules as
 [`HttpServer`](../integrations/server#how-requests-are-read). In a path or query, a percent sign must be followed by two
@@ -187,13 +220,15 @@ hexadecimal digits; anything else is 400.
 also carry the model, provider settings and workspace tools, read from the server's configured credentials and never
 from a key in the body. `serve_http` rejects those members with `invalid_request`.
 
-Three settings of the `ish-server` operator bound what a session request may ask for, and all are off by default:
+Five settings of the `ish-server` operator bound what a session request may ask for. The first three are off by default:
 
 | Variable | Effect |
 | :--- | :--- |
 | `ISH_ALLOW_STDIO_MCP` | `1` or `true` lets `POST /api/sessions` and `POST /api/sessions/{id}/load` name MCP servers with the `stdio` transport, which run a command on the server's host. Without it such a request fails with `invalid_request`. |
 | `ISH_ALLOW_PRIVATE_MCP_URLS` | `1` or `true` lets a session name an MCP server over HTTP at a non-public address (loopback, private or link-local, also when a host name resolves to one). Without it such a request fails with `invalid_request`. |
 | `ISH_ALLOWED_BASE_URLS` | A comma-separated list of model endpoints a session's `agent.base_url` may name (compared without a trailing `/`). The server sends its own provider key there, so any other `base_url` fails with `invalid_request`; leave `base_url` unset to use the provider's own endpoint. The `mock` provider is not checked. |
+| `ISH_MAX_SESSIONS` | Sessions open at once, 64 by default. One more create or load is answered 503. |
+| `ISH_SESSION_IDLE_SECONDS` | Seconds after which an unused session is closed, 1800 by default; `0` never closes one. |
 
 `ish-server` sessions run no background jobs: `GET …/jobs` lists none and ending one fails with `job_not_found`.
 
@@ -222,7 +257,8 @@ sends it as `{"code": …}` with a status, and each SDK raises its error type wi
 
 | `code` | JSON-RPC | HTTP | Meaning |
 | :--- | :--- | :--- | :--- |
-| `session_not_found` | -32602 | 404 | The session id is unknown. |
+| `invalid_argument` | -32602 | 400 | The request has a value that cannot be used, for example a prompt image that cannot be decoded (`details.kind` is `invalid_image`). |
+| `session_not_found` | -32002 | 404 | The session id is unknown. |
 | `job_not_found` | -32602 | 404 | The job id is unknown (also after a restart in the process-group-only fallback). |
 | `job_not_ended` | -32603 | 409 | The job could not be ended; `details.job_id` names it. |
 | `unknown_option` | -32602 | 400 | The config key does not exist. |
@@ -234,13 +270,13 @@ sends it as `{"code": …}` with a status, and each SDK raises its error type wi
 | `interrupted` | -32603 | 409 | The turn or call was interrupted by process death. |
 | `model_failure` | -32603 | 502 | The provider failed after retries. |
 
-A run called directly, without a session, refuses bad input with the code `invalid_argument` before any model request.
+A run and a session prompt refuse bad input with the code `invalid_argument` before any model request.
 `details.kind` says what is wrong:
 
 | `details.kind` | Meaning |
 | :--- | :--- |
 | `invalid_history` | The tool calls and results of the `history` do not pair up. `details.message` names the call. See [the history rules](../primitives/agents#pass-a-history). |
-| `invalid_image` | An image in the prompt cannot be decoded, or is still too large after scaling. `details.index` is the part's position, counted from 0, and `details.reason` says why. Only a run of the Rust core takes image parts directly. In a session, the turn fails with `model_failure` and the same message. |
+| `invalid_image` | An image in the prompt cannot be decoded, or is still too large after scaling. `details.index` is the part's position, counted from 0, and `details.reason` says why. A session refuses the prompt at the call: no turn starts, nothing is stored, and the next prompt works. |
 
 Protocol-level failures keep the standard codes and are not ish codes: unparseable JSON is -32700, an unknown method
 -32601, and parameters that fail the ACP schema -32602. Over HTTP, an unparseable or schema-invalid body is 400 with

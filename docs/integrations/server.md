@@ -250,7 +250,7 @@ try (var server = new HttpServer(List.of(run), new HttpServerOptionsInit()
 
 ## Serve the session API with `Agent.serve_http`
 
-`HttpServer` serves handler tools that you write. To serve an agent's own session API over HTTP instead, call `Agent.serve_http` (`serveHttp` in TypeScript and Java, `ServeHttp` in Go and C#). Rust binds the socket and serves `POST /api/sessions` and the routes under `/api/sessions/{id}` (prompt, events, config, permissions, mode, jobs), the same operations an `AgentSession` offers in process. The call returns an `AgentHttpServer`: `address()` returns the bound `host`, `port`, and `url`, and `close()` stops the server (it is idempotent). The options are `host` (default `127.0.0.1`), `port` (`0` picks a free port), `auth_token`, `max_body_bytes`, `request_timeout_seconds`, and `keepalive_seconds`. Binding beyond loopback needs an `auth_token`, and with one set every route needs `Authorization: Bearer <token>`.
+`HttpServer` serves handler tools that you write. To serve an agent's own session API over HTTP instead, call `Agent.serve_http` (`serveHttp` in TypeScript and Java, `ServeHttp` in Go and C#). Rust binds the socket and serves `POST /api/sessions` and the routes under `/api/sessions/{id}` (prompt, events, config, permissions, mode, jobs), the same operations an `AgentSession` offers in process. The call returns an `AgentHttpServer`: `address()` returns the bound `host`, `port`, and `url`, and `close()` stops the server (it is idempotent). The options are `host` (default `127.0.0.1`), `port` (`0`, the default, picks a free port), `auth_token`, limits for requests, connections and sessions, and three opt-ins for what a client may choose; [HTTP routes](../ui/http-routes-and-errors#options-of-serve_http) lists them with their defaults. Binding beyond loopback needs an `auth_token`, and with one set every route needs `Authorization: Bearer <token>`.
 
 The block starts the server on a free port, creates a session once without the token and once with it, and closes the server. It prints `without token: 401` and `with token: 200`.
 
@@ -479,24 +479,51 @@ curl -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" \
 `HttpServer` and `serve_http` read HTTP requests by the same strict rules. Common HTTP clients already follow them; a
 client you write by hand must too:
 
+- The method is in uppercase, the version is HTTP/1.1 or HTTP/1.0, and the target has no control character and no
+  fragment (`#...`); anything else is 400. When the target is an absolute URL, its host replaces the `Host` header.
+- A request head may be up to 64 KiB; a larger one is 431.
 - Lines end in CRLF. A line feed or carriage return on its own is 400, in the head and in a chunked body.
 - A header name is a token, and a value has no control character but tab. Only spaces and tabs may surround a value.
-- A chunk size is hexadecimal digits, with an optional `;extension`.
+- A chunk size is hexadecimal digits, with an optional `;extension`; the line may be up to 1 KiB.
 - A request with both `Transfer-Encoding` and `Content-Length`, with two different `Content-Length` values, or with a
   `Transfer-Encoding` other than one `chunked`, is 400. So is an HTTP/1.0 request with `Transfer-Encoding`.
 - `Expect: 100-continue` is answered `100 Continue` only after the token, the browser checks and the declared length have
   passed. Any other `Expect` is 417.
-- A `HEAD` request gets the response head only.
+- A client that stops sending inside a head or a body and closes its side is answered 400.
+- The head of a request is checked first, then the bearer token, and only then the rest: a malformed head is 400 or 431
+  even without a token, and every other problem of a request without the token is 401.
+- A `HEAD` request gets the response head only, with the `Content-Length` of the full response. No route of either
+  server is served for `HEAD`: `HttpServer` answers 404, `serve_http` 405.
+
+A stream is sent in chunks to an HTTP/1.1 client. An HTTP/1.0 client gets it without chunking, ended by the connection
+closing. An NDJSON stream keeps an HTTP/1.1 connection open for the next request unless the client asks to close it.
+
+### Connections and time limits
 
 A server serves at most 256 connections at once by default. One more is answered 503 with
-`{"code":"invalid_request","error":"the server is serving its maximum number of connections"}`.
+`{"code":"invalid_request","error":"the server is serving its maximum number of connections"}`. Event streams may hold
+all but an eighth of them (224 of 256), so short requests always find room.
+
+| Option of `HttpServer` | Default | Accepted | Limits |
+| --- | --- | --- | --- |
+| `max_connections` | 256 | 2 to 10,000 | Connections served at once. |
+| `request_timeout_seconds` | 15 | up to 86,400; a smaller value than 0.1 becomes 0.1 | The time from a request's first byte to the end of its body (408 when it passes), the time a connection may stay idle between two requests, and the time a client may take to read a response. |
+| `handler_timeout_ms` | the request timeout | up to 86,400,000; `0` for no limit | How long your handler may take (504, `handler_timeout`). |
+| `keepalive_seconds` | 15 | up to 86,400; `0` for the default | Silence on `/events` before a keepalive comment is sent. |
+| `max_body_bytes` | 1 MiB | any; `0` refuses every body | The size of a request body (413). |
+
+A value above its maximum fails with `invalid_argument`.
+
+A client must read a whole response within the request timeout. A client that reads too slowly is disconnected when it
+passes, on every system. On an event stream the limit applies to each event, so a stream may stay open as long as its
+client keeps reading.
 
 ## Deployment notes
 
 - Non-loopback binds (`0.0.0.0` or external interfaces) require a bearer authentication token. `HttpServer` rejects a non-loopback bind without one.
 - With an auth token set, every route (including `/health`) requires `Authorization: Bearer <token>`. The token must be non-empty visible ASCII without spaces, or the server does not start. A request with more than one `Authorization` header is answered 401.
 - Put TLS termination and rate limiting at a reverse proxy or API gateway.
-- Set bounded request-body sizes and timeouts. Rust normalizes the request-read timeout for every SDK: 15 seconds by default, with a 100 ms minimum. The same timeout bounds each write to a client, so a client that stops reading is dropped.
+- Set bounded request-body sizes and timeouts. Rust normalizes the request-read timeout for every SDK: 15 seconds by default, with a 100 ms minimum. See [connections and time limits](#connections-and-time-limits).
 - Approval-webhook delivery defaults to 5 seconds; Rust clamps finite webhook timeouts to 100 ms–30 seconds.
 - Host transports enforce request-read deadlines; transport-specific behavior after a timeout can differ.
 - In every SDK, `HttpServer` is a handle over the Rust HTTP server: Rust binds the socket, authenticates, routes, frames responses, and times requests out. The C# `HttpServer` is in the base `Ish.Harness` package and needs no ASP.NET Core.

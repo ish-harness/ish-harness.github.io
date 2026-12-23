@@ -15,7 +15,7 @@ tie to a protocol. Three adapters expose it:
 | Adapter | For | Entry point |
 | :--- | :--- | :--- |
 | **SDK stream** | an app that builds its own UI in-process, with no server | `agent.start_session(...)`, `AgentSession` |
-| **ACP** | editors and desktop coding apps (Zed, JetBrains, VS Code extensions) | `agent.serve_acp()`, `ish code serve-acp` ([ACP](../integrations/protocols/acp)) |
+| **ACP** | editors and desktop apps that speak the protocol | `agent.serve_acp()`, `ish code serve-acp` ([ACP](../integrations/protocols/acp)) |
 | **HTTP and SSE** | web UIs, Studio | `agent.serve_http(...)`, the `ish-server` binary ([routes](./http-routes-and-errors)) |
 
 All three carry the same events in the same order and offer the same controls. ish ships no UI.
@@ -37,9 +37,9 @@ session produce one continuous series.
 | `background_job_started`, `background_job_ended` | A [background job](../coding/shell-and-jobs#background-jobs) started or ended (job id, pid, command, exit code, signal). |
 | `compaction` | The history was [compacted](../context/conversation-compaction). |
 | `stream_retry` | A model reply was [retried](../integrations/retries-and-timeouts); chunks of the failed attempt are superseded. |
-| `warning` | A code and message, for example `thinking_skipped`, `usage_missing`, `supervisor_fallback`, `small_window`. |
+| `warning` | A code and message, for example `thinking_skipped`, `thinking_dropped`, `temperature_dropped`, `usage_missing`, `supervisor_fallback`, `small_window`. |
 | `turn_end` | The turn ended with a stop reason. |
-| `session_closed` | The last event of a closed session; the reason is `closed` or `deleted`. |
+| `session_closed` | The last event of a closed session, with the reason: `closed`, `deleted`, `idle` (unused for too long on an HTTP server), `server_closed` (its HTTP server stopped) or `store_failed` (the session store refused an event). |
 
 A `tool_end` event carries the result as the model sees it and, when the whole output was stored, `raw_output_path`, the
 [full-output file](../context/tool-output-management). In a run that `ish code` records in a trajectory it also carries
@@ -193,6 +193,10 @@ The `turn_end` event, ACP's `_meta.ish.stop_reason` and the result of `agent.run
 Cancelling no longer raises an error — even when cancelled during compaction or streaming, the run returns a result with `stop_reason` `cancelled` and the usage recorded so far. `context_overflow`, `interrupted` and provider failures raise the SDK's error type
 with the matching [error code](./http-routes-and-errors#error-codes).
 
+The `turn_end` of a turn that failed has the stop reason `error` (`context_overflow` when the prompt does not fit), and its
+`error` member holds the same code, message and details as the `error` event. They are what `agent.run` fails with for the same problem (`budget_exceeded`,
+`guardrail_violation` and so on); an internal error of ish is `unclassified_error`.
+
 ## Sessions and replay
 
 A **session** is a conversation with its own history, mode, config options, permission decisions, MCP servers and
@@ -203,7 +207,16 @@ Every event of a session is appended to a log in the session store (SQLite). The
 location when you set one, otherwise in `<platform data dir>/ish/sessions.db`, and for `ish code` in its config folder.
 The store holds prompts and tool results, so on Unix ish makes the database and its `-wal` and `-shm` files readable by
 their owner only (0600, an existing file is tightened) and creates a missing folder for it with mode 0700; a folder that
-already exists keeps its mode.
+already exists keeps its mode. When ish cannot make the files private, the store still opens and the session reports the
+warning `store_not_private`.
+
+**One host at a time.** A session is open in one agent, server or process at a time. Opening it in a second one fails with
+`invalid_request`; `details.session_id` and `details.owner_pid` say which process holds it. Close it there first. The
+check works between the processes of one machine, so do not share one session store between machines.
+
+**A session never runs on without its log.** When the store refuses an event, for example because the disk is full, the
+turn stops and the session closes with the reason `store_failed`. Load it again once the store accepts writes.
+
 Loading a session reads that log:
 
 - The **event replay** (`AgentSession.events()`, SSE `GET /api/sessions/{id}/events`, ACP `_ish/session_event`) is the raw
@@ -212,6 +225,12 @@ Loading a session reads that log:
 - The **history** a loaded session carries is that rebuilt view, without superseded chunks.
 
 Loading gives both, then continues live from the next `sequence`.
+
+A loaded session takes its options, such as the model or the effort, from the agent that loads it. Only the options a client
+changed with `set_config` keep their stored value, as long as the agent still accepts it.
+
+If the process ended while a turn was being saved, a stored tool call can lack its result. The model then gets a result for
+it that says the call may not have run, or may have run in part. The stored log is not changed.
 
 If the process died mid-turn, a load ends that turn with stop reason `interrupted`: each call in flight ends
 `interrupted`, a pending permission request resolves `interrupted`, and the background jobs recorded for the session are
@@ -435,7 +454,7 @@ The same operations exist in all three adapters (`AgentSession` methods in the S
 
 | Control | Effect |
 | :--- | :--- |
-| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes text and image parts. |
+| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes text and image parts. An image that cannot be decoded is refused at the call with [`invalid_argument`](./http-routes-and-errors#error-codes): no turn starts and nothing is stored. |
 | `cancel()` | Stop the turn in progress. The result has stop reason `cancelled`, no tool call starts afterwards, and the session stays usable. |
 | `answer_permission(request_id, option_id)` | Answer a permission request that paused the turn; the same turn then continues. |
 | `set_mode(mode)` | `auto`, `ask` or `readonly`. |
@@ -682,7 +701,7 @@ the tool, its arguments and four options. The answer resumes the same turn.
 | Option | Effect |
 | :--- | :--- |
 | `allow_once` | Run the call; ask again next time. |
-| `allow_always` | Run it and never ask for that tool again in this session. |
+| `allow_always` | Run it and never ask for that tool again in this session. For an MCP tool, the answer is for that tool of that server; a tool of the same name on another server is asked about. |
 | `reject_once` | Return a rejection to the model; ask again next time. |
 | `reject_always` | Reject without asking from now on. |
 
@@ -693,7 +712,9 @@ An unknown option id is an error and the request stays pending. A cancel withdra
 
 - `auto`: every tool runs.
 - `ask`: the turn pauses for permission before `bash`, `write`, `edit`, `delete` and any host or MCP tool that is not
-  read-only.
+  read-only. An MCP server says which of its tools are read-only (`readOnlyHint`). ish believes this only for servers that
+  your program configured or an ACP client named. Every tool of a server that an HTTP client named counts as one that
+  changes things.
 - `readonly`: only [read-only tools](../coding/shell-and-jobs#read-only-mode) are mounted.
 
 Switching mode takes effect between calls: a call already in flight finishes under the old mode, and every call after
@@ -704,6 +725,15 @@ the switch sees the new tool list.
 A session starts its own MCP servers (stdio and HTTP) from the list you give when you start or load it. They stop when the
 session closes and never share tools with another session. When you load a session, an absent list starts the servers
 saved with it, an empty list starts none, and a list replaces the saved ones.
+
+The values of a server's `env` and `headers` are not saved, because they can be credentials; only their names are. The user
+information and the query of a server's `url` are not saved either. So a session with such a server needs its
+`mcp_servers` again when you load it: without them the load fails with `invalid_request`, and the message names each server
+and the variables and headers it needs. The path of a `url` and the `args` of a command are saved as you give them; put
+credentials in `env` and `headers`.
+
+The servers of a session start together, so a slow one does not hold up the others. `timeout` on a server's entry sets how
+long each request to it may take. See [MCP](../integrations/protocols/mcp#timeouts-and-cancelled-requests).
 
 ## Errors keep the session
 

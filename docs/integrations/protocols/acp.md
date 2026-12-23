@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Agent Client Protocol (ACP)
 
-The Agent Client Protocol lets editors and desktop coding apps (Zed, JetBrains, VS Code extensions and others) drive an
+The Agent Client Protocol lets an editor or a desktop app drive an
 agent over newline-delimited JSON-RPC on standard input and output. ish implements **ACP protocol version 1** with the
 official `agent-client-protocol` Rust crate, validated against the vendored ACP JSON schema.
 
@@ -154,8 +154,12 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
   The reply to `session/new` names the session's mode as `currentModeId`.
 - `session/prompt` with content blocks (text, resource links, embedded resources, images when the model accepts them),
   streaming `session/update` messages while the turn runs. An `image` block needs base64 `data` and a `mimeType` that
-  starts with `image/`; without them the prompt fails with `invalid_request`.
+  starts with `image/`. Without them, or when the image cannot be decoded, the prompt is refused with the error code
+  `invalid_argument` (JSON-RPC -32602), whose `details` name the block and the reason. Nothing is stored, and the next
+  prompt works.
 - `session/cancel`, which stops only the running turn.
+- `session/list`, which returns the agent's own stored sessions that have a working folder, most recently used first and 100
+  per page. `cwd` limits the list to one folder, and `cursor` takes the `nextCursor` of the page before.
 - `session/set_mode` with `current_mode_update`, and session config options.
 - `session/request_permission` during a turn.
 - `session/close`, which cancels the running turn, ends the session's background jobs (unless the run is
@@ -164,7 +168,12 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 - `session/delete`, which closes the session and removes its log. `ish code serve-acp` also removes the session's stored
   tool output, unless the run is isolated.
 
-`agentCapabilities.sessionCapabilities` lists `close` and `delete`.
+`agentCapabilities.sessionCapabilities` lists `close`, `delete` and `list`.
+
+A request that names a session the agent does not know fails with JSON-RPC error -32002.
+
+A message may be up to 128 MiB; a larger one is refused. A client that reads nothing for 5 minutes while output for it is
+waiting is disconnected.
 
 ## How events map
 
@@ -180,8 +189,9 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 The paths in a tool call's `locations` and diffs are absolute: a relative path is resolved against the session's `cwd`.
 
 A subagent's text and thoughts are not sent as `agent_message_chunk` or `agent_thought_chunk`, so a client does not show
-them as the agent's own reply. They travel as ish events that carry `parent_tool_call_id`, the call that started the
-subagent.
+them as the agent's own reply. While the subagent runs, they are the content of the tool call that started it: a
+`tool_call_update` shows the last 4,000 characters of its thoughts and of its text. The result of the call then takes
+their place.
 
 Events with no ACP counterpart (background jobs, compaction, per-call usage and cost) travel in `_meta.ish` on a standard
 update, or between turns as an extension notification, `_ish/session_event {sessionId, event}`. A client that ignores
@@ -215,7 +225,7 @@ When the client advertises them in `initialize`, ish plugs them in; otherwise it
   reads its own file. Images and `byte_offset` reads stay local. A client error becomes the tool's error result.
 - **`terminal`:** `bash` runs through `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill` and
   `terminal/release`, with the shell the local `bash` uses: `ISH_BASH`, else `bash` on `PATH`, else the usual places.
-  When there is no such shell, the call runs locally. The tool call shows the live terminal. The limits are those of the
+  When there is no such shell, or the client refuses `terminal/create`, the command runs locally. The tool call shows the live terminal. The limits are those of the
   local tool: the same default timeout, and the same [output cap](../../context/tool-output-management) with the whole
   output stored; ish asks the client to keep at most 16 MiB of output. A timeout, a cancel, an error or `session/close`
   stops the command (`terminal/kill`) and releases the terminal. Because `terminal/release` ends editor-owned commands,

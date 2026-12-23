@@ -33,7 +33,8 @@ On Windows, a command such as `npx` or `uvx` is found through `PATH` and `PATHEX
 `call_tool` returns a record with two members: `text`, the tool's text content joined by newlines (with a short note such
 as `[image: image/png]` for each image), and `parts`, the tool's content in order as content parts, images (PNG, JPEG,
 GIF and WebP) included. A result the server marks `isError` is a failed call: `call_tool` raises with the tool's text,
-and an agent sees a failed tool call, not a successful one.
+and an agent sees a failed tool call, not a successful one. When a result has `structuredContent` that none of its text
+parts repeats, the structured content follows the other parts as JSON text.
 
 HTTP is the Streamable HTTP transport of the MCP specification (revision 2025-11-25): every message is a POST to the
 server's one endpoint, the server answers with JSON or with an SSE stream, and the session id the server returns is sent
@@ -45,10 +46,15 @@ supported: an MCP server given with `transport` `sse` in a [session](../../ui/ev
   is an error: ish does not follow it, because the request carries your headers. The error says where the redirect goes;
   configure that URL.
 - **Headers:** `Accept`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Mcp-Session-Id`, `MCP-Protocol-Version`,
-  `Mcp-Method` and `Mcp-Name` are set by ish. A server whose `headers` name one of them fails to start.
+  `Mcp-Method`, `Mcp-Name` and every name that begins with `Mcp-Param-` are set by ish. A server whose `headers` name one
+  of them fails to start.
 - **Ended sessions:** when the server answers 404 for the session id, ish opens a new session once and repeats the
   request on it. A `tools/call` the server had already received is not repeated, because what the server kept for the old
   session is gone. It fails with an error that says the call did not run and can be called again.
+- **Parameters in headers:** with a server that speaks protocol revision 2026-07-28, a tool parameter whose schema carries
+  `"x-mcp-header": "<Name>"` is sent in the header `Mcp-Param-<Name>` as well as in the body. It must be a string, an
+  integer or a boolean. A tool whose annotation breaks the rules of the revision is left out of the listing; a session
+  reports it in an `error` event with the code `mcp_tool_rejected`.
 
 In a session, the tools of every MCP server are named `mcp__<server>__<tool>`, with characters other than letters,
 digits, `_` and `-` replaced by `_`. A name longer than 64 characters, or one already in use by another tool of the turn, is
@@ -57,6 +63,33 @@ shortened and given a hash suffix, so the names the model sees are unique and at
 MCP tools you give to an agent keep their own names. They never replace or hide another tool: when a name is already
 taken by one of your tools, a built-in tool or another server's tool, the MCP tool is offered as `<name>_` and 16
 hexadecimal digits.
+
+A server may list up to 10,000 items and 32 MiB; a longer listing fails. A tool description is cut at 8,192 characters.
+
+### Timeouts and cancelled requests
+
+`timeout` on `McpClient`, or on a server's entry in a [session](../../ui/events-and-sessions#mcp-servers-per-session), is the
+number of seconds each request to the server may take: more than 0 and at most 86,400. Without it, a tool call may take
+300 seconds, and every other request, such as starting the server or listing its tools, 30 seconds.
+
+When a request times out or its run is cancelled, ish tells the server to stop the work.
+
+### Long results
+
+When the text of a tool result is longer than 12,000 characters, the model gets the first 4,000 and the last 8,000, with a
+note between them that says how much was left out and where the whole text is stored. An agent or a session with MCP tools
+offers one more tool, `read_mcp_output`, with which the model reads the stored text in pages.
+
+The stored results are private files. One connection keeps at most 256 MiB, the oldest removed first, until it is closed.
+A session keeps them until it is deleted, or until 30 days after the last one was stored.
+
+When your program calls a tool itself with `McpClient.call_tool`, it gets the whole result.
+
+### Errors and credentials
+
+An error message of a server that is longer than 4,000 characters is shortened to its first 3,000 and last 1,000. In every
+error, a value of the server's `env` or `headers` with eight or more characters is replaced by its name, for example
+`[value of API_TOKEN]`, so the credentials you give a server do not reach the model or your logs through its errors.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
