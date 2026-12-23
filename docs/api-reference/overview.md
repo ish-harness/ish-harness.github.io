@@ -31,8 +31,8 @@ shared behaviors are directly exercised.
 An SDK program never opens a runtime first. Each SDK's kernel loads the native
 library on first use (from `ISH_NATIVE_LIBRARY` or the packaged copy) and
 checks its ABI version itself. Every public class is a value built from its
-members; Rust creates the object's native handle on the first method call, and
-each method is one Rust operation. Required members are positional, optional
+members; constructing a handle class creates its native handle (and raises
+Rust's error if it cannot), and each method is one Rust operation. Required members are positional, optional
 members are named options, and a response with one member is returned bare.
 
 The top level exports `Agent`, `Tool`, `AsyncTool`, `Subagent`,
@@ -44,6 +44,18 @@ types are in the `types` namespace and error classes in the `errors` namespace
 own plumbing, such as the `abi.*` and `host.*` operations, are internal: the
 kernels and the conformance runners use them, and they are not part of any
 SDK's public API.
+
+`close()` releases a native handle at once, and every later call on it fails
+with `handle_closed`. A handle you never close is released when its SDK object
+is garbage-collected (dropped, in Rust), and not before: Rust keeps it alive
+while a session, stream, eval run, fleet, server or call still uses it, so an
+object you pass to an agent and stop referencing keeps working. Closing is
+still the way to free a handle, or stop a stream's run, at a known moment; a
+Java program in particular, whose collector may run much later, should close a
+stream it leaves early with try-with-resources or `close()`.
+
+When garbage collection releases a store, a session, an MCP client or a server, Rust
+flushes and closes it on a thread of its own, so the collector does not wait for it.
 
 The examples below write and read one entry of a `Context`. The constructor
 creates the context's native handle, and each call is one Rust operation

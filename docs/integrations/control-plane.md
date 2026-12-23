@@ -39,12 +39,12 @@ Unset start options use Rust's defaults:
 
 - `host` is `127.0.0.1`, and `port` 0 binds a free port.
 - `workspace` is the current directory, and `database_path` is `ish-control-plane.sqlite3` inside it. Relative paths resolve against the workspace.
-- `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. A key you supply must contain at least 32 non-whitespace characters; a shorter one fails with code `invalid_argument`.
+- `admin_api_key` falls back to the `ISH_ADMIN_API_KEY` environment variable. A key you supply must contain at least 32 non-whitespace characters; a shorter one fails with code `invalid_argument`. Spaces around the key are ignored.
 - With neither set, Rust generates a random 64-character key for the server. A key you supply is never echoed back. To call the admin API, supply the key yourself, through `admin_api_key` or `ISH_ADMIN_API_KEY`.
-- `cors_origin`, `rate_limit_enabled`, `default_rate_limit`, `decisions_rate_limit`, and `blob_dir` fall back to the `ISH_CORS_ORIGIN`, `ISH_ENABLE_RATE_LIMIT`, `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT`, and `ISH_BLOB_DIR` environment variables. `max_body_bytes` defaults to 1 MiB, and larger bodies are answered 413.
+- `cors_origin`, `rate_limit_enabled`, `default_rate_limit`, `decisions_rate_limit`, and `blob_dir` fall back to the `ISH_CORS_ORIGIN`, `ISH_ENABLE_RATE_LIMIT`, `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT`, and `ISH_BLOB_DIR` environment variables. `max_body_bytes` defaults to 1 MiB, and larger bodies are answered 413. The `/api/sessions` routes accept at least 8 MiB, whatever `max_body_bytes` says.
 - `provider_api_keys` holds server-side model provider keys by provider name; each provider you do not give falls back to its usual environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and so on).
 
-`stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). Stopping a server that is already stopped returns `stopped: false`. Calling `status` on a stopped server fails with code `invalid_argument`.
+`stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). It then closes the live sessions and returns when they are closed, up to 15 seconds after the drain. Stopping a server that is already stopped returns `stopped: false`. Calling `status` on a stopped server fails with code `invalid_argument`.
 
 The examples below run as written: with no key set, the server generates one. Send the administrator key as the `X-Ish-Key` header on admin API requests.
 
@@ -325,6 +325,19 @@ cargo run -p ish-server --release -- serve \
 
 `--ui-dir <dir>` and `ISH_STUDIO_UI_DIR` point to an optional directory of static web assets. The server validates resolved asset paths. When no directory is configured, `/` returns the headless status response shown above. API access does not require a frontend or a JavaScript runtime.
 
+Stop the server with Ctrl-C or SIGTERM. On Windows, Ctrl-Break, closing the console and a system shutdown stop it too. The server drains open requests for 10 seconds, then closes the live sessions.
+
+### Connections
+
+The server speaks HTTP/1.1 only and has fixed limits:
+
+| Limit | Value | When it is passed |
+| --- | --- | --- |
+| Open connections | 256 | The next one is answered 503. |
+| Time to send a request head | 30 seconds, also between two requests on one connection | The connection closes. |
+| Time to send a request body | 60 seconds | 408 |
+| Body size | 1 MiB (`max_body_bytes`); at least 8 MiB on `/api/sessions` | 413. A declared length over the limit is refused before the body is read. |
+
 ## Operational API
 
 The server exposes authenticated routes under `/api/`. Common route groups include:
@@ -336,12 +349,45 @@ The server exposes authenticated routes under `/api/`. Common route groups inclu
 | Work and state | `/api/workflows`, `/api/checkpoints`, `/api/side-effects`, `/api/evaluations`, `/api/approvals` | Inspect durable workflow, checkpoint, side-effect, evaluation, and approval records; resolve or reconcile supported records. |
 | Context and sessions | `/api/blackboard`, `/api/sessions`, `/api/blobs`, `/api/chat`, `/api/sandbox` | Operate shared context, sessions, stored blobs, chat runs, and sandbox status. |
 | Skills and keys | `/api/skills`, `/api/auth/keys`, `/api/tenants/quotas` | Manage tenant-scoped skills and administrator-controlled API keys and quotas. |
-| Audit | `GET /api/audit` | Read the persisted audit history. |
+| Audit | `GET /api/audit` | Read the newest 100 audit entries and the result of checking the whole chain. |
+| Decisions | `POST /api/decide` | Run one structured decision. See [Decisions](#decisions). |
 | OpenTelemetry trace ingest | `POST /api/otel/v1/traces`, `POST /api/public/otel/v1/traces` | Accept authenticated trace data in the common OpenTelemetry HTTP/JSON format. The `/public/` route is an SDK path alias, not an unauthenticated endpoint. |
 
-Authentication accepts a bearer token or `X-Ish-Key`. Keys map to a tenant and a role (`admin`, `developer`, or `auditor`). Administrative routes require the system administrator identity. The server applies tenant request-rate limits and records supported administrative changes in its audit log.
+Authentication accepts a bearer token or `X-Ish-Key`. Keys map to a tenant and a role (`admin`, `developer`, or `auditor`):
 
-The audit records are SHA-256 hash-linked in sequence and verified before new entries are appended. The SQLite table keeps the historical name `audit_merkle_chain`, but the current implementation is a linear hash chain, not a Merkle tree.
+| Key | May call |
+| --- | --- |
+| The administrator key, or an `admin` key of the `default` tenant (the system administrator) | Every route |
+| `developer`, or `admin` of another tenant | `POST /api/decide`, `/api/policy/test-mask`, and the OpenTelemetry ingest routes |
+| `auditor` | `/api/policy/test-mask`, and `GET /api/audit` for its own tenant's entries |
+
+Every other `/api/` route and `/metrics` need the system administrator. The server applies tenant request-rate limits and records supported administrative changes in its audit log.
+
+The audit records are SHA-256 hash-linked in sequence. The whole chain is verified when the server starts and on every `GET /api/audit`; a new entry is checked against the entries added since the last check. The SQLite table keeps the historical name `audit_merkle_chain`, but the current implementation is a linear hash chain, not a Merkle tree.
+
+### Decisions
+
+`POST /api/decide` runs a [structured decision](./models#decisions-api-modeldecide) for a developer or administrator key. The server bounds what one request may ask for:
+
+- **Provider key and endpoint:** without its own `api_key`, a request uses the server's key, and only the system administrator may do that. A `base_url` must be listed in `ISH_ALLOWED_BASE_URLS` when the caller is not the system administrator, or when the server's key is used. `extra_headers` are refused in a request without its own `api_key`. A blank `api_key` or `base_url` counts as not given.
+- **Timing:** a value that is absent or larger than the maximum becomes the maximum.
+
+  | Field | Maximum |
+  | --- | --- |
+  | `timeout` | 60 seconds |
+  | `retry_attempts` | 2 |
+  | `connect_timeout` | 10 seconds |
+  | `headers_timeout` | 60 seconds |
+  | `idle_timeout` | 60 seconds |
+  | `retry_backoff_base` | 1 second |
+  | `retry_backoff_max` | 5 seconds |
+
+- **Load:** 32 decisions run at once; one more is answered 503. A decision that takes longer than 200 seconds is answered 504. Each tenant may send `decisions_rate_limit` requests a minute (60 by default); one more is answered 429.
+- **Errors:** the text of a provider's error is cut to 512 characters.
+
+### Trace ingest
+
+A developer key writes spans only into its own tenant's traces. A span for another tenant's trace, or one whose span id already belongs to another trace, is not written. The reply is 202 with both counts: `{"ok":true,"spans_ingested":2,"spans_rejected":0}`. Each tenant may send 600 ingest requests a minute (429 beyond that); the system administrator has no limit.
 
 `GET /metrics` returns Prometheus text metrics for server status, trace and span totals, active Blackboard entries, and audit event totals. It is restricted to system administrators.
 
@@ -500,5 +546,9 @@ All six SDKs write to the shared persistence contract. The control plane reads t
 - Keep the administrator key secret. The standalone `ish-server` binary refuses to start without `ISH_ADMIN_API_KEY`. The in-process `ControlPlaneServer` generates a key when you supply none; any key you supply must contain at least 32 non-whitespace characters.
 - The control plane serves plain HTTP. Use a TLS-terminating reverse proxy when exposing it outside a trusted network.
 - Add allowed browser origins with `ISH_CORS_ORIGIN` when a separately hosted client must call the API cross-origin.
+- Session requests cannot start `stdio` MCP servers (commands on the server's host) unless `ISH_ALLOW_STDIO_MCP` is `1`
+  or `true`, and a session's `base_url` must be listed in `ISH_ALLOWED_BASE_URLS`, because the server sends its own
+  provider key there. A session's MCP server over HTTP must be at a public address unless
+  `ISH_ALLOW_PRIVATE_MCP_URLS` is `1` or `true`. See [HTTP routes](../ui/http-routes-and-errors#ish-server).
 - API requests, trace ingestion, and `/metrics` use the server's authentication and authorization checks.
 - Static serving is optional. Use `--ui-dir <dir>` (or the `ui_dir` option of `ControlPlaneServer`) only for a directory of assets you intend the server to expose.

@@ -362,6 +362,9 @@ the same default. Without the variable, it uses the provider's own endpoint.
 | `anthropic` | `ANTHROPIC_BASE_URL` |
 | `gemini` | `GEMINI_BASE_URL` |
 
+ish does not follow a redirect from a model endpoint, so set `base_url` to the final URL. The Gemini key is sent in the
+`x-goog-api-key` header; a proxy in front of Gemini must pass that header on.
+
 `ModelConfig.providers` accepts an ordered list of these providers. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
 provider remains available. Context-overflow, length (`length_error`), and room-too-small

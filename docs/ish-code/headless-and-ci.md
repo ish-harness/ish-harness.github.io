@@ -207,7 +207,19 @@ System.out.println(result.getStopReason() + " " + (finished ? "finished" : "capp
 
 `--trajectory` (or `ISH_TRAJECTORY`) writes an ATIF v1.6 (`ATIF-v1.6`) trajectory (the format runners that drive a CLI agent read). The file is
 written atomically after every step (a temporary file, then a rename), so a run killed mid-step leaves a file that
-parses and holds every completed step. U+2028 and U+2029 and binary output are escaped.
+parses and holds every completed step. U+2028 and U+2029 and binary output are escaped. The trajectory, `result.json`
+and the log in `--log-dir` are created with the usual permissions of your umask, like any file you ask for; ish's own
+session store is readable by its owner only.
+
+Stored tool outputs are kept in the first of these places that applies:
+
+1. `<log dir>/tool-output` with `--log-dir`;
+2. `<trajectory file>.tool-output`, beside the file, with `--trajectory`;
+3. `<database file>.tool-output`, beside the file, with `--db`;
+4. otherwise a private temporary folder, removed at the end of the run (kept when the run is isolated).
+
+The first two follow your umask; the others are readable by their owner only. A place that cannot be used is skipped with
+a warning.
 
 The trajectory has full fidelity, independent of what the model saw: every tool call's full arguments and full result
 (not the [capped inline view](../context/tool-output-management)), the model's reasoning, each compaction with its

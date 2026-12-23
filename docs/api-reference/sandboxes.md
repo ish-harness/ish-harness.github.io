@@ -126,8 +126,9 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("."))) {
 </TabItem>
 </Tabs>
 
-The filesystem tool catalog includes `read_file`, `write_file`, `edit_file`,
-`delete`, `ls`, `glob`, `grep`, and `execute` operations. Review the exposed paths and
+The agent's tools are named `bash`, `read`, `edit`, `write`, `grep`, `glob`,
+`ls` and `delete`. On a sandbox created with `read_only`, the direct calls that
+write or run a command fail with `permission_denied`. Review the exposed paths and
 check them with `Permissions` before running against sensitive directories.
 
 :::warning[Path confinement is not process isolation]

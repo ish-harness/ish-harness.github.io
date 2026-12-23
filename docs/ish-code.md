@@ -34,8 +34,11 @@ musl). Each GitHub release of `ish-harness` lists the tarball for each architect
 # Download the tarball and its sha256 from the ish-harness GitHub release first.
 sha256sum -c ish-<version>-<target>.tar.gz.sha256
 tar -xzf ish-<version>-<target>.tar.gz
-./ish --version
+./ish-<version>-<target>/ish --version
 ```
+
+The repository's `scripts/install_ish.sh` does the same steps and installs the binary to `~/.local/bin`
+(or `ISH_INSTALL_DIR`): `ISH_VERSION=<version> sh install_ish.sh`.
 
 `ish --version` and `ish code --version` print the version last.
 

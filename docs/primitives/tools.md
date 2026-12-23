@@ -335,7 +335,11 @@ every SDK. An `AsyncTool` needs the asynchronous run form: a blocking
 
 Before a tool runs, the runtime checks its arguments against the declared schema and applies configured permissions and guardrails. If an argument contains an authorized data reference, the runtime resolves it before calling the tool. It checks the result before returning it to the model and can save large output outside the prompt.
 
+A model can set only the parameters a tool declares. For a tool backed by a Rust operation (the sandbox, web, skill, memory, context and plan tools, and your own tools with an `operation`), any other argument is refused with an error that lists the tool's parameters, so the model can correct the call. Settings for the host, such as `allow_private_hosts` of `fetch_page`, come only from your code: put them in the tool's `base_payload`. A tool of your own with an `operation` must declare its parameters.
+
 Tools that read without changing state may run concurrently when a model requests them together. Tools that write, need approval, or rely on ordered checks run in sequence. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
+
+Every call has an id that is unique in the run. The provider's id is kept when it is new; a call with no id, or with an id an earlier call already used, gets a generated one: `call_` followed by 24 hexadecimal digits.
 
 ## Choose tool behavior
 
@@ -352,5 +356,7 @@ Declare the input schema and side effects honestly. The runtime uses those decla
 ## Tool errors, staged results
 
 A recoverable error is returned to the model as a tool result so it can adjust its next action. A fatal error stops the run when continuing would be unsafe. Staged changes are published only when the result passes configured checks.
+
+When a run is cancelled, a tool function that is still running gets the cancellation signal. A function that ignores it and does not return within 10 seconds is recorded as a failed call (the run stops waiting for it and ignores its late result), and the run returns with stop reason `cancelled`. A read-only tool that is not staged is not waited for at all. The same holds when a reply asked for several tools: the cancel reaches every call that is running, and no other call starts.
 
 Tool functions execute in your application. Pair them with [Guardrails](../interceptors/guardrails), [Tool Output Management](../context/tool-output-management), and [skill gating](../skills/agent-integration) when they access sensitive resources.

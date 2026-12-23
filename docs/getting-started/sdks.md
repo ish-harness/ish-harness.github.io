@@ -105,14 +105,24 @@ on macOS, `libish_core.so` on Linux, and `ish_core.dll` on Windows.
 | Python | Bundled in the platform wheel |
 | TypeScript | Bundled in the npm package |
 | C# | Bundled in the NuGet package as a runtime asset |
-| Java | Bundled in the jar and extracted on first load |
-| Go | Embedded in a per-platform Go module that `go get` fetches for your platform, extracted to a cache file on first load |
+| Java | Bundled in the jar and extracted to a per-user cache folder on first load |
+| Go | Embedded in a per-platform Go module that `go get` fetches for your platform, extracted to a per-user cache folder on first load |
 
 The bundled builds cover Linux x86-64, Linux ARM64, macOS ARM64, and Windows
 x86-64. On any other platform, build the library from source and set
 `ISH_NATIVE_LIBRARY`. Every non-Rust SDK looks for the library in the same order: the
 `ISH_NATIVE_LIBRARY` environment variable comes first, then the bundled copy,
 then the system loader.
+
+Java and Go extract the library to `ish/native/<ABI version>-<SHA-256>/` under the user's cache folder (`ISH_CACHE_DIR`
+when set, otherwise `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux). The
+folders are created readable by their owner only, the file is checked against its SHA-256 before it is loaded, and a
+folder that another user owns or that is a link is not used.
+
+The bundled Linux libraries need glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 18.10 and later) and no OpenSSL: they make TLS connections with rustls and trust
+the system's root certificates (`SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured). OpenSSL configuration, such as
+FIPS mode or a custom `openssl.cnf`, does not apply to them, and TLS 1.0 and 1.1 are not supported; model endpoints
+need TLS 1.2 or 1.3.
 
 ## Build from a source checkout
 

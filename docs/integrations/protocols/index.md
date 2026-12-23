@@ -192,7 +192,7 @@ flowchart TB
 
 | Protocol | Primary Transport | Direction | Typical Use Case |
 | :--- | :--- | :--- | :--- |
-| **[MCP](./mcp)** | `stdio`, HTTP / SSE | Agent to/from Tool Server | Discovering tools, reading resources, retrieving prompts |
+| **[MCP](./mcp)** | `stdio`, Streamable HTTP | Agent to/from Tool Server | Discovering tools, reading resources, retrieving prompts |
 | **[A2A](./a2a)** | In-process router / message log | Agent to/from Peer Agent | Correlated message passing and delegation |
 | **[ACP](./acp)** | `stdio` JSON-RPC | IDE to/from agent host | Driving agent sessions from editors |
 | **[AG-UI](./a2ui-and-agui)** | Server-Sent Events (SSE) | Agent to Frontend UI | Streaming structured status, token, and tool events |

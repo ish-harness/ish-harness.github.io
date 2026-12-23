@@ -33,7 +33,20 @@ and the same defaults.
 | Shell | `/bin/sh`, environment cleared, 30 s, whole group killed on timeout | `bash`, a 300 s default timeout, only the call's own process group stopped, background jobs tracked. See [shell, jobs and isolation](./coding/shell-and-jobs). |
 | Model calls | A 120 s total deadline; 3 retries | Streaming for every call, connect/headers/idle limits and 5 retries. See [retries and timeouts](./integrations/retries-and-timeouts). |
 | Messy replies | Malformed arguments became `{}`, an empty reply ended the run | The model is told what was wrong and the run continues. |
-| Cancelling a run | Raises `stream_cancelled` | Returns a result with `stop_reason` `cancelled`. |
+| Cancelling a run | Raises `stream_cancelled` | Returns a result with `stop_reason` `cancelled`. A tool function that ignores the cancel is given 10 seconds, then recorded as failed. Closing or dropping a stream cancels its run. |
+| Run totals and budgets | The run's own replies | Also compaction summaries, failed attempts, subagents, host subagents and background jobs that pass on their `delegation` (jobs until the launching run returns). Under `max_cost_usd` an unpriced call is the error `model_usage_error`. |
+| `stream_retry` | — | `attempt` is the new attempt's number, counted from 1: the first retry is `attempt` 2. |
+| HTTP servers | Any request with the token was served | `serve_http` and `HttpServer` refuse requests from browser pages of other sites (403) and bodies that are not `application/json` (415). Send `Content-Type: application/json` with every body. They also read requests strictly: see [how requests are read](./integrations/server#how-requests-are-read). |
+| Redirects from a model or MCP endpoint | Followed | An error that says where the redirect goes. Set the URL it names. See [retries and timeouts](./integrations/retries-and-timeouts#retries). |
+| `timeout` on a model configuration | Could be retried as a network error | One limit per attempt. When it passes, the call ends with an error and is not retried. |
+| History passed to a run | An unpaired tool call or result was refused by the provider | Refused before the first request with `invalid_argument` (`details.kind` `invalid_history`). See [the history rules](./primitives/agents#pass-a-history). |
+| History of a cancelled run | — | Every tool call has a result, so the history can be sent again as it is. |
+| Subagents that stop early | An empty or partial text was a normal result | A failed `task` call that says why (turn limit, length limit or empty reply). |
+| MCP over HTTP | — | Streamable HTTP (revision 2025-11-25). A session MCP server with transport `sse` is refused with `invalid_request`; use `http`. A tool result marked `isError` is a failed call. A trailing `/` of the URL is kept, and headers that ish sets itself (`Accept`, `Mcp-Session-Id` and others) are refused in `headers`. See [MCP](./integrations/protocols/mcp). |
+| MCP tool named like another tool of the agent | Hid it or was hidden | Offered as `<name>_` and 16 hexadecimal digits. |
+| Environment of a stdio MCP server | A few system variables | The variables of a non-isolated shell, without ish's provider keys and proxy variables. Pass a proxy through `env`. |
+| Gemini key | In the `?key=` query parameter | In the `x-goog-api-key` header. A proxy in front of Gemini must pass it on. |
+| TLS in the bundled Linux libraries | The system's OpenSSL | rustls with the system's root certificates, glibc 2.28 or newer. OpenSSL configuration and FIPS mode no longer apply, and TLS 1.0 and 1.1 are not supported. |
 
 The agent below sets the temperature that 0.2.0 sent on its own, and the next one caps a `coding` agent and reads why it
 stopped.
@@ -527,11 +540,36 @@ System.out.println(result.getTotalCostUsd() > 0);
   the struct literal becomes `New<Type>`, in Rust `::new()` returns a `Result`, and in Java the `.with<Member>` setters
   on a handle become a `<Type>Options` value. Calls after `close` fail with `HandleClosed`.
 - `read_skill` for an unknown skill returns the same result through every SDK.
+- `McpClient.call_tool` returns a `McpTransportCallToolResponse` record instead of a string: read `.text` for the text
+  you had before (`.Text` in Go and C#, `getText()` in Java), and `parts` for the content in order, images included.
+- New members: `StreamEvent.attempt`; `AsyncJob.usage` (`JobUsage` with `total` and `in_launching_run`, each a
+  `UsageCounts`); `DelegationState.usage_scope`; `FleetSubagentRequest.delegation`, which a `Fleet` function passes to
+  the agent run it starts; `Tool.result_parts_field`, the operation-result member that holds content parts for the
+  model.
+- New error codes: `job_not_ended` (HTTP 409, JSON-RPC -32603, `JobNotEndedError`) when a background job cannot be
+  ended, and `chunk_refused` (`ChunkRefusedError`) when a chunk your model function streams is refused (`reason`
+  `unknown_request`, `request_finished` or `invalid_text`). The session error table has eleven codes.
+- A handle you do not close is released when its object is garbage-collected, and kept while a session, stream, eval
+  run, fleet, server or call still uses it. `close()` is unchanged; in Java, close a stream you leave early.
 - New options: `preserve_thinking`, `headers_timeout`, `idle_timeout` and `images` on the model config, `isolated` on
   the sandbox, and `compaction`, `compaction_ceiling` and `tool_toggles` on the agent.
 - `sandbox.tools` returns the new tool set (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`,
-  `eval_code`) with their new schemas. `Sandbox.read_file`, `write_file`, `edit_file` and `execute` keep their names and
-  behaviour.
+  `eval_code`) with their new schemas. `Sandbox.read_file`, `write_file`, `edit_file` and `execute` keep their names.
+- On a sandbox created with `read_only`, the direct calls that write or run a command fail with `permission_denied`, like
+  the tools. `Sandbox.read_file` refuses anything that is not a regular file.
+- `Sandbox.grep` takes `pattern` (it was `query`), searches dotfiles, skips binary files and version-control folders, and
+  stops at 20,000 files, 256 MiB or 30 seconds. `Sandbox.glob` matches by path segment, so `*` no longer crosses a `/`;
+  use `**`. See [the file tools](./coding/shell-and-jobs#the-workspace-boundary-covers-ishs-file-tools-not-the-shell).
+- `Permissions.check_tool_call` and `check_file_tool` know the built-in tools by their new names, and check any other name
+  as an operation of that name. Replace `read_file`, `write_file` and `edit_file` in your calls by `read`, `write` and
+  `edit`. With the default mode `deny`, a tool of your own now needs a rule. See
+  [operations of the built-in tools](./api-reference/permissions#operations-of-the-built-in-tools).
+- A model can set only the parameters a tool declares. A tool of your own with an `operation` must declare its parameters,
+  and host settings go in its `base_payload`.
+- Events: `tool_start` no longer carries `history`, and `usage` is also sent for summary calls and for billed attempts that
+  failed. `tool_end` carries the result the model sees and `raw_output_path`; read that file for the whole output.
+- In Go, stream loops take two values: `for event, err := range stream.Events()`. An error comes once, closes the stream and
+  ends the loop.
 
 Constructing a handle runs its setup. A bad option fails at the constructor with the Rust error, and there is no separate open step:
 
@@ -1489,7 +1527,10 @@ func main() {
 
 	cancellation := ish.NewCancellation()
 	stream := must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	fmt.Println(must(stream.Result()).Content)

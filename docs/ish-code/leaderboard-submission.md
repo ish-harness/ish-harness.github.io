@@ -32,7 +32,7 @@ and version. Adding a board needs no code change.
 7. **Run the leak scan** with the board's task list over the release tarball and the default prompt and tool text:
 
    ```sh
-   scripts/leak_scan.py <task-list> --tarball ish-<version>-<target>.tar.gz --ish ./ish
+   scripts/leak_scan.py <task-list> --tarball ish-<version>-<target>.tar.gz --ish ./ish-<version>-<target>/ish
    ```
 
    A match means task names, task text or answers are present in what you would ship: stop and report it.

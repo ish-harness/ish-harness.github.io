@@ -18,18 +18,26 @@ desktop coding app starts it as a child process and speaks newline-delimited JSO
 ish code serve-acp --workspace . --model my-model
 ```
 
+`--mode auto`, `--mode ask` or `--mode readonly` sets the mode every new session starts in; the default is `auto`. The
+editor can change a session's mode later. With any other value the server does not start and exits with status 1.
+
 It is the same ACP server every SDK exposes as `agent.serve_acp()`, not a separate loop: protocol version 1, a
 `session/prompt` turn that streams `session/update` messages while it runs, `session/cancel` that stops only the
-running turn, permission requests during a turn, modes and session load with replay. See
+running turn, permission requests during a turn, modes, session load with replay, and `session/close` and
+`session/delete`. See
 [ACP](../integrations/protocols/acp) for the protocol mapping and [events and sessions](../ui/events-and-sessions)
 for the event model behind it.
 
 What the editor can lend `ish code` when it advertises the capability in `initialize`:
 
-- **`fs`:** `read` and `write` go through the editor's `fs/read_text_file` and `fs/write_text_file`, so the agent sees
-  unsaved buffers. Without the capability the local workspace is used.
-- **`terminal`:** `bash` runs through the editor's `terminal/*` methods. Background jobs started this way end with the
-  session, because ACP's `terminal/release` ends editor-owned commands.
+- **`fs`:** `read`, `write` and `edit` of workspace files go through the editor's `fs/read_text_file` and
+  `fs/write_text_file`, so the agent sees unsaved buffers. Without the capability the local workspace is used.
+- **`terminal`:** `bash` runs through the editor's `terminal/*` methods, and the tool call shows the live terminal.
+  Background jobs started this way end with the call, because ACP's `terminal/release` ends editor-owned commands.
+
+When the editor disconnects, `ish code serve-acp` closes its sessions before it exits, as `session/close` does: it
+cancels running turns, ends background jobs (unless the run is isolated) and stops MCP servers. The stored sessions stay
+and can be loaded again.
 
 `authMethods` lists one `env_var` method per credential variable the provider reads, plus the variable named by
 `--api-key-env` when it is set. `authenticate` succeeds when one of them is set and otherwise fails with the

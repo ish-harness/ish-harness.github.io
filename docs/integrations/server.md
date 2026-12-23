@@ -447,12 +447,56 @@ try (var server = agent.serveHttp(new SessionServeHttpRequest().withOptions(
 
 `HttpServer` applies the shared Rust bind, request, and route checks to every connection: it validates the bind address against the auth token, checks the bearer token and the body size of each request, and routes the request to the tool that serves it. The same rules frame responses, event streams, and approval webhooks in every SDK. These checks are part of the server, not separate public calls.
 
+The server also refuses requests that a web page open in the user's browser could send to it, so a page from another
+site cannot run the agent on a local server:
+
+- **Host:** when the server is bound to a loopback address, the `Host` header must name it as `localhost`, `127.0.0.1`
+  (or another loopback address) or `[::1]`, with its port. A page that points its own DNS name at 127.0.0.1 sends its
+  own name and is refused. A server bound to another address skips this check (it needs an auth token anyway).
+- **Origin:** a request that carries `Origin` is accepted only when it names the same host name and port as the `Host`
+  header. `http://localhost:4100` with `Host: 127.0.0.1:4100` is refused. An origin without a port means its scheme's
+  default, 80 or 443. An `https://` origin is accepted only on a non-loopback bind, for a TLS proxy in front of the
+  server. The server grants no cross-origin access, so a CORS preflight is refused and no `Access-Control-*` header is
+  sent.
+- **`Sec-Fetch-Site`:** `cross-site` and `same-site` are refused; `none` (a URL typed into the address bar) is accepted
+  only on reads (`/health`, `/events` and an approval lookup); `same-origin` is accepted. Clients that are not browsers
+  do not send the header.
+- **Body type:** a request with a body must send `Content-Type: application/json` (parameters such as `charset` are
+  allowed).
+
+A refused request gets 403 (Host, Origin, `Sec-Fetch-Site`) or 415 (body type) with a JSON `error` message, and a
+repeated `Host`, `Origin` or `Sec-Fetch-Site` header gets 400. A refusal sent before the whole request was read is
+delivered before the connection closes, so the client sees the status instead of a reset. Every client therefore sends
+JSON bodies with the header:
+
+```sh
+curl -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" \
+  -X POST http://127.0.0.1:8000/run -d '{"prompt":"Check the build"}'
+```
+
+### How requests are read
+
+`HttpServer` and `serve_http` read HTTP requests by the same strict rules. Common HTTP clients already follow them; a
+client you write by hand must too:
+
+- Lines end in CRLF. A line feed or carriage return on its own is 400, in the head and in a chunked body.
+- A header name is a token, and a value has no control character but tab. Only spaces and tabs may surround a value.
+- A chunk size is hexadecimal digits, with an optional `;extension`.
+- A request with both `Transfer-Encoding` and `Content-Length`, with two different `Content-Length` values, or with a
+  `Transfer-Encoding` other than one `chunked`, is 400. So is an HTTP/1.0 request with `Transfer-Encoding`.
+- `Expect: 100-continue` is answered `100 Continue` only after the token, the browser checks and the declared length have
+  passed. Any other `Expect` is 417.
+- A `HEAD` request gets the response head only.
+
+A server serves at most 256 connections at once by default. One more is answered 503 with
+`{"code":"invalid_request","error":"the server is serving its maximum number of connections"}`.
+
 ## Deployment notes
 
 - Non-loopback binds (`0.0.0.0` or external interfaces) require a bearer authentication token. `HttpServer` rejects a non-loopback bind without one.
-- With an auth token set, every route (including `/health`) requires `Authorization: Bearer <token>`.
+- With an auth token set, every route (including `/health`) requires `Authorization: Bearer <token>`. The token must be non-empty visible ASCII without spaces, or the server does not start. A request with more than one `Authorization` header is answered 401.
 - Put TLS termination and rate limiting at a reverse proxy or API gateway.
-- Set bounded request-body sizes and timeouts. Rust normalizes the request-read timeout for every SDK: 15 seconds by default, with a 100 ms minimum.
+- Set bounded request-body sizes and timeouts. Rust normalizes the request-read timeout for every SDK: 15 seconds by default, with a 100 ms minimum. The same timeout bounds each write to a client, so a client that stops reading is dropped.
 - Approval-webhook delivery defaults to 5 seconds; Rust clamps finite webhook timeouts to 100 ms–30 seconds.
 - Host transports enforce request-read deadlines; transport-specific behavior after a timeout can differ.
 - In every SDK, `HttpServer` is a handle over the Rust HTTP server: Rust binds the socket, authenticates, routes, frames responses, and times requests out. The C# `HttpServer` is in the base `Ish.Harness` package and needs no ASP.NET Core.

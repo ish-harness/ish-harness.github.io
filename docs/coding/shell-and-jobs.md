@@ -17,6 +17,32 @@ long it waits, what happens to commands left running, and what ish does and does
 ish's own file tools (`read`, `edit`, `write` and the search tools) resolve paths against the workspace root and refuse
 absolute paths outside it unless the run is [isolated](#isolation).
 
+Within that rule:
+
+- A path that leads outside the workspace through a link (or `..`) is refused like an absolute one, also when the link
+  is put in place after the path was checked.
+- `read` opens regular files only (a folder, FIFO or device is named, not read) and reads just the page it returns, so
+  paging through a large file never loads the whole file.
+- `write` and `edit` write a temporary file and rename it over the target, so a reader sees the old file or the new one,
+  never half of each. The file keeps its owner, group, mode, access-control lists and extended attributes. Where a safe
+  replacement is not possible (for example a file of another owner, or a read-only or busy mount), they write the file in
+  place. A file with other hard links is then refused instead, because those names may lie outside the workspace.
+- `edit` keeps the file's line endings: text it inserts uses CRLF when most of the file's lines end in CRLF. It refuses
+  files over 64 MiB (use the shell for those).
+- `read` gives the model an image file as an image, up to 20 MiB; a larger one is refused. A `byte_offset` past the end of
+  the line is refused.
+- `grep` matches against the first 64 KiB of each line. It searches dotfiles, and always searches a file you name. In a
+  folder it skips binary files and `.git`, `.hg` and `.svn`. It stops at 20,000 files, 256 MiB or 30 seconds. A last line
+  in brackets says what was skipped or not reached.
+- `glob` matches by path segment: `*` and `?` stay within one segment, `**` spans any number, `[a-z]` and `[!a]` are
+  character classes, and `{a,b}` gives alternatives.
+- `grep` and `glob` leave out ish's own [output folder](../context/tool-output-management) when it lies inside the
+  workspace.
+- `delete` on a link removes the link, not what it points to.
+- On Windows, a path that names a device (`CON`, `NUL`, `COM1`, `LPT1` and the like, with any extension) is refused. So is
+  a path to a network share or a device (`\\server\share`, `\\?\`, `\\.\`), before it is opened, unless the run is isolated or the
+  workspace is on that share.
+
 `bash` is different. It runs with the operating-system permissions of the user running ish and can read, write and
 delete anything that user can, in a workspace or outside it, isolated or not. ish promises no filesystem containment for
 the shell. If you need containment, run ish inside a container or VM, or use [read-only mode](#read-only-mode), which
@@ -26,7 +52,12 @@ removes `bash`.
 
 - A shell (`bash`) with a working directory in the workspace. The call may name another folder with `cwd` or `workdir`.
 - The process environment, minus ish's own model credentials. When the run is not [isolated](#isolation), only an
-  allowlist reaches the shell (`PATH`, `HOME`, `LANG`, `TERM`, toolchain and virtualenv variables).
+  allowlist reaches the shell (`PATH`, `HOME`, the locale, `TERM`, toolchain, virtualenv and conda variables, and the
+  paths of certificate bundles). Proxy variables such as `HTTPS_PROXY` are not on it, because a proxy URL can hold a
+  password. On Windows, names match without regard to case, so `Path` is `PATH`.
+- Copies of a credential are removed too, whatever their name. A provider key is looked for by value from 16 characters
+  up, so a placeholder such as `ollama` matches nothing. A variable you list in the sandbox's `secret_env_vars` is
+  matched at any length: declaring one whose value is `dev` also removes `NODE_ENV=dev`.
 - `DEBIAN_FRONTEND=noninteractive`, `GIT_PAGER=cat`, `PAGER=cat`, standard input from `/dev/null`, and a fallback Git
   identity when none is set (an existing one is kept).
 - Standard output and standard error merged into one stream and written to a file. A command such as `server &` with
@@ -56,7 +87,11 @@ A background job is a process a call left running. ish tracks them: each is repo
 with its job id, pid, command and start time, appears in the run's final result with its state (`running`, or `exited`
 with its code), and ends with a `background_job_ended` event.
 
-A host can list jobs, end one by id, or end all of them. A job's output after its call has returned goes to a log file
+A job's `command` is the process's own command line once it has started its program (before that, the command of the
+call that started it).
+
+A host can list jobs, end one by id, or end all of them. Ending a job that does not stop fails with the error code
+`job_not_ended`, which names the job. A job's output after its call has returned goes to a log file
 for that job (`jobs/<call_id>.log`); that log is the one file that is rotated, because a server's log is unbounded: past
 10 MB a new file starts and the previous one is kept (at most 20 MB per job).
 
@@ -150,7 +185,10 @@ func main() {
 	defer session.Close()
 
 	stream := must(session.Prompt("Start the dev server in the background."))
-	for range stream.Events() {
+	for _, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 	}
 	result := must(stream.Result())
 	fmt.Println(len(result.BackgroundJobs), "jobs left by the run")
@@ -327,7 +365,9 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(".").withIsolate
 Each `bash` call runs under a small supervisor program that ships inside the ish library, so a plain `cargo install
 ish-cli`, a wheel or an npm package carries it and nothing needs `ish` on the `PATH`. The supervisor lets ish list and end
 exactly the processes of a call, even ones that detached or whose parent exited, without touching anyone else's
-processes. Closing a non-isolated session ends the jobs it tracked.
+processes. Closing a non-isolated session ends the jobs it tracked. After an ish restart, a loaded session controls its jobs
+through their supervisor again when it still answers; otherwise each recorded process is checked by its pid and start
+time, and one that is still running can be ended.
 
 If the supervisor cannot be started (for example, a `noexec` cache folder on macOS), shell calls still run
 with weaker control: a `supervisor_fallback` warning event with the reason is emitted and listed in the run result's
@@ -342,6 +382,9 @@ Read-only mode overrides any preset's tool list, `coding` included: only `read` 
 are mounted. `bash` is never mounted, because a shell can change files, and neither are `edit`, `write` or `delete`. A
 host or MCP tool is mounted only if declared read-only, and `eval_code`, `delete` and the other toggled tools are never
 mounted in this mode, even with their toggle on (a warning event says so).
+
+The sandbox refuses your own calls too: on a sandbox created with `read_only`, `write_file`, `edit_file`, `delete` and
+`execute` fail with `permission_denied`.
 
 That is the one ish setting that keeps an agent from changing files. The read-only declaration of a host or MCP tool is
 the host's promise; ish cannot see inside such a tool, so it trusts it.

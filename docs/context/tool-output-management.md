@@ -27,14 +27,34 @@ Output of up to **12,000 characters** is shown whole. Output of more than 12,000
 
 ```text
 … the first 4,000 characters …
-[… 83214 characters omitted; full output: /work/.ish/out/call_17.txt — use grep, sed -n or read with offset to see more]
+[… 83214 characters omitted; full output: /tmp/ish-1000/tool-output/5f0c9e2a/bash-3f9a2c71d0e4.out — use grep, sed -n or read with offset to see more]
 … the last 8,000 characters …
 ```
 
 The path in the marker above is only an example. The marker names the path of the **full-output file**, which holds every byte the command wrote before the call
-returned. The model can search it (`grep`, `sed -n 200,260p`) or page through it with `read` and `offset`. Nothing is
-discarded: a file the model needs is always reachable. When an agent has neither `bash` nor `read` (a custom tool set),
-ish mounts a `read` limited to its own output folder, read-only, so the path always opens.
+returned. The model can search it (`grep`, `sed -n 200,260p`), page through it with `read` and `offset`, or reach it
+with ish's `grep`, `glob` and `ls`. Nothing is discarded: a file the model needs is always reachable. When an agent has
+neither `bash` nor `read` (a custom tool set), ish mounts a `read` limited to its own output folder, read-only, so the
+path always opens; it is named `read_output` when a tool of the agent is already called `read`.
+
+The files live outside the workspace, in a folder of ish's own: `<temp>/ish-<uid>/tool-output` on Unix (`<temp>` is
+the system's temporary folder, `/tmp` on most Linux systems), and `<temp>/ish-tool-output` on Windows, whose temporary
+folder is already per user. The folders are readable by their owner only (mode 0700, files 0600), so users who share
+`/tmp` cannot read each other's output, and ish refuses a per-user folder that another user owns or that is a link. In
+`ish code`, a session keeps one output folder for all its turns, also after a restart, and deleting the session removes
+it (an isolated session keeps it, because the logs of its background jobs are there).
+
+Where the files go, and how long they stay:
+
+| Run | Folder | Kept |
+| :--- | :--- | :--- |
+| SDK agent or sandbox | The sandbox's own folder under the per-user folder above | Until the sandbox is closed or released. Read or copy a file before you close the sandbox. An isolated sandbox, or one with a running job, keeps its folder. |
+| `ish code run` | `<log dir>/tool-output`, else `<trajectory file>.tool-output`, else `<--db file>.tool-output` | Yes |
+| `ish code run` with none of the three | A folder under the per-user folder | Removed at the end of the run, unless it is isolated |
+| `ish code` with `--db PATH` | `<PATH>.tool-output` | Yes |
+| `ish code` without `--db` | A folder under the per-user folder | Removed on exit |
+
+Files kept beside a log folder or a trajectory follow your umask; the others are readable by their owner only.
 
 Characters here are Unicode scalar values of the view the model gets: the raw bytes decoded as UTF-8 with invalid bytes
 shown as U+FFFD, `\r\n` as a line end, and a lone `\r` starting the line over (so a progress bar collapses to its final
@@ -49,8 +69,8 @@ means the model can reach every byte of a large file or of a stored result.
 
 ```sh
 # What the agent can do with a stored result, from the shell:
-grep -n "FAILED" /work/.ish/out/call_17.txt | head
-sed -n 4000,4050p /work/.ish/out/call_17.txt
+grep -n "FAILED" /tmp/ish-1000/tool-output/5f0c9e2a/bash-3f9a2c71d0e4.out | head
+sed -n 4000,4050p /tmp/ish-1000/tool-output/5f0c9e2a/bash-3f9a2c71d0e4.out
 ```
 
 ## What is kept, and for how long

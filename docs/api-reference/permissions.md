@@ -34,6 +34,21 @@ file tool or a proposed tool call, and `describe()` returns the configured
 rules. See [Deterministic guardrails](../interceptors/guardrails#filesystem-permission-decisions)
 for a complete example in all six SDKs.
 
+### Operations of the built-in tools
+
+`check_file_tool` and `check_tool_call` give the same decision for the same tool
+and path. They map each built-in tool to the operation a rule names:
+
+| Operation | Tools |
+| --- | --- |
+| `read` | `read`, `ls`, `glob`, `grep` |
+| `write` | `write`, `edit`, `delete` |
+| `execute` | `bash`, `eval_code` |
+
+Any other tool is checked as an operation with the tool's own name. A rule for
+that name or for `*` decides it, else the default mode, so with the default mode
+`deny` a tool of your own needs a rule that allows it.
+
 ## Data-plane policy (`DataPolicy`)
 
 `DataPolicy` restricts `$DATA:` / `$SOURCE_DATA:` cross-tool transfers and
@@ -235,8 +250,9 @@ The helper is not a substitute for an egress firewall or the separate SSRF
 protections in `Web.fetch_page`. That Rust-managed fetch path:
 
 - resolves and pins destination addresses and validates each redirect;
-- rejects non-public and reserved-use address ranges by default (direct
-  callers of `Web.fetch_page` can set `allow_private_hosts`; the model-facing
+- rejects non-public and reserved-use address ranges by default, also when a
+  host name or a redirect leads to one or the address is written in another
+  notation (direct callers of `Web.fetch_page` can set `allow_private_hosts`; the model-facing
   tool does not expose that option);
 - bypasses environment-configured proxies to preserve the pinned destination
   address, but accepts any valid destination port.

@@ -140,7 +140,10 @@ func main() {
 
 	// The first process runs a turn. If it died here, the turn would have no end in the stored log.
 	first := must(agent.StartSession())
-	for range must(first.Prompt("Say hello.")).Events() {
+	for _, err := range must(first.Prompt("Say hello.")).Events() {
+		if err != nil {
+			panic(err)
+		}
 	}
 	sessionID := must(first.ID())
 	first.Close()
@@ -151,7 +154,10 @@ func main() {
 	defer session.Close()
 	events := must(session.Events())
 	defer events.Close()
-	for event := range events.Events() {
+	for event, err := range events.Events() {
+		if err != nil {
+			panic(err)
+		}
 		if event.Kind == types.CoreEventKindTurnEnd {
 			fmt.Println(event.Sequence, event.Payload["stop_reason"])
 			break

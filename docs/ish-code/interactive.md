@@ -18,6 +18,10 @@ In `ask` mode, `bash`, `write`, `edit` and `delete` show a preview and wait for 
 tool without asking, and `readonly` mounts only `read`, `grep` and `glob`. Headless runs never ask; see
 [headless runs](./headless-and-ci).
 
+With `--db PATH`, the full outputs of the session's tools are kept in `<PATH>.tool-output`, readable by their owner only.
+Without it they go to a temporary folder that is removed on exit. See
+[the output cap](../context/tool-output-management).
+
 ## Slash commands
 
 | Command | Purpose |

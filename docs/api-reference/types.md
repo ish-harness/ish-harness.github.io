@@ -263,7 +263,7 @@ result before resuming.
 | Type | Key fields shared across SDKs |
 | --- | --- |
 | `AgentRunResponse` (top level) | `trace_id`, `content`, `history`, `tool_calls_count`, `duration_ms`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_cost_usd`, `cost_is_estimate`, `cost_estimate_complete`, `model_usages`, `data`, `stop_reason`, `background_jobs`, `warnings`, `verification` |
-| `StreamEvent` (top level) | an event with `event_type` (`token`, `tool_call`, `observation`, `done`), `data`, `trace_id`, `sequence`, and `event_id` |
+| `StreamEvent` (top level) | an event with `event_type` (`token`, `tool_call`, `observation`, `done`), `data`, `trace_id`, `sequence`, `event_id`, and `attempt` (on `token` and `reasoning` chunks: the reply attempt they belong to, 1 for the first) |
 | `types.ChatMessage` | `role` (`user`, `assistant`, `system`, `tool`), `content` (a list of content parts: `TextPart`, `ImagePart`, `ReasoningPart`), `tool_calls`, `tool_call_id`, `name` |
 | `types.ToolCall` | `id`, `name`, `arguments` |
 | `types.ModelResponse` | `content`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `model` |
@@ -277,5 +277,7 @@ result before resuming.
 | Workflow step approval | `pending_approval` result with `snapshot_id`, or `errors.ApprovalRequiredError` with `raise_on_pending_approval` | `pending_approval` result, or `Error::ApprovalRequired` with `raise_on_pending_approval` | `pending_approval` result, or `*errors.ApprovalRequiredError` with `RaiseOnPendingApproval` set | `pending_approval` result, or `ApprovalRequiredError` with `raiseOnPendingApproval` / `withRaiseOnPendingApproval` |
 | Budget stop | `errors.BudgetExceededError` | `Error::BudgetExceeded` | `*errors.BudgetExceededError` | `BudgetExceededError` |
 | Policy denial | `errors.DataPlanePolicyViolationError` | `Error::DataPlanePolicyViolation` | `*errors.DataPlanePolicyViolationError` | `DataPlanePolicyViolationError` |
+| Background job that could not be ended | `errors.JobNotEndedError` | `Error::JobNotEnded` | `*errors.JobNotEndedError` | `JobNotEndedError` |
+| Host model function's stream chunk refused | `errors.ChunkRefusedError` | `Error::ChunkRefused` | `*errors.ChunkRefusedError` | `ChunkRefusedError` |
 | Async function in a blocking call | `errors.AsyncHandlerInSyncCallError` | `Error::AsyncHandlerInSyncCall` | `*errors.AsyncHandlerInSyncCallError` | `AsyncHandlerInSyncCallError` |
 | Other native failure | the base error or its typed subclass | `Error` | `Error` | the base error or its typed subclass |

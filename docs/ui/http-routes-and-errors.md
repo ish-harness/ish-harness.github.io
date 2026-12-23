@@ -1,7 +1,7 @@
 ---
 id: http-routes-and-errors
 title: HTTP routes and error codes
-description: "The session routes shared by agent.serve_http and ish-server, the SSE stream, Last-Event-ID resume, and the ten stable error codes with their JSON-RPC and HTTP mappings."
+description: "The session routes shared by agent.serve_http and ish-server, the SSE stream, Last-Event-ID resume, and the eleven stable error codes with their JSON-RPC and HTTP mappings."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -155,11 +155,47 @@ public final class ServeHttp {
 An error that happens after a prompt's stream has opened is an SSE `error` event carrying the error code, not an HTTP
 status, because the status was already sent.
 
+### Requests from browsers, connections and timeouts
+
+`serve_http` serves local clients, not web pages: a page open in the user's browser must not be able to drive a
+session. Before reading a body, the server checks the request head with the same rules as
+[`HttpServer`](../integrations/server#bind-request-and-route-checks):
+
+- On a loopback bind, `Host` must be `localhost` or a loopback address (`127.0.0.1`, `[::1]`) with the server's port.
+- An `Origin` must have the same host name and port as the request's `Host` header. `http://localhost:4100` with
+  `Host: 127.0.0.1:4100` is refused. There is no CORS, so a preflight is refused too.
+- `Sec-Fetch-Site: cross-site` or `same-site` is refused, and `none` is accepted only on `GET` and `HEAD`.
+- A body must be sent with `Content-Type: application/json`.
+
+A refusal is `{"code": "invalid_request"}` with status 403, or 415 for the body type. The bearer token is checked
+first, so a request without it still gets 401.
+
+The `auth_token` you give must be non-empty visible ASCII without spaces, or the server does not start. A request
+carries exactly one `Authorization: Bearer <token>` header; a second one is answered 401.
+
+`serve_http` serves at most 256 connections at once; one more is answered 503 (`invalid_request`) and closed. At most 224
+of them can be event streams, so short requests such as a cancel always have room; one more stream is answered 503 too. A write to a client that does not read for 30 seconds drops that client. A refusal
+sent before the request was read whole is delivered before the connection closes.
+
+Requests are read strictly, by the same rules as
+[`HttpServer`](../integrations/server#how-requests-are-read). In a path or query, a percent sign must be followed by two
+hexadecimal digits; anything else is 400.
+
 ### `ish-server`
 
 `ish-server` has the same routes, and its sessions have no `Agent` object behind them, so `POST /api/sessions` options
 also carry the model, provider settings and workspace tools, read from the server's configured credentials and never
 from a key in the body. `serve_http` rejects those members with `invalid_request`.
+
+Three settings of the `ish-server` operator bound what a session request may ask for, and all are off by default:
+
+| Variable | Effect |
+| :--- | :--- |
+| `ISH_ALLOW_STDIO_MCP` | `1` or `true` lets `POST /api/sessions` and `POST /api/sessions/{id}/load` name MCP servers with the `stdio` transport, which run a command on the server's host. Without it such a request fails with `invalid_request`. |
+| `ISH_ALLOW_PRIVATE_MCP_URLS` | `1` or `true` lets a session name an MCP server over HTTP at a non-public address (loopback, private or link-local, also when a host name resolves to one). Without it such a request fails with `invalid_request`. |
+| `ISH_ALLOWED_BASE_URLS` | A comma-separated list of model endpoints a session's `agent.base_url` may name (compared without a trailing `/`). The server sends its own provider key there, so any other `base_url` fails with `invalid_request`; leave `base_url` unset to use the provider's own endpoint. The `mock` provider is not checked. |
+
+`ish-server` sessions run no background jobs: `GET …/jobs` lists none and ending one fails with `job_not_found`.
 
 `ish-server`'s `GET /api/sessions`, `GET /api/sessions/{id}` and `POST /api/sessions/{id}/fork` stay and list, show and
 fork the sessions of the new session store. Its `/api/approvals` routes stay for durable snapshot and workflow approvals.
@@ -188,6 +224,7 @@ sends it as `{"code": …}` with a status, and each SDK raises its error type wi
 | :--- | :--- | :--- | :--- |
 | `session_not_found` | -32602 | 404 | The session id is unknown. |
 | `job_not_found` | -32602 | 404 | The job id is unknown (also after a restart in the process-group-only fallback). |
+| `job_not_ended` | -32603 | 409 | The job could not be ended; `details.job_id` names it. |
 | `unknown_option` | -32602 | 400 | The config key does not exist. |
 | `invalid_option_value` | -32602 | 400 | The value is not allowed for that option. |
 | `unknown_permission_option` | -32602 | 400 | The option id is not one the request offered. |
@@ -196,6 +233,14 @@ sends it as `{"code": …}` with a status, and each SDK raises its error type wi
 | `context_overflow` | -32603 | 422 | The system prompt, tools and task do not fit the window. |
 | `interrupted` | -32603 | 409 | The turn or call was interrupted by process death. |
 | `model_failure` | -32603 | 502 | The provider failed after retries. |
+
+A run called directly, without a session, refuses bad input with the code `invalid_argument` before any model request.
+`details.kind` says what is wrong:
+
+| `details.kind` | Meaning |
+| :--- | :--- |
+| `invalid_history` | The tool calls and results of the `history` do not pair up. `details.message` names the call. See [the history rules](../primitives/agents#pass-a-history). |
+| `invalid_image` | An image in the prompt cannot be decoded, or is still too large after scaling. `details.index` is the part's position, counted from 0, and `details.reason` says why. Only a run of the Rust core takes image parts directly. In a session, the turn fails with `model_failure` and the same message. |
 
 Protocol-level failures keep the standard codes and are not ish codes: unparseable JSON is -32700, an unknown method
 -32601, and parameters that fail the ACP schema -32602. Over HTTP, an unparseable or schema-invalid body is 400 with

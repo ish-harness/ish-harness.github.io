@@ -222,6 +222,24 @@ option in the other SDKs (`RunWith` in Go, `run_with` in Rust; see the
 [Agent API overview](../api-reference/agent)). For durable conversations, use
 `session_id` with persistence.
 
+### Pass a history
+
+A history must pair its tool calls and results. After an assistant message with tool calls comes one tool message per
+call, in the order of the calls. Anything else fails before the first model request with `invalid_argument`;
+`details.kind` is `invalid_history`, and the message says which call is wrong.
+
+The `history` of a cancelled run can be passed on as it is. A call that finished keeps its real result. A call that did
+not has this one: "The call was cancelled before it finished: it may not have run, or may have run in part. Check its
+effects before you rely on them."
+
+### Images in a prompt
+
+A prompt can carry images through [`prompt_parts`](../ui/events-and-sessions#controls) of a session or an ACP image
+block. They are scaled to the model's limits before they are sent. An image that cannot be decoded fails the turn before
+any model request, with a message that starts with "Invalid image in prompt part" and the part's position, counted from 0.
+The session can take the next prompt.
+[Guardrails](../interceptors/guardrails) check the text of a prompt, not its images.
+
 ## How the agent loop works
 
 Before the first model call, the runtime validates the agent and applies input
@@ -275,7 +293,8 @@ per-run options.
 pull. The stream is a synchronous and an asynchronous iterator of
 `StreamEvent` values; `result()` returns the final `AgentRunResponse` (it fails
 with `stream_not_finished` before the last event) and `close()` stops the run
-early.
+early. A stream that is closed or garbage-collected cancels its run, and `result()`
+on a closed stream fails with `stream_closed`.
 
 The runtime enriches each event with a monotonic per-run `sequence`,
 `trace_id`, optional `session_id`, `event_id` (`"<trace_id>:<16-hex sequence>"`),
@@ -348,7 +367,10 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	result, err := stream.Result()
@@ -405,6 +427,30 @@ System.out.println("Final: " + stream.result().getContent());
 map, and a message in `history` holds its content as a list of parts
 (`TextPart`, `ImagePart`, `ReasoningPart`). `verification` (a `RunVerification`)
 has a `status` of `"passed"`, `"incomplete"`, or `"not_configured"`.
+
+The token and cost totals of a result count every model call the run paid for:
+its own replies, [compaction](../context/conversation-compaction) summaries,
+attempts that failed and were [retried](../integrations/retries-and-timeouts),
+the subagents Rust runs, host subagents and `Fleet` jobs whose function passes
+the `delegation` it received to its own agent run (see
+[Subagents](./subagents#host-subagents-and-delegation)), and what such a
+background job spends until the launching run returns. When the launching run
+was itself nested, what the job spends after that counts in the nearest
+enclosing run that is still going. Otherwise it is in no run's totals (read it
+from the job's `usage`). The totals do not count a nested
+run that was not given the `delegation`, runs in another process, or model
+calls your code makes outside a run.
+
+`max_total_tokens` and `max_cost_usd` bound the same totals, so a subagent or a
+job's nested run spends from the budget of the run that started it. Under
+`max_cost_usd` every call must be priced from a known source: a call or failed
+attempt with no price (for example cached tokens without a cache rate) or with
+no rate provenance ends the run with `model_usage_error` rather than being
+counted as free. Resuming such a run from its checkpoint fails with the same
+error.
+
+The cost of a cancelled model call is not known. When calls of the run have
+prices, `cost_estimate_complete` is then false.
 
 Durable runner checkpoints bind the saved run to a fingerprint of its tools,
 instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to
