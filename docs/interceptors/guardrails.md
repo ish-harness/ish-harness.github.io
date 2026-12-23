@@ -612,7 +612,8 @@ public final class SanitizeArguments {
 
 ## Filesystem permission decisions
 
-`Permissions` evaluates a proposed operation against Rust-owned path rules. It
+`Permissions` evaluates a proposed operation against Rust-owned path rules, in
+their order: the first rule that matches decides. It
 is not automatically attached to an agent or sandbox. Your application must
 check the returned decision (its `allowed` and `reason` members) before
 executing a host-owned tool. A rule names an operation; see

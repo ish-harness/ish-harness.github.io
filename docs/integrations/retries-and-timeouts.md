@@ -28,6 +28,9 @@ attempt, the waits between attempts and the reply. When it passes, the call ends
 `request exceeded the configured deadline of N s` and is not retried. A retry whose wait would end after the deadline is
 not started.
 
+In a [cascade](./models#provider-architecture), set these options on each entry of `providers`. Options next to
+`providers` are not used.
+
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
@@ -35,7 +38,8 @@ not started.
 from ish import Agent, ModelConfig, ProviderKind
 
 config = ModelConfig(
-    providers=[{"provider": ProviderKind.OPENAI_CHAT, "model": "gpt-4o-mini"}],
+    provider=ProviderKind.OPENAI_CHAT,
+    name="gpt-4o-mini",
     connect_timeout=10.0,
     headers_timeout=120.0,
     idle_timeout=600.0,
@@ -51,7 +55,8 @@ print(agent.run("Say hello.").content)
 import { Agent, ModelConfig, ProviderKind } from "ish-harness";
 
 const config: ModelConfig = {
-  providers: [{ provider: ProviderKind.OPENAI_CHAT, model: "gpt-4o-mini" }],
+  provider: ProviderKind.OPENAI_CHAT,
+  name: "gpt-4o-mini",
   connect_timeout: 10.0,
   headers_timeout: 120.0,
   idle_timeout: 600.0,
@@ -65,12 +70,12 @@ console.log(agent.run("Say hello.").content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::types::ModelProvider;
 use ish_harness::{Agent, ModelConfig, ProviderKind};
 
 fn main() -> Result<(), Error> {
     let config = ModelConfig::new()
-        .providers([ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini")])
+        .provider(ProviderKind::OPENAI_CHAT)
+        .name("gpt-4o-mini")
         .connect_timeout(10.0)
         .headers_timeout(120.0)
         .idle_timeout(600.0);
@@ -90,16 +95,14 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
-	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func main() {
 	agent := ish.Agent{
 		Name: new("assistant"),
 		ModelConfig: &ish.ModelConfig{
-			Providers: new([]types.ModelProvider{
-				{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini"},
-			}),
+			Provider:       new(ish.ProviderKindOpenaiChat),
+			Name:           new("gpt-4o-mini"),
 			ConnectTimeout: new(10.0),
 			HeadersTimeout: new(120.0),
 			IdleTimeout:    new(600.0),
@@ -124,7 +127,8 @@ var agent = new Agent
     Name = "assistant",
     ModelConfig = new ModelConfig
     {
-        Providers = [new() { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini" }],
+        Provider = ProviderKind.OpenaiChat,
+        Name = "gpt-4o-mini",
         ConnectTimeout = 10.0,
         HeadersTimeout = 120.0,
         IdleTimeout = 600.0,
@@ -139,10 +143,10 @@ Console.WriteLine(agent.Run("Say hello.").Content);
 ```java
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
-import java.util.List;
 
 var config = new ModelConfig()
-    .withProviders(List.of(new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini")))
+    .withProvider(ProviderKind.OPENAI_CHAT)
+    .withName("gpt-4o-mini")
     .withConnectTimeout(10.0)
     .withHeadersTimeout(120.0)
     .withIdleTimeout(600.0);
@@ -155,7 +159,7 @@ System.out.println(agent.run("Say hello.").getContent());
 
 ## Retries
 
-A request is retried up to **5 times** when the provider answers 429 or a 5xx status, when the connection fails, and when
+A request is retried up to **5 times** (`retry_attempts`, 0 to 10) when the provider answers 429 or a 5xx status, when the connection fails, and when
 a stream breaks. 501 and 505 are not retried, because the same request would get the same answer. The waits are 1, 2, 4, 8
 and 16 seconds, plus up to 25% jitter. A `Retry-After` header is honoured, in seconds or as an HTTP date. When it asks for
 a longer wait than `retry_backoff_max` (60 seconds by default), the call ends with an error that names the wait. A call
@@ -195,7 +199,8 @@ the limit is unknown, none is sent, except on Anthropic, which requires one (8,1
 continued, and tool calls from a cut reply never run.
 
 Some providers answer 400 for a length problem. ish retries once with the limit halved and then ends with stop reason
-`length_error`. A context-overflow 400 starts [compaction](../context/conversation-compaction).
+`length_error`. A context-overflow 400 starts [compaction](../context/conversation-compaction). When the
+prompt was still below the size at which ish compacts, ish first sends the request once more with a smaller reply limit.
 
 ## Optional fields an endpoint refuses
 
@@ -212,5 +217,6 @@ the model's earlier reasoning is not dropped by a trailing user message.
 
 ## The stuck guard
 
-If the same call (tool, arguments and a hash of the result) occurs three times in a row, the model gets one nudge for it.
+If the same call (tool, arguments and a hash of the result) occurs three times in a row, the model gets one nudge for it
+(`circuit_breaker_threshold` changes the number).
 The guard never stops the run, and repeating a test command after an edit is not a repeat because its result changes.

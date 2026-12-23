@@ -21,7 +21,7 @@ You can run the same control plane in two ways:
 
 Both serve plain HTTP from Rust-owned threads. Neither adds a TLS stack, so put a TLS-terminating reverse proxy in front of the service before exposing it beyond the local machine.
 
-The separate `ish` task runner (`cargo install ish-cli`) accepts `--model` and runs one headless task. It is not a full coding-agent application and is not part of the control plane. The Rust SDK is the `ish-harness` crate, which has the same `ControlPlaneServer` as every other SDK.
+The separate `ish` command (`cargo install ish-cli`) is not part of the control plane. Its `ish run` runs one headless task, and [`ish code`](../ish-code) is a coding agent. The Rust SDK is the `ish-harness` crate, which has the same `ControlPlaneServer` as every other SDK.
 
 ## In-process control plane
 
@@ -43,6 +43,7 @@ Unset start options use Rust's defaults:
 - With neither set, Rust generates a random 64-character key for the server. A key you supply is never echoed back. To call the admin API, supply the key yourself, through `admin_api_key` or `ISH_ADMIN_API_KEY`.
 - `cors_origin`, `rate_limit_enabled`, `default_rate_limit`, `decisions_rate_limit`, and `blob_dir` fall back to the `ISH_CORS_ORIGIN`, `ISH_ENABLE_RATE_LIMIT`, `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT`, and `ISH_BLOB_DIR` environment variables. `max_body_bytes` defaults to 1 MiB, and larger bodies are answered 413. The prompt route, `POST /api/sessions/{id}/prompt`, accepts at least 8 MiB, whatever `max_body_bytes` says, so a prompt can carry images.
 - `provider_api_keys` holds server-side model provider keys by provider name; each provider you do not give falls back to its usual environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and so on).
+- Two session limits are read only from the environment: `ISH_MAX_SESSIONS` (64 live sessions; one more is answered 503) and `ISH_SESSION_IDLE_SECONDS` (an idle session is closed after 1800 seconds and stays stored; `0` closes none).
 
 `stop` stops accepting connections and drains open ones for up to `timeout_ms` (default 5000). It then closes the live sessions and returns when they are closed, up to 25 seconds after the drain. Stopping a server that is already stopped returns `stopped: false`. Calling `status` on a stopped server fails with code `invalid_argument`.
 
@@ -394,7 +395,11 @@ Keys other than the system administrator's have these limits. Beyond them a requ
 
 A request is answered 503 when the whole server is busy (4 such reads, 4 ingest requests or 32 decisions at once, or a full database queue) or when a read takes longer than 5 seconds. The client can try again later.
 
-The server also applies tenant request-rate limits and records supported administrative changes in its audit log.
+The limits of `POST /api/decide` and the 2 trace ingest requests at once hold for the system administrator too.
+
+A general limit on the requests a tenant may send in a minute is off by default. `rate_limit_enabled` (`ISH_ENABLE_RATE_LIMIT`) turns it on, with `default_rate_limit` (`ISH_DEFAULT_RATE_LIMIT`, 10,000) requests a minute. A quota set with `POST /api/tenants/quotas` applies to its tenant either way. One request more is answered 429.
+
+The server records supported administrative changes in its audit log.
 
 The audit records are SHA-256 hash-linked in sequence. The whole chain is verified when the server starts and on every `GET /api/audit`; a new entry is checked against the entries added since the last check. The SQLite table keeps the historical name `audit_merkle_chain`, but the current implementation is a linear hash chain, not a Merkle tree.
 

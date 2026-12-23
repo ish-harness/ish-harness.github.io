@@ -508,7 +508,7 @@ all but an eighth of them (224 of 256), so short requests always find room.
 | --- | --- | --- | --- |
 | `max_connections` | 256 | 2 to 10,000 | Connections served at once. |
 | `request_timeout_seconds` | 15 | up to 86,400; a smaller value than 0.1 becomes 0.1 | The time from a request's first byte to the end of its body (408 when it passes), the time a connection may stay idle between two requests, and the time a client may take to read a response. |
-| `handler_timeout_ms` | the request timeout | up to 86,400,000; `0` for no limit | How long your handler may take (504, `handler_timeout`). |
+| `handler_timeout_ms` | not set | up to 86,400,000; `0` for no limit | How long your handler may take (504, `handler_timeout`; a stream that has started ends). When it is not set, `run`, `approval_lookup` and `approval_resume` may take as long as the request timeout, and one that takes longer fails with `context deadline exceeded` (500, or 404 for a lookup); a stream has no limit. |
 | `keepalive_seconds` | 15 | up to 86,400; `0` for the default | Silence on `/events` before a keepalive comment is sent. |
 | `max_body_bytes` | 1 MiB | any; `0` refuses every body | The size of a request body (413). |
 
@@ -525,7 +525,6 @@ client keeps reading.
 - Put TLS termination and rate limiting at a reverse proxy or API gateway.
 - Set bounded request-body sizes and timeouts. Rust normalizes the request-read timeout for every SDK: 15 seconds by default, with a 100 ms minimum. See [connections and time limits](#connections-and-time-limits).
 - Approval-webhook delivery defaults to 5 seconds; Rust clamps finite webhook timeouts to 100 ms–30 seconds.
-- Host transports enforce request-read deadlines; transport-specific behavior after a timeout can differ.
 - In every SDK, `HttpServer` is a handle over the Rust HTTP server: Rust binds the socket, authenticates, routes, frames responses, and times requests out. The C# `HttpServer` is in the base `Ish.Harness` package and needs no ASP.NET Core.
 - Validate `auth_token` handling before public exposure.
 

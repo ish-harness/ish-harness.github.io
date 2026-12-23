@@ -27,7 +27,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-Each program serves until the process is stopped. Call it with the token: `curl -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" -X POST localhost:8000/run -d '{"prompt":"hello"}'` for a run (a body must be sent as `application/json`), and `curl -N -H "Authorization: Bearer dev-token" "localhost:8000/stream?prompt=hello"` for the event stream.
+Each program serves until the process is stopped. A `/run` that takes longer than 15 seconds fails with 500; set `handler_timeout_ms` for longer runs (see [time limits](../integrations/server#connections-and-time-limits)). Call it with the token: `curl -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" -X POST localhost:8000/run -d '{"prompt":"hello"}'` for a run (a body must be sent as `application/json`), and `curl -N -H "Authorization: Bearer dev-token" "localhost:8000/stream?prompt=hello"` for the event stream.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>

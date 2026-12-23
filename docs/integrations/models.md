@@ -347,8 +347,8 @@ key in the process environment or another secure configuration source.
 
 | Provider identifier | Service | Credential |
 | --- | --- | --- |
-| `openai_chat` | OpenAI Chat Completions or a compatible endpoint | `OPENAI_API_KEY` |
-| `openai_responses` | OpenAI Responses API | `OPENAI_API_KEY` |
+| `openai_chat` | OpenAI Chat Completions or a compatible endpoint | `OPENAI_API_KEY`, then `AZURE_AI_KEY` |
+| `openai_responses` | OpenAI Responses API | `OPENAI_API_KEY`, then `AZURE_AI_KEY` |
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` |
 | `gemini` | Google Gemini GenerateContent API | `GEMINI_API_KEY` |
 
@@ -366,15 +366,16 @@ A `base_url` starts with `http://` or `https://`; anything else is a configurati
 ish does not follow a redirect from a model endpoint, so set `base_url` to the final URL. The Gemini key is sent in the
 `x-goog-api-key` header; a proxy in front of Gemini must pass that header on.
 
-`ModelConfig.providers` accepts an ordered list of these providers. The runtime applies
+`ModelConfig.providers` accepts an ordered list of these providers. Set options such as `timeout` or `reasoning_effort` on
+each entry: options next to `providers` are not used. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
 provider remains available. Context-overflow, length (`length_error`), and room-too-small
-errors stop the cascade and keep their own error codes instead of falling through or being
+errors, and a request the provider refuses as invalid (400 or 422, for example), stop the cascade and keep their own error codes instead of falling through or being
 wrapped as a generic failure.
 
 The provider names above configure agent model calls. `Decisions.decide`
-uses a separate provider setting: `openai` selects OpenAI Chat Completions for
-structured decisions, while `jev` selects TypeSafe AI Jev. Neither identifier
+uses a separate provider setting: `openai` selects the OpenAI decisions endpoint
+(`POST {base_url}/decisions`), while `jev` selects TypeSafe AI Jev. Neither identifier
 is an alias for the agent model provider `openai_chat`; `jev` is not an agent
 model provider.
 
@@ -392,9 +393,9 @@ and `score` questions in one request without requiring an agent tool loop.
 
 | Provider | Wire protocol | Environment variable | Default `base_url` |
 | :--- | :--- | :--- | :--- |
-| `openai` | Chat Completions + `response_format` JSON Schema | `OPENAI_API_KEY` | `https://api.openai.com/v1` |
-| `gemini` | Google `generateContent` + `responseJsonSchema` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta` |
-| `jev` | TypeSafe AI Jev decision API with structured output | `JEV_API_KEY` (or `OPENAI_API_KEY`) | `https://api.typesafe.ai/v1` |
+| `openai` | Decisions endpoint, `POST {base_url}/decisions` | `OPENAI_API_KEY`, then `AZURE_AI_KEY` | `https://api.openai.com/v1` |
+| `gemini` | Google `generateContent` + `responseSchema` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta` |
+| `jev` | TypeSafe AI Jev decision API, `POST {base_url}/systemone` | none: pass `api_key` | `https://api.typesafe.ai/v1` |
 | `anthropic` | Anthropic Messages + tool-forcing JSON output | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1` |
 
 The [control plane](./control-plane.md) exposes `model.decide` as the authenticated `POST /api/decide` route. The request body names the `provider` (default `openai`) and `model`. When the body has no `api_key`, the server uses the provider's key from its own environment, and only a system administrator may use that server-configured key. `ISH_DECISIONS_RATE_LIMIT` sets the per-tenant requests per minute.
@@ -402,7 +403,8 @@ The [control plane](./control-plane.md) exposes `model.decide` as the authentica
 ### Retries and errors of a decision
 
 A decision is retried on 429, on a 5xx status other than 501 and 505, and when the connection fails, up to
-`retry_attempts` times (at most 10). It is not retried when the provider sends no response headers in time: the provider
+`retry_attempts` times (3 by default, at most 10). `timeout` limits the whole call, retries included: 60 seconds by
+default, at most 600. It is not retried when the provider sends no response headers in time: the provider
 may still be working on the request and bill it.
 
 A decision that fails after the provider answered can still cost tokens, for example when the answer does not match the

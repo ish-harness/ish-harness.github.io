@@ -551,5 +551,6 @@ persistence.close();
 - **Concurrency safety:** `ApprovalSession` claims a snapshot revision when it begins (the `expected_revision` option pins the revision you inspected), so two workers cannot resume the same `snapshot_id` simultaneously.
 - **Drift policies (`on_drift` on `ApprovalSession.inspect`, with `verify_environment`):** Use `"raise"` for strict CI/production environments, `"warn"` to surface workspace edits to the operator, or `"ignore"` for ephemeral scratch directories.
 - **Exact approvals:** An entry in `approved_actions` approves one call whose tool name and arguments match exactly. A call with different arguments pauses again.
+- **Budgets:** The error's `details` carry `spent`, what the paused run used of its budgets; pass it as the `spent` option of the resumed run so that its limits count on from there (see [state snapshots](../persistence/state-snapshots)).
 - **Related docs:** [Approval Snapshots](../persistence/state-snapshots) · [SQLite WAL](../persistence/sqlite-wal) · [Permissions](../api-reference/permissions)
 - **Next step:** [Step 6: Scoped Memory & Skills →](./skills-and-memory)

@@ -276,7 +276,7 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(workspace).withK
 </TabItem>
 </Tabs>
 
-A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation, and so does the `execute` tool of an agent that has the sandbox as its `sandbox` member. That command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
+A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation. The `bash` tool of an agent that has the sandbox as its `sandbox` member does not run under it: `bash` runs on the host whatever `kernel_isolation` says. The `execute` command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
 
 ## 2. Workspace sandbox (`Sandbox`)
 
@@ -450,7 +450,7 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace")))
 </TabItem>
 </Tabs>
 
-An agent with the sandbox gets the tools `bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls` and `delete`; the methods above are the direct calls. On a sandbox created with `read_only`, a direct call that writes or runs a command fails with `permission_denied`, like the tools. `Sandbox.close` also deletes the sandbox's [stored full outputs](../context/tool-output-management).
+An agent with the sandbox gets the tools `bash`, `read`, `edit` and `write`, and its `tool_toggles` member adds `grep`, `glob`, `ls`, `delete` and `eval_code`; the methods above are the direct calls. On a sandbox created with `read_only`, the agent gets `read`, `grep` and `glob` only, and a direct call that writes or runs a command fails with `permission_denied`. `Sandbox.close` also deletes the sandbox's [stored full outputs](../context/tool-output-management).
 
 ## 3. Declarative Permission Rules (`Permissions`)
 
@@ -606,4 +606,4 @@ try (var permissions = new Permissions(new PermissionsOptions()
 
 ## Shared deterministic expression evaluation
 
-`CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as a tool. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.
+`CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as the `eval_code` tool when its `tool_toggles` turn that on. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.

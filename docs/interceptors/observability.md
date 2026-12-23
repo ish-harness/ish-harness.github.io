@@ -31,11 +31,11 @@ flowchart LR
 
 ## Control repeated calls
 
-Use repeated-call detection to stop a run that keeps making the same tool call. Use cost limits when the model or provider supplies enough pricing information to estimate spend; ISH rejects incomplete or invalid cost data rather than treating it as zero.
+A run that keeps making the same tool call with the same result is told so: the model gets one note in the tool result, and the run goes on. To stop such a run, call a `CycleDetector` in your own code or set `max_turns`. Use cost limits when the model or provider supplies enough pricing information to estimate spend; ISH rejects incomplete or invalid cost data rather than treating it as zero.
 
 | Control | Purpose |
 | --- | --- |
-| `circuit_breaker_threshold` | Number of identical consecutive tool calls that trip the circuit breaker (Rust default 3) |
+| `circuit_breaker_threshold` | Number of identical consecutive calls, with the same result, after which the model gets the note (default 3, at least 2). It never stops the run; `enable_circuit_breaker` set to false turns it off |
 | `CycleDetector` | Rust-backed repeated-call detector you call explicitly (`record`, `before_tool`, `history`) |
 | `max_cost_usd` | Caps estimated model cost for a run |
 | `max_total_tokens` | Caps token use across model calls |
