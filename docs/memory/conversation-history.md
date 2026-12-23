@@ -166,7 +166,9 @@ The database path selects the SQLite file. Any SDK that builds a
 returns the saved messages of one session. If the process ended before the
 result of a tool call was saved, that call gets the result
 "The call was cancelled before it finished …" each time the session is loaded,
-and the stored messages stay as they are. For PostgreSQL, SQL Server,
+and the stored messages stay as they are. After a
+[compaction](../context/conversation-compaction), the next run goes on from the
+last summary instead of loading every message; the store keeps them all. For PostgreSQL, SQL Server,
 Redis, or another application-managed database, implement a `StorageConnector`;
 the connector decides which database and tables or key space hold the records.
 

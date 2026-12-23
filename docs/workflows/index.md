@@ -16,8 +16,8 @@ conditional routes, loops, approval gates, and compensation.
 
 Every SDK uses the same class, `Workflow`. Build it from the workflow ID and
 the persistence settings that say where progress is saved (`path`, `mode`, and
-the other `Persistence` members); the workflow opens that store on its first
-call.
+the other `Persistence` members); the workflow opens that store when it is
+built.
 
 The example below runs one durable step and saves its result in SQLite. A step
 function is a plain function, like a tool: it receives the step input and a

@@ -322,7 +322,7 @@ public final class WorkerUpdates {
 
 ## Store large values as blobs
 
-Large binary values can be kept outside the prompt in a `BlobTable` (or `ObjectTable` for opaque byte objects) and passed as short references: `store` returns the reference, and `get`, `has`, `metadata`, and `delete` take it. ISH checks that a retrieved value matches the saved value. Set the `directory` member when you build the `BlobTable` if blobs must survive process restarts. To let an agent's tools use the same tables, pass them as the agent's `blob_table` and `object_table` members. See the [Context API reference](../api-reference/context) for limits and methods.
+Large binary values can be kept outside the prompt in a `BlobTable` (or an `ObjectTable`, which holds large text values in memory) and passed as short references: `store` returns the reference, and `get`, `has`, and `delete` take it (on a `BlobTable` also `metadata`). ISH checks that a retrieved value matches the saved value. Set the `directory` member when you build the `BlobTable` if blobs must survive process restarts. An `ObjectTable` does not survive one, and it drops its oldest values once they pass `capacity_bytes` (64 MiB by default, 0 for no limit). To let an agent's tools use the same tables, pass them as the agent's `blob_table` and `object_table` members. See the [Context API reference](../api-reference/context) for limits and methods.
 
 ## Cross-SDK behavior
 

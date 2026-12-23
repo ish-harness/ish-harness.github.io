@@ -211,8 +211,8 @@ value on the same database file that paused the run. Resume against that store
 and provide compatible tools and workspace state.
 
 `ApprovalSession(persistence, snapshot_id)` is built from the store, the
-snapshot ID, and the decision (`approved`, and optional `feedback`). On its
-first call Rust claims the snapshot and records the decision; Rust holds the
+snapshot ID, and the decision (`approved`, and optional `feedback`). When it
+is built, Rust claims the snapshot and records the decision; Rust holds the
 revision and claim token. The session then exposes:
 
 - `inspect`: load the snapshot and check the workspace for changes. Its
@@ -447,9 +447,11 @@ the check, and `base_dir` to name the workspace root). It skips common generated
 
 | `on_drift` setting | Behavior when a file changed |
 | --- | --- |
-| `"raise"` | Stop and return an error. |
-| `"warn"` | Continue and include a warning for the application. |
-| `"ignore"` | Continue without reporting the change. |
+| `"raise"` | `blocked` is true in the result. `inspect` itself does not fail: your application must not resume. |
+| `"warn"` (default) | `warning` in the result holds a text for the application. |
+| `"ignore"` | Neither is set. |
+
+In all three cases `drift` in the result lists the changed files.
 
 ISH also records which resume attempt is active and whether it completed. If the
 process stops during resume, the application must inspect the saved status and

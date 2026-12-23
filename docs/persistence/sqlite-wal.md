@@ -161,7 +161,9 @@ Set the write mode with the `mode` member of `Persistence`, next to `path`,
 `Persistence` uses the `Memory` mode. With a filesystem path the default mode is
 `DiskSync`, the ring capacity is `1024`, and the overflow policy is `Reject`. An
 explicit `Tiered` or `DiskSync` mode requires a file path: Rust refuses it
-otherwise, when the object is built. `journal_mode` (`journalMode`,
+otherwise, when the object is built. As strings, the modes are `memory`,
+`disk_sync` and `tiered`, and the policies `reject`, `force_flush` and `block`;
+any other string is refused. `journal_mode` (`journalMode`,
 `JournalMode`) returns the mode a store uses.
 
 ```mermaid

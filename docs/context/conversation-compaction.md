@@ -33,10 +33,10 @@ Where the window comes from, in order:
 
 1. what you set (`--context-window` in `ish code`, `context_window_tokens` on an agent),
 2. a table of known model ids built into ish (no network),
-3. otherwise unknown. With no window there is no trigger, and ish compacts only after the provider rejects a request
-   for length ("overflow recovery").
+3. otherwise unknown. With no window the only trigger is a `compaction_ceiling`, if you set one. Without it, ish
+   compacts only after the provider rejects a request for length ("overflow recovery").
 
-A window below 16,384 tokens gets no trigger either, and a `small_window` warning says so.
+A window below 16,384 tokens gets no trigger at all, not even from a ceiling, and a `small_window` warning says so.
 
 The first request of a run has no provider count yet. It is compacted first only when the history you passed is clearly
 over the trigger (counted at four bytes a token).
@@ -51,12 +51,12 @@ After a compaction, the next request holds:
   paths), Commands run and their outcomes, Errors (exact text), Open items and Next step. Paths, symbols, commands and
   error strings survive word for word;
 - the **most recent turns**, verbatim, up to 20,000 tokens or half of what is left, whichever is smaller;
-- the latest 10 images; older ones become a text note with their path.
+- the latest 10 images; older ones become a text note with their media type and approximate size.
 
 The full older history is archived, not lost: the model can read it with the `ish_read_context_archive` tool. An agent with
 a `session_id` goes on from the last summary in its next run instead of loading every stored message again, and the
 stored transcript keeps every message. A session keeps its archives across turns and loads. An agent run without a session
-keeps them only until it ends, so a pointer to an archive in its `history` leads nowhere in a later run. A conversation with more than 20 images also triggers a compaction, so
+keeps them only until it ends, so a pointer to an archive in its `history` leads nowhere in a later run. A conversation with more than 20 images, or more than 20 MiB of image data, also triggers a compaction, so
 earlier messages never change in place.
 
 The summary, or the pointer that takes its place, is a message with the `name` `ish_compaction`. If your application stores and
@@ -81,14 +81,15 @@ prompt alone is above it), ish ignores it for the rest of the run and a `ceiling
 
 ## What you see
 
-- A `compaction` event with `before_tokens`, `after_tokens`, the summary and the archive id.
+- A `compaction` event with its `kind` (`summary`, `chunked` or `deterministic`), `messages_before` and `messages_after`,
+  `removed_messages`, `kept_messages`, `summary_calls`, the `summary` and the `archive` id.
 - Warnings when a window is too small, when the provider reports no usage (`usage_missing`: ish counts every request from
   its full size and may compact much earlier) or when a ceiling is dropped.
 - In `ish code`, `/compact` triggers it by hand.
 
 If the provider rejects a request for length, ish compacts and retries it once; if the compaction request itself overflows
-it uses the deterministic compaction and retries once more; and if that fails the run ends with stop reason
-`context_overflow`. That also happens when the system prompt, tools and task alone do not fit the window; no summary call
+it uses the deterministic compaction and retries once more; and if that fails the run fails with the error
+code `context_overflow`, not with a result. That also happens when the system prompt, tools and task alone do not fit the window; no summary call
 is made then.
 
 <Tabs groupId="language" queryString>

@@ -248,7 +248,7 @@ Before the first model call, the runtime validates the agent and applies input
 checks. If configured, it also loads prior session history. Each turn then asks
 the model for an answer or tool call. Tool calls pass through permissions and
 guardrails before execution, and their results become input for the next turn.
-The runtime can run eligible independent read-only tools at the same time; other
+The runtime can run independent calls at the same time; other
 calls run in order. Advanced options such as speculative prefetch and compaction are described
 below.
 
@@ -266,7 +266,12 @@ flowchart LR
 
 ### How independent tools run
 
-When a model requests multiple independent, read-only tools in one turn, the runtime may run them concurrently, at most 32 at a time. Calls that can write data, require approval, or pass through configured policy hooks remain ordered so checks happen consistently.
+When a model requests several tools in one turn, the runtime may run them concurrently, at most 32 at a time. These calls can run together:
+
+- calls of read-only tools that are parallel-safe;
+- calls of parallel-safe tools that have a `path` argument, also when they write, as long as no writing call shares its path, or a parent folder of it, with another one.
+
+Any other call waits for the calls before it, and the calls after it wait for it. All calls of the turn run in order when one of them requires approval, returns its result directly, uses a tool that can unfold a list, or takes a `$SOURCE_DATA` reference or a secret marker. They also run in order when the agent has a secret masker, a data-plane policy or access control, or lifecycle hooks.
 
 The runtime can also prefetch likely read-only work when you configure a draft model. Prefetch uses the run’s token and cost budgets. Context compaction can archive older turns before the model’s context window fills; the agent can retrieve those turns when needed.
 
@@ -463,14 +468,22 @@ The `code` of the error says what failed:
 | Code | What failed |
 | --- | --- |
 | `model_failure` | A model call, summary calls included |
+| `context_overflow` | The request does not fit the model's context window, even after a [compaction](../context/conversation-compaction) |
 | `auth_required` | The provider's API key is missing; `details.variables` names the environment variables that can hold it |
 | `invalid_argument` | An option or the history; no model request was made for it |
-| `budget_exceeded` | `max_total_tokens` or `max_cost_usd` was reached and `on_budget_exceeded` is `raise` |
+| `budget_exceeded` | `max_total_tokens` or `max_cost_usd` was reached and `on_budget_exceeded` is `raise` (the default, `summarize_and_exit`, ends the run with a result) |
+| `model_usage_error` | The cost of a call is unknown or not valid, for example a call without a price under `max_cost_usd` |
 | `guardrail_violation` | A guardrail refused a prompt, call, result or answer |
+| `guardrail_configuration`, `cost_configuration`, `structured_output_configuration` | The settings for guardrails, cost or the output schema are not valid |
 | `structured_output_invalid` | The answer never matched the schema, repairs included |
 | `approval_required` | Nothing: the run waits for an [approval](../persistence/state-snapshots) |
+| `host_callback_failed` | One of your own functions, such as a tool when `tool_errors` is `raise`, and no other code fits |
+| `tool_dispatch_error` | A call could not be made, for example one that would unfold into more than `max_unfolded_calls` calls |
 | `lifecycle_hook_failed` | One of your lifecycle hooks |
 | `data_plane_policy_violation` | A data-plane policy refused something, or could not be applied |
+| `security_policy_violation` | A call holds a `[SECRET:…]` marker that may not be used there |
+| `host_handle_access_denied` | Your access control denied a handle to a tool |
+| `source_register_missing`, `source_register_ambiguous_local`, `source_register_ambiguous_inherited`, `source_register_policy_error`, `missing_handle`, `ambiguity` | A `$SOURCE_DATA` reference or a handle in a call names nothing, or more than one thing, or was refused |
 | `checkpoint_error`, `session_history` | A checkpoint or the stored session messages could not be saved or read |
 | `subagent_cycle`, `subagent_depth_exceeded` | A [delegation](./subagents#host-subagents-and-delegation) broke the cycle or depth rule |
 
