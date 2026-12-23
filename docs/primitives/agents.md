@@ -288,7 +288,7 @@ single run as a per-run option.
 | `compaction` and `compaction_ceiling` | Turns compaction off, or compacts earlier at a fixed ceiling |
 | `tool_toggles` | Turns on the built-in tools the [`coding` preset](../coding/preset) leaves off |
 
-Large tool results are always capped and stored whole; see [the output cap](../context/tool-output-management).
+Large results of sandbox and MCP tools are capped and stored whole; a tool of your own is not capped. See [the output cap](../context/tool-output-management).
 
 See the [API reference](../api-reference/agent) for the run, stream, and
 per-run options.
@@ -614,8 +614,8 @@ System.out.println(remote.run("Where is order A-104?"));
 
 For coding tasks, compose the workspace tools, context, skills, memory,
 planning, policy gates, and subagents that `Agent` accepts as members. The
-[`coding` preset](../coding/preset) gives an agent the same prompt and tools as
-the [`ish code`](../ish-code) command-line application.
+[`coding` preset](../coding/preset#in-an-sdk) removes the default turn cap; the
+tools come from the sandbox, and the prompt is your own `instructions`.
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 

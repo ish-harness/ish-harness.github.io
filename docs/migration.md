@@ -29,7 +29,7 @@ and the same defaults.
 | Compaction | Off; a 20-message trigger when enabled | **On by default**, triggered only when the next request would no longer fit the model's window. See [compaction](./context/conversation-compaction). |
 | Turn cap | 20 in the engine, 25 in `ish-code` | **No cap in the `coding` preset**; set `max_turns` to cap. The last allowed turn asks the model to summarize. The generic default is unchanged. |
 | Earlier reasoning | Never sent back; Anthropic thinking never requested | **Sent back on every turn**; effort is sent on every call. See [reasoning and effort](./integrations/reasoning-and-effort). |
-| Large tool output | A 120-character preview and a handle, or options that were off | **Head and tail inline** (4,000 + 8,000 characters above 12,000), the whole output in a file the model can read. See [the output cap](./context/tool-output-management). |
+| Large tool output | A 120-character preview and a handle, or options that were off | For sandbox and MCP tools, **head and tail inline** (4,000 + 8,000 characters above 12,000), the whole output in a file the model can read. The result of a tool of your own is not cut. See [the output cap](./context/tool-output-management). |
 | Shell | `/bin/sh`, environment cleared, 30 s, whole group killed on timeout | `bash`, a 300 s default timeout, only the call's own process group stopped, background jobs tracked. See [shell, jobs and isolation](./coding/shell-and-jobs). |
 | Model calls | A 120 s total deadline; 3 retries | Streaming for every call, connect/headers/idle limits and 5 retries. See [retries and timeouts](./integrations/retries-and-timeouts). |
 | Messy replies | Malformed arguments became `{}`, an empty reply ended the run | The model is told what was wrong and the run continues. |
@@ -285,7 +285,7 @@ System.out.println(result.getStopReason()); // end_turn, or max_turns when the c
 | Removed | Replaced by |
 | :--- | :--- |
 | `compaction_turn_threshold`, `context_compaction` | `compaction` (on or off) and the optional `compaction_ceiling` |
-| `auto_virtualize`, `virtualize_threshold`, `context_offload` | The [output cap](./context/tool-output-management), always on |
+| `auto_virtualize`, `virtualize_threshold`, `context_offload` | The [output cap](./context/tool-output-management) of sandbox and MCP tools, always on |
 | `tombstone_observations`, `tombstone_threshold` | Nothing: older tool results are never shortened between compactions |
 | `model.supports_temperature` | Nothing: ish decides whether a temperature is sent |
 
@@ -859,6 +859,9 @@ See [retries and timeouts](./integrations/retries-and-timeouts) and
 
 | Change | What to do |
 | :--- | :--- |
+| An agent's `bash` tool does not run under the sandbox's `kernel_isolation`. The 0.2.0 tool `execute` did. `Sandbox.execute` still does. | Run the whole program in a container or virtual machine when the agent's commands must be isolated. |
+| An agent with a `sandbox` gets `bash`, `read`, `edit` and `write`. The search, list, delete and code tools are off. | Turn on what you need with `tool_toggles`. |
+| Three identical tool calls with the same result get the model a note, by default. The run goes on; 0.2.0 did not run the call when `enable_circuit_breaker` was on. | Set `max_turns` or use a `CycleDetector` to stop such a run. |
 | A deny rule on a path denies `grep`, `glob`, `ls` and `delete` on every folder that may contain the path. A rule such as `**/.env` denies every folder search. | Let the call name a file or a narrower folder, or use a rule without a wildcard at its start. See [rules and whole folders](./api-reference/permissions#rules-and-whole-folders). |
 | An allow rule decides a folder call only when it covers the whole folder. | Allow the folder, for example with `src/**`. |
 | Paths are compared after `.` and `..` are resolved. | Give `Permissions` the workspace as `root_dir`, so absolute paths and links are compared relative to it. |

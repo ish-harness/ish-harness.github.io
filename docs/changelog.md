@@ -26,7 +26,7 @@ A release about how an agent behaves by default, what a user interface can drive
 
 ### Tools and the `coding` preset
 
-- **The `coding` preset:** a short prompt and four tools (`bash`, `read`, `edit`, `write`), identical in every SDK and the default of `ish code`. No turn cap. See [the coding preset](./coding/preset).
+- **The `coding` preset:** `ish code` has a short prompt, four tools (`bash`, `read`, `edit`, `write`) and no turn cap. An SDK agent with a sandbox gets the same four tools, and `preset="coding"` removes its turn cap. See [the coding preset](./coding/preset).
 - **A new shell:** `bash`, a 300 s default timeout, only the timed-out call's process group stopped, and tracked background jobs that outlive a run when the sandbox is `isolated`. See [shell, jobs and isolation](./coding/shell-and-jobs).
 - **An output cap:** long output is shown as its head and tail and stored whole in a file the model can read. See [the output cap](./context/tool-output-management).
 - **A new `edit`** with several edits per call, changed lines on success and the closest lines on failure, and a read-only mode that mounts only `read`, `grep` and `glob`.
