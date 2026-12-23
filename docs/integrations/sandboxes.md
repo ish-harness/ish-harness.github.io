@@ -36,7 +36,7 @@ flowchart LR
 
 ## Process environment and network access
 
-Shell commands start with a reduced environment. ISH does not directly inherit arbitrary parent-process variables; it preserves ordinary process lookup, locale, and temporary-directory settings. MCP stdio children receive that same reduced environment plus variables explicitly configured for the MCP server.
+Shell commands start with a reduced environment. ISH does not directly inherit arbitrary parent-process variables; it preserves ordinary process lookup, locale, and temporary-directory settings. MCP stdio servers get the environment of a [non-isolated shell](../coding/shell-and-jobs#what-a-command-sees), without ish's provider keys and proxy variables, plus the variables you configure for the server.
 
 A shell command that needs a non-secret variable can set it in the command (for example, `MODE=check tool`) or use an application-owned tool. The SDK does not expose a separate secure environment-injection parameter for shell commands.
 
@@ -50,6 +50,7 @@ For page retrieval, `Web.fetch_page` (the `web.fetch_page` operation, also the a
 - It disables automatic redirects and validates each redirect before following it.
 - It bypasses environment-configured proxies, so the validated address is the address the client connects to.
 - It accepts any valid destination port; it does not enforce an application domain or port allowlist.
+- Cancelling the run ends the call at once.
 - Direct `Web.fetch_page` callers can explicitly set the `allow_private_hosts` option; the agent-facing tool does not expose that option.
 
 This protects against common server-side request forgery paths; it does not govern shell commands.
@@ -449,11 +450,11 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace")))
 </TabItem>
 </Tabs>
 
-The tool catalog is `read_file`, `write_file`, `edit_file`, `delete`, `ls`, `glob`, `grep`, and `execute`.
+An agent with the sandbox gets the tools `bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls` and `delete`; the methods above are the direct calls. On a sandbox created with `read_only`, a direct call that writes or runs a command fails with `permission_denied`, like the tools. `Sandbox.close` also deletes the sandbox's [stored full outputs](../context/tool-output-management).
 
 ## 3. Declarative Permission Rules (`Permissions`)
 
-Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals) and `default_mode`. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a file tool name and a path.
+Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals) and `default_mode`. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a tool name and a path (see [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools)).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -472,7 +473,7 @@ permissions = Permissions(
 decision = permissions.check("secrets/prod.env", operation="read")
 print("Read secrets/prod.env allowed:", decision.allowed)
 print("Reason:", decision.reason)
-print("Tool check:", permissions.check_file_tool("read_file", "secrets/prod.env"))
+print("Tool check:", permissions.check_file_tool("read", "secrets/prod.env"))
 permissions.close()
 ```
 
@@ -493,7 +494,7 @@ const permissions = new Permissions({
 const decision = permissions.check("secrets/prod.env", { operation: "read" });
 console.log("Read secrets/prod.env allowed:", decision.allowed);
 console.log("Reason:", decision.reason);
-console.log("Tool check:", permissions.checkFileTool("read_file", "secrets/prod.env"));
+console.log("Tool check:", permissions.checkFileTool("read", "secrets/prod.env"));
 permissions.close();
 ```
 
@@ -516,7 +517,7 @@ let permissions = Permissions::new(
 let decision = permissions.check_with("secrets/prod.env", PermissionsCheckRequest::new().operation("read"))?;
 println!("Read secrets/prod.env allowed: {:?}", decision.allowed);
 println!("Reason: {:?}", decision.reason);
-println!("Tool check: {:?}", permissions.check_file_tool("read_file", "secrets/prod.env")?);
+println!("Tool check: {:?}", permissions.check_file_tool("read", "secrets/prod.env")?);
 permissions.close()?;
 ```
 
@@ -553,7 +554,7 @@ if err != nil {
 }
 fmt.Println("Read secrets/prod.env allowed:", decision.Allowed)
 fmt.Println("Reason:", decision.Reason)
-tool, err := permissions.CheckFileTool("read_file", "secrets/prod.env")
+tool, err := permissions.CheckFileTool("read", "secrets/prod.env")
 if err != nil {
 	panic(err)
 }
@@ -577,7 +578,7 @@ using var permissions = new Permissions(
 var decision = permissions.Check("secrets/prod.env", operation: "read");
 Console.WriteLine($"Read secrets/prod.env allowed: {decision.Allowed}");
 Console.WriteLine($"Reason: {decision.Reason}");
-Console.WriteLine($"Tool check: {permissions.CheckFileTool("read_file", "secrets/prod.env")}");
+Console.WriteLine($"Tool check: {permissions.CheckFileTool("read", "secrets/prod.env")}");
 ```
 
 </TabItem>
@@ -596,7 +597,7 @@ try (var permissions = new Permissions(new PermissionsOptions()
   var decision = permissions.check("secrets/prod.env", new PermissionsCheckRequest().withOperation("read"));
   System.out.println("Read secrets/prod.env allowed: " + decision.getAllowed());
   System.out.println("Reason: " + decision.getReason());
-  System.out.println("Tool check: " + permissions.checkFileTool("read_file", "secrets/prod.env"));
+  System.out.println("Tool check: " + permissions.checkFileTool("read", "secrets/prod.env"));
 }
 ```
 

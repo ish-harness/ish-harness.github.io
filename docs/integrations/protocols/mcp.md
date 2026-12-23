@@ -24,9 +24,39 @@ There are two ways to give an agent MCP tools, and both are members of `Agent`:
 
 Rust connects to each server, discovers its tool catalog, adds the tools to the agent, and calls the MCP server itself when the model uses one of them, with no host callback.
 
-A stdio server starts with a cleared environment that keeps only `PATH`, temporary-directory, locale, `TERM`, and .NET runtime variables. Pass the variables your server needs, such as an API key, through the `env` option of `McpClient`, and give that client to the agent in `mcp_clients`.
+A stdio server starts with the variables a [non-isolated shell](../../coding/shell-and-jobs#what-a-command-sees) gets: `PATH`, `HOME`, the locale, toolchain variables (the active conda environment included), the paths of certificate bundles and, on Windows, the profile and system folders. ish's own provider keys are removed. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and their lower-case forms) are not passed on, because a proxy URL can hold a password. Pass the other variables your server needs, such as an API key or a proxy, through the `env` option of `McpClient`, and give that client to the agent in `mcp_clients`. A variable in `env` wins over an inherited one.
+
+On Windows, a command such as `npx` or `uvx` is found through `PATH` and `PATHEXT`, so `.cmd` and `.bat` launchers start.
 
 `McpClient` opens a stdio (`command`) or HTTP (`url`) transport. Its methods are `tools`, `call_tool`, `resources`, `read_resource`, `prompts`, `prompt`, `request`, and `notify` (`callTool`, `readResource`, and so on in TypeScript and Java; `Tools`, `CallTool`, and so on in Go and C#).
+
+`call_tool` returns a record with two members: `text`, the tool's text content joined by newlines (with a short note such
+as `[image: image/png]` for each image), and `parts`, the tool's content in order as content parts, images (PNG, JPEG,
+GIF and WebP) included. A result the server marks `isError` is a failed call: `call_tool` raises with the tool's text,
+and an agent sees a failed tool call, not a successful one.
+
+HTTP is the Streamable HTTP transport of the MCP specification (revision 2025-11-25): every message is a POST to the
+server's one endpoint, the server answers with JSON or with an SSE stream, and the session id the server returns is sent
+on every later message. Closing the client ends the session. The older HTTP+SSE transport (protocol 2024-11-05) is not
+supported: an MCP server given with `transport` `sse` in a [session](../../ui/events-and-sessions) is refused with
+`invalid_request` and a message saying to use `http`.
+
+- **URL:** it is sent exactly as you give it, so `/mcp` and `/mcp/` are different. A server that answers with a redirect
+  is an error: ish does not follow it, because the request carries your headers. The error says where the redirect goes;
+  configure that URL.
+- **Headers:** `Accept`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Mcp-Session-Id`, `MCP-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` are set by ish. A server whose `headers` name one of them fails to start.
+- **Ended sessions:** when the server answers 404 for the session id, ish opens a new session once and repeats the
+  request on it. A `tools/call` the server had already received is not repeated, because what the server kept for the old
+  session is gone. It fails with an error that says the call did not run and can be called again.
+
+In a session, the tools of every MCP server are named `mcp__<server>__<tool>`, with characters other than letters,
+digits, `_` and `-` replaced by `_`. A name longer than 64 characters, or one already in use by another tool of the turn, is
+shortened and given a hash suffix, so the names the model sees are unique and at most 64 characters long.
+
+MCP tools you give to an agent keep their own names. They never replace or hide another tool: when a name is already
+taken by one of your tools, a built-in tool or another server's tool, the MCP tool is offered as `<name>_` and 16
+hexadecimal digits.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>

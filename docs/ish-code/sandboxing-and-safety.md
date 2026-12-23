@@ -37,9 +37,11 @@ For untrusted code, run ish inside a container or VM with a minimal filesystem a
 
 The shell does not inherit ish's model credentials. Before the environment is filtered, ish collects the values of the
 configured key variable, any variable it reads a secret from and the standard provider key variables, then removes those
-variables and every variable whose value equals a collected non-empty value, whatever its name. Other secrets in your
+variables and every variable whose value holds a collected one, whatever its name. Values shorter than 16 characters are
+treated as placeholders and match nothing. Other secrets in your
 environment are yours to remove before you start ish; when the run is not isolated, the shell gets only an allowlist of
-variables (`PATH`, `HOME`, `LANG`, `TERM` and toolchain variables).
+variables (`PATH`, `HOME`, `LANG`, `TERM` and toolchain variables; no proxy variables). See
+[what a command sees](../coding/shell-and-jobs#what-a-command-sees).
 
 ## Network
 

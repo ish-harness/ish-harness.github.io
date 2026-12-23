@@ -38,6 +38,9 @@ Where the window comes from, in order:
 
 A window below 16,384 tokens gets no trigger either, and a `small_window` warning says so.
 
+The first request of a run has no provider count yet. It is compacted first only when the history you passed is clearly
+over the trigger (counted at four bytes a token).
+
 ## What is kept
 
 After a compaction, the next request holds:
@@ -50,12 +53,16 @@ After a compaction, the next request holds:
 - the **most recent turns**, verbatim, up to 20,000 tokens or half of what is left, whichever is smaller;
 - the latest 10 images; older ones become a text note with their path.
 
-The full older history is archived, not lost. A conversation with more than 20 images also triggers a compaction, so
+The full older history is archived, not lost: the model can read it with the `ish_read_context_archive` tool. An agent with
+a `session_id` goes on from the last summary in its next run instead of loading every stored message again, and the
+stored transcript keeps every message. A session keeps its archives across turns and loads. A conversation with more than 20 images also triggers a compaction, so
 earlier messages never change in place.
 
 The summary request reuses the conversation's own prefix, so the provider's prompt cache serves it. A very large history
 is summarized in chunks, each of which fits the window on its own; a single message too large for a chunk is first cut
-to its head and tail. If the summary comes back empty or cut off, ish falls back to a deterministic compaction with no
+to its head and tail. A compaction makes at most 16 chunk summaries and one call that joins them. When the history needs
+more, or the window is too small for useful chunks, ish makes no summary call: the older turns are replaced by a pointer
+to the archive. If the summary comes back empty or cut off, ish falls back to a deterministic compaction with no
 model call: the task and as many recent turns as fit, older turns replaced by a pointer to the archive.
 
 ## What it costs
@@ -165,7 +172,10 @@ func main() {
 	defer session.Close()
 
 	stream := must(session.Prompt("Work through the failing tests one at a time."))
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		if event.EventType == "compaction" {
 			fmt.Println("compaction:", event.Data)
 		}

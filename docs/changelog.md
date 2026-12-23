@@ -19,6 +19,7 @@ A release about how an agent behaves by default, what a user interface can drive
 - **No default temperature.** Nothing is sent unless you set it, and a value you set is always sent.
 - **Messy replies continue the run.** Empty and reasoning-only replies, malformed tool-call JSON, tool calls written as text, unknown tools and bad arguments each tell the model what was wrong. Argument-name variants such as `file_path` and `cmd` are accepted.
 - **Every model call streams.** The 120 s total deadline is replaced by connect (30 s), headers (300 s) and idle (30 min) limits, and retries go to 5 with backoff, jitter and `Retry-After`. See [retries and timeouts](./integrations/retries-and-timeouts).
+- **Redirects are not followed** by model, decision and MCP endpoints, and the Gemini key is sent in the `x-goog-api-key` header.
 - **Compaction is on by default**, triggered by the model's window with a written summary of older turns. See [compaction](./context/conversation-compaction).
 - **Concurrent tool calls** run together, including several calls to one tool; calls on the same path keep their order.
 - **A stuck guard** sends one nudge when the same call returns the same result three times; it never stops the run.
@@ -30,25 +31,48 @@ A release about how an agent behaves by default, what a user interface can drive
 - **An output cap:** long output is shown as its head and tail and stored whole in a file the model can read. See [the output cap](./context/tool-output-management).
 - **A new `edit`** with several edits per call, changed lines on success and the closest lines on failure, and a read-only mode that mounts only `read`, `grep` and `glob`.
 - **Images** are decoded, converted and scaled before sending.
+- **Safer file tools:** links that lead outside the workspace are refused, `read` opens regular files only and pages without loading the whole file, `write` and `edit` replace a file in one step, `edit` keeps CRLF line endings, and `delete` on a link removes the link. See [the workspace boundary](./coding/shell-and-jobs#the-workspace-boundary-covers-ishs-file-tools-not-the-shell).
+- **Private files:** session stores and stored tool output (`<temp>/ish-<uid>/tool-output` on Unix) are readable by their owner only.
+- **Background jobs** show their own command line, are found again after a restart, and a job that cannot be ended is the error `job_not_ended`.
+
+- **`grep` and `glob`** search dotfiles, skip binary files, match by path segment and say where they stopped. `read` gives the model image files up to 20 MiB.
+- **Permissions** name the built-in tools' operations `read`, `write` and `execute`. See [permission policies](./api-reference/permissions#operations-of-the-built-in-tools).
+- **Tool parameters:** a model can set only the parameters a tool declares.
+- **Read-only sandboxes** refuse direct calls that write or run a command, not only the tools.
 
 ### Public surface
 
+- **History rules:** a cancelled run's history holds a result for every tool call, and a history that does not pair calls and results fails with `invalid_argument` before any request. A prompt image that cannot be decoded also fails before any request.
 - **Typed `ModelUsage`:** all 11 fields, including cached, cache-write and reasoning tokens.
 - **Typed content parts, warnings, `stop_reason` and `background_jobs`** on run results; cancelling a run returns a result.
 - **Removed request options:** `compaction_turn_threshold`, `context_compaction`, `auto_virtualize`, `virtualize_threshold`, `tombstone_observations`, `tombstone_threshold`, `context_offload` and `model.supports_temperature`.
-- **Handles are created eagerly** and `Context.storage_directory()` is a method in every SDK.
+- **Handles are created eagerly** and `Context.storage_directory()` is a method in every SDK. A handle you do not close is released when its object is garbage-collected, never while something still uses it.
+- **`McpClient.call_tool` returns a record** (`text`, `parts`) instead of a string; an `isError` result fails the call and images arrive as image parts.
+- **Usage covers the whole run:** compaction, failed attempts, subagents and host subagents, and background jobs until the launching run returns count toward the totals and budgets. `AsyncJob.usage` reports a job's own usage; under `max_cost_usd` an unpriced call is an error.
+- **Streams:** `StreamEvent.attempt` on token and reasoning chunks; `stream_retry` numbers attempts from 1, so the first retry is 2. Closing or dropping a stream cancels its run. Generated tool-call ids are `call_` and 24 hex digits, unique in the run.
+- **New errors:** `job_not_ended` and `chunk_refused`.
 
 ### UI layer
 
 - **One event and control model** with three adapters: the SDK stream (`AgentSession`), ACP and HTTP/SSE. Sessions are stored, replayed and resumed with `Last-Event-ID`. See [events and sessions](./ui/events-and-sessions).
 - **ACP v1:** `agent.serve_acp()` replaces `AcpServer`, with streaming updates, cancel, permissions, modes, session load, and `fs` and `terminal` delegation. See [ACP](./integrations/protocols/acp).
-- **HTTP:** `agent.serve_http()` and the `ish-server` binary share the `/api/sessions/*` routes, which replace `/api/chat/stream`, and ten stable error codes. See [HTTP routes and error codes](./ui/http-routes-and-errors).
+- **HTTP:** `agent.serve_http()` and the `ish-server` binary share the `/api/sessions/*` routes, which replace `/api/chat/stream`, and eleven stable error codes. See [HTTP routes and error codes](./ui/http-routes-and-errors).
+- **Browser requests refused:** `serve_http` and `HttpServer` refuse requests a web page of another site could send (a foreign `Host`, `Origin` or `Sec-Fetch-Site`) and bodies that are not `application/json`. `ish-server` gains `ISH_ALLOW_STDIO_MCP`, `ISH_ALLOW_PRIVATE_MCP_URLS` and `ISH_ALLOWED_BASE_URLS`.
+- **HTTP requests are read strictly** by `serve_http` and `HttpServer`, with the same rules and the same limits. See [how requests are read](./integrations/server#how-requests-are-read).
+- **`ish-server` roles and limits:** developer and auditor keys reach a fixed set of routes, `/api/decide` and trace ingest are bounded, and stopping the server closes its live sessions. See [the control plane](./integrations/control-plane#operational-api).
+- **MCP over HTTP is Streamable HTTP** (revision 2025-11-25); the legacy `sse` transport is refused. Session MCP tool names are unique and at most 64 characters. MCP tools never replace another tool of an agent, an ended session is replaced once, and stdio servers get a fixed set of variables. See [MCP](./integrations/protocols/mcp).
 
 ### `ish code`
 
 - **`ish-code` is now `ish code`,** a subcommand of the single `ish` binary in this workspace. Install with `cargo install ish-cli` or the release tarball. See [ish code](./ish-code).
 - **Headless runs** are configured by flags and `ISH_*` variables, with exit statuses, a one-line JSON result, an ATIF trajectory and `ish code settings --format json`. See [headless runs and CI](./ish-code/headless-and-ci).
-- **`ish code serve-acp`** is the core ACP server.
+- **`ish code serve-acp`** is the core ACP server. It takes `--mode`, supports `session/close` and `session/delete`, and lends `edit` as well as `read` and `write` to the editor. See [ACP](./integrations/protocols/acp).
+- **Stored tool outputs** of a headless run are kept beside its log folder, trajectory or database. See [headless runs](./ish-code/headless-and-ci#trajectory).
+- **Install script and tarball:** `scripts/install_ish.sh` downloads, checks and installs the binary; the tarball unpacks to one folder, `ish-<version>-<target>/`.
+
+### Packages
+
+- **Linux libraries** bundled in the SDK packages need glibc 2.28 or newer and use rustls with the system's root certificates instead of OpenSSL. Java and Go extract the library to a per-user cache folder. See [native runtime platforms](./getting-started/sdks#native-runtime-platforms).
 
 ### Documentation
 

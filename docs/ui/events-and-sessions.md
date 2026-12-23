@@ -30,7 +30,7 @@ session produce one continuous series.
 | message and reasoning chunks | The model's text and thought as they stream. Each chunk carries an attempt number. |
 | `tool_start`, tool update, `tool_end` | A tool call with its kind (read, edit, execute, search, fetch), the paths it touches and, for edits, a structured diff (path, old text, new text). |
 | plan updates | The planner's plan changed. |
-| usage and cost | Per model call, including cached and cache-write tokens. |
+| usage and cost | One `usage` event per billed model call: replies, compaction summaries and billed attempts that failed. Their sum is the run's own usage; a subagent reports its usage in its own events. |
 | `permission_requested`, `permission_resolved` | A tool call is waiting for an answer, and how it was answered. |
 | `mode_changed` | The session's mode changed. |
 | available commands | Slash commands the session offers. |
@@ -40,6 +40,10 @@ session produce one continuous series.
 | `warning` | A code and message, for example `thinking_skipped`, `usage_missing`, `supervisor_fallback`, `small_window`. |
 | `turn_end` | The turn ended with a stop reason. |
 | `session_closed` | The last event of a closed session; the reason is `closed` or `deleted`. |
+
+A `tool_end` event carries the result as the model sees it and, when the whole output was stored, `raw_output_path`, the
+[full-output file](../context/tool-output-management). In a run that `ish code` records in a trajectory it also carries
+`full_result`, the whole stored output up to 16 MiB, masked like the text the model sees.
 
 A subagent's events are forwarded on its parent's stream with `parent_tool_call_id`, the call that started it. Each
 forwarded event takes the parent's next `sequence` and keeps the subagent's own number as `child_sequence`.
@@ -124,7 +128,10 @@ func main() {
 	session := must(agent.StartSession())
 	defer session.Close()
 	stream := must(session.Prompt("Say hello."))
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType, *event.Sequence)
 	}
 	fmt.Println(must(stream.Result()).StopReason)
@@ -194,6 +201,9 @@ another.
 
 Every event of a session is appended to a log in the session store (SQLite). The log lives at the agent's `persistence`
 location when you set one, otherwise in `<platform data dir>/ish/sessions.db`, and for `ish code` in its config folder.
+The store holds prompts and tool results, so on Unix ish makes the database and its `-wal` and `-shm` files readable by
+their owner only (0600, an existing file is tightened) and creates a missing folder for it with mode 0700; a folder that
+already exists keeps its mode.
 Loading a session reads that log:
 
 - The **event replay** (`AgentSession.events()`, SSE `GET /api/sessions/{id}/events`, ACP `_ish/session_event`) is the raw
@@ -204,9 +214,10 @@ Loading a session reads that log:
 Loading gives both, then continues live from the next `sequence`.
 
 If the process died mid-turn, a load ends that turn with stop reason `interrupted`: each call in flight ends
-`interrupted`, a pending permission request resolves `interrupted`, and background jobs recorded for the session are
-checked by pid and start time (`orphaned` if still running, `exited` if gone). You can end an orphaned job with the host
-control.
+`interrupted`, a pending permission request resolves `interrupted`, and the background jobs recorded for the session are
+found again. When the job supervisor of the earlier process is still running, the session lists and ends its jobs
+through it; otherwise each recorded process is checked by its pid and start time (`orphaned` if still running, `exited`
+if gone). You can end an orphaned job with the host control.
 
 Load a stored session by id, replay its events after a sequence number you already hold, and continue live from the next
 turn:
@@ -319,7 +330,10 @@ func must[T any](value T, err error) T {
 func main() {
 	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o-mini", Instructions: new("Answer briefly.")}
 	first := must(agent.StartSession())
-	for range must(first.Prompt("Say hello.")).Events() {
+	for _, err := range must(first.Prompt("Say hello.")).Events() {
+		if err != nil {
+			panic(err)
+		}
 	}
 	sessionID := must(first.ID())
 	first.Close()
@@ -329,13 +343,19 @@ func main() {
 	defer session.Close()
 	events := must(session.EventsWith(types.SessionEventsRequest{AfterSequence: new(1)}))
 	defer events.Close()
-	for event := range events.Events() {
+	for event, err := range events.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.Kind, event.Sequence)
 		if event.Kind == types.CoreEventKindTurnEnd {
 			break
 		}
 	}
-	for event := range must(session.Prompt("And again.")).Events() {
+	for event, err := range must(session.Prompt("And again.")).Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType, *event.Sequence)
 	}
 }
@@ -420,7 +440,7 @@ The same operations exist in all three adapters (`AgentSession` methods in the S
 | `answer_permission(request_id, option_id)` | Answer a permission request that paused the turn; the same turn then continues. |
 | `set_mode(mode)` | `auto`, `ask` or `readonly`. |
 | `set_config(key, value)`, `config()` | Read and set options such as the model id or effort; the next request reflects it. |
-| `jobs()`, `end_job(job_id)` | List and end background jobs. |
+| `jobs()`, `end_job(job_id)` | List and end the session's background jobs. An unknown id fails with `job_not_found`, and a job that could not be ended with `job_not_ended`. `ish-server` sessions run no background jobs, so their list is empty. |
 | `events(after_sequence?)` | Stored events after a sequence, then live ones, until the session closes. |
 | `close()` | Close the session. A non-isolated session ends its jobs first. |
 
@@ -552,7 +572,10 @@ func main() {
 	for _, action := range []string{"answer", "cancel"} {
 		session := must(agent.StartSessionWith(types.AgentSessionOptions{Mode: new(types.SessionModeAsk)}))
 		stream := must(session.Prompt("Run the checks."))
-		for event := range stream.Events() {
+		for event, err := range stream.Events() {
+			if err != nil {
+				panic(err)
+			}
 			if event.EventType == "permission_requested" {
 				if action == "answer" {
 					requestID := event.Data.(map[string]any)["request_id"].(string)

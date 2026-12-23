@@ -23,6 +23,9 @@ off by a total deadline.
 All three are seconds (a number with fractions) on the model configuration. A reply may take as long as it likes while
 chunks keep arriving. The earlier fixed 120-second deadline is gone.
 
+You can still set a total deadline with `timeout` on the model configuration. It limits each attempt. When it passes, the
+call ends with `request exceeded the configured deadline of N s` and is not retried.
+
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
@@ -156,17 +159,23 @@ or as an HTTP date, and capped at 60 seconds.
 
 A **broken stream** is one that ends without its terminal event (`[DONE]` or a `finish_reason` on Chat Completions,
 `message_stop` on Anthropic, `response.completed` or `response.incomplete` on Responses, `finishReason` on Gemini), or
-that is idle longer than the idle limit. ish discards every partial fragment of that reply and asks again. This is safe
+that is idle longer than the idle limit. ish discards every partial fragment of that reply and asks again. A reply whose
+terminal event has arrived is finished: an error or a dropped connection after it does not make ish ask again. This is safe
 because no tool runs from a reply until the reply is complete, so a retry can cost tokens but never repeat an action.
 
 You can see it happen:
 
-- Each attempt's chunks carry an attempt number, and the `stream_retry` event (with the attempt) comes before the new
-  attempt's chunks.
-- The usage of every attempt that reports usage is added to the run's totals.
+- Each attempt's chunks carry an attempt number (`attempt` on a token or reasoning `StreamEvent`), counted from 1. The
+  `stream_retry` event comes before the new attempt's chunks and carries that attempt's number, so the first retry is
+  `attempt` 2 (it also carries the `reason`, the HTTP `status` when there is one, and the wait in `delay_ms`).
+- The usage of every attempt that reports usage, a failed one included, is added to the run's totals.
 - Text already streamed is not taken back silently: a client that shows the stream will show the failed attempt's text,
   then the retried reply. Over ACP, which cannot retract a chunk, the retry arrives as an `_ish/session_event`
   notification. The stored history and the final result hold only the final attempt.
+
+A **redirect** (any 3xx answer) is a final error. ish does not follow it, because the request carries your provider key.
+The error says where the redirect goes; set `base_url` to that location. The same holds for
+[decisions](./models#decisions-api-modeldecide) and for [MCP servers over HTTP](./protocols/mcp).
 
 ## Reply limit
 

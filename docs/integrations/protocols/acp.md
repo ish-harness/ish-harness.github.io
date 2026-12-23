@@ -151,11 +151,20 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
   with `auth_required` (listing those variables in `details.variables`). Configuration errors report `invalid_request`,
   not `auth_required`.
 - `session/new` and `session/load` with `mcpServers`: ish starts the listed servers itself, scoped to the session.
+  The reply to `session/new` names the session's mode as `currentModeId`.
 - `session/prompt` with content blocks (text, resource links, embedded resources, images when the model accepts them),
-  streaming `session/update` messages while the turn runs.
+  streaming `session/update` messages while the turn runs. An `image` block needs base64 `data` and a `mimeType` that
+  starts with `image/`; without them the prompt fails with `invalid_request`.
 - `session/cancel`, which stops only the running turn.
 - `session/set_mode` with `current_mode_update`, and session config options.
 - `session/request_permission` during a turn.
+- `session/close`, which cancels the running turn, ends the session's background jobs (unless the run is
+  [isolated](../../coding/shell-and-jobs#isolation)) and stops its MCP servers. The session's log stays, so
+  `session/load` can open it again.
+- `session/delete`, which closes the session and removes its log. `ish code serve-acp` also removes the session's stored
+  tool output, unless the run is isolated.
+
+`agentCapabilities.sessionCapabilities` lists `close` and `delete`.
 
 ## How events map
 
@@ -167,6 +176,12 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 | available commands, mode | `available_commands_update`, `current_mode_update` |
 | permission | the agent-to-client request `session/request_permission` |
 | turn end | the `session/prompt` response's stop reason |
+
+The paths in a tool call's `locations` and diffs are absolute: a relative path is resolved against the session's `cwd`.
+
+A subagent's text and thoughts are not sent as `agent_message_chunk` or `agent_thought_chunk`, so a client does not show
+them as the agent's own reply. They travel as ish events that carry `parent_tool_call_id`, the call that started the
+subagent.
 
 Events with no ACP counterpart (background jobs, compaction, per-call usage and cost) travel in `_meta.ish` on a standard
 update, or between turns as an extension notification, `_ish/session_event {sessionId, event}`. A client that ignores
@@ -188,17 +203,23 @@ update, or between turns as an extension notification, `_ish/session_event {sess
 `session/load` replays the stored history as session updates, plus `_ish/session_event` for events that have no update:
 each earlier turn's stop reason, `interrupted` turn ends, compactions and background-job events. A permission request
 from the past is replayed as its tool call's update with the recorded outcome in `_meta.ish`, never as a new
-`session/request_permission`.
+`session/request_permission`. The images of earlier prompts come back as `user_message_chunk` updates.
 
 ## Client capabilities
 
 When the client advertises them in `initialize`, ish plugs them in; otherwise it uses its own sandbox.
 
-- **`fs`:** `read` and `write` go through `fs/read_text_file` and `fs/write_text_file`, so the agent sees unsaved buffers.
-  Images and `byte_offset` reads of binary files stay local. A client error becomes the tool's error result.
+- **`fs`:** `read`, `write` and `edit` go through `fs/read_text_file` and `fs/write_text_file`, so the agent sees unsaved
+  buffers. Only paths the tool itself accepts are sent, always as absolute paths. A path outside the workspace, or in
+  ish's own [output folder](../../context/tool-output-management), is not sent: ish handles it itself, and refuses it or
+  reads its own file. Images and `byte_offset` reads stay local. A client error becomes the tool's error result.
 - **`terminal`:** `bash` runs through `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill` and
-  `terminal/release`; a timeout kills it through the client. Because `terminal/release` ends editor-owned commands,
-  background jobs started this way do not outlive the session.
+  `terminal/release`, with the shell the local `bash` uses: `ISH_BASH`, else `bash` on `PATH`, else the usual places.
+  When there is no such shell, the call runs locally. The tool call shows the live terminal. The limits are those of the
+  local tool: the same default timeout, and the same [output cap](../../context/tool-output-management) with the whole
+  output stored; ish asks the client to keep at most 16 MiB of output. A timeout, a cancel, an error or `session/close`
+  stops the command (`terminal/kill`) and releases the terminal. Because `terminal/release` ends editor-owned commands,
+  background jobs started this way do not outlive the call.
 
 ## Retried replies
 

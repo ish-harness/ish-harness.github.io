@@ -293,7 +293,10 @@ func main() {
 
 	cancellation := ish.NewCancellation()
 	stream := must(agent.StreamWith("Summarize the plan.", types.AgentRunRequest{Cancellation: cancellation}))
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	fmt.Println(must(stream.Result()).Content)
@@ -357,6 +360,15 @@ cancellable conversation (see [events and sessions](../ui/events-and-sessions)).
 `AgentStream` is iterable in every SDK, and also has `next()` for one event at
 a time, `demand(n)` to request more events, `result()` (which fails with
 `stream_not_finished` before the last event), and `close()` to stop the run
-early. Each `StreamEvent` has an `event_type` and `data`; see
-[Types and errors](./types). `RemoteAgent` runs a prompt on a remote ISH
-server and returns that run's result.
+early. Closing a stream, or dropping it so that it is garbage-collected, cancels its
+run; `result()` on a closed stream fails with `stream_closed`. Leaving a `for` loop
+early does not close the stream: close it (`with`, `using`, `defer`,
+try-with-resources) when a loop may stop before the end. Each `StreamEvent` has an
+`event_type` and `data`, and token and reasoning chunks carry the reply `attempt`
+they belong to; see [Types and errors](./types). `RemoteAgent` runs a prompt on a remote ISH
+server and returns that run's result. A response over 8 MiB is an error, and the
+error of a failed response quotes at most the first 512 bytes of its body.
+
+`agent.run` with a cancellation stops when the cancellation is triggered and
+returns the run with `stop_reason` `cancelled`. An agent stream carries one run: a
+second run that names a stream in use fails and leaves the first run as it is.

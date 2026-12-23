@@ -262,6 +262,8 @@ flowchart LR
 
 A child receives only the tools and context configured for it. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
 
+A child that Rust runs and that stops early is a failed `task` call, not an empty answer. The parent is told why: the child reached its turn limit, its reply was cut off at the length limit, or it ended with an empty reply.
+
 For background work, a `Fleet` launches, checks, lists, and cancels jobs.
 Rust owns durable job state and result formatting, and persists jobs when a
 database path is supplied. The SDKs only call the function that performs each
@@ -278,12 +280,15 @@ itself, and calls your function with the invocation as its arguments:
 `subagent_name`, `prompt`, `context`, `prepared_prompt`, `source_data`, and
 `delegation`.
 
-A subagent call carries its `delegation` (depth, maximum depth, and the chain
-of agent names). When the function starts another agent run, pass it unchanged
-as the `delegation` per-run option of that run. Rust enforces the depth and
-cycle rules in every SDK: a nested run whose agent name is already in the chain
-fails with `subagent_cycle`, and one that reaches the depth limit fails with
-`subagent_depth_exceeded`.
+A subagent call carries its `delegation` (depth, maximum depth, the chain
+of agent names, and `usage_scope`, an opaque id of the parent run). When the
+function starts another agent run, pass it unchanged as the `delegation`
+per-run option of that run. Rust enforces the depth and cycle rules in every
+SDK: a nested run whose agent name is already in the chain fails with
+`subagent_cycle`, and one that reaches the depth limit fails with
+`subagent_depth_exceeded`. Through `usage_scope` the nested run's tokens and
+cost are added to the parent run's totals, and the parent's `max_total_tokens`
+and `max_cost_usd` bound it.
 
 ## Isolated child subagents
 
@@ -315,7 +320,12 @@ If a process exits while one of its functions is still running, Rust marks
 that job interrupted when the durable store is reopened. Check whether its
 external work took effect before launching it again. A `Fleet` schedules its
 functions in the current host process; each function receives the job's
-`prompt` and returns the child's result.
+`job_id`, `prompt` and `delegation`, and returns the child's result. Pass the
+`delegation` to the agent run the function starts, as a host subagent does:
+then that run's usage is counted for the job, and, until the run that launched
+the job returns, added to that run's totals and bounded by its budgets. The
+job's `usage` (on the value `get(job_id)` returns) has `total`, everything the
+job has used, and `in_launching_run`, the part counted in the launching run.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

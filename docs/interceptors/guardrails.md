@@ -19,7 +19,8 @@ after repeated whitespace is collapsed. They catch ordinary spelling and
 spacing differences; they do not parse shell syntax and can be bypassed with
 quoting, expansions, or other equivalent command forms. Use `Permissions`
 decisions in your tool functions and a suitable OS/container boundary for
-untrusted commands.
+untrusted commands. They check text only: images in a prompt or a tool result
+are not inspected.
 :::
 
 ## Block commands and keywords
@@ -614,7 +615,9 @@ public final class SanitizeArguments {
 `Permissions` evaluates a proposed operation against Rust-owned path rules. It
 is not automatically attached to an agent or sandbox. Your application must
 check the returned decision (its `allowed` and `reason` members) before
-executing a host-owned tool. The example denies secret paths, then allows reads
+executing a host-owned tool. A rule names an operation; see
+[operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools).
+The example denies secret paths, then allows reads
 and writes elsewhere, and prints the decision for a read of `secrets/api-key`:
 
 <Tabs groupId="language" queryString>
