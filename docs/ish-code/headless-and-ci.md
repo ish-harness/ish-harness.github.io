@@ -41,7 +41,7 @@ Each setting is a flag and an environment variable with the same meaning. The fl
 | `--max-output-tokens` | `ISH_MAX_OUTPUT_TOKENS` | built-in table, else unknown | Unknown sends no reply limit, except on Anthropic, which requires one (8,192). |
 | `--images` | `ISH_IMAGES` | built-in table, else `off` | `on` or `off`. |
 | `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder | When set, nothing is read from `$HOME`. |
-| `--trajectory PATH` | `ISH_TRAJECTORY` | none; `/logs/agent/trajectory.json` when isolated | The ATIF trajectory, rewritten after every step. |
+| `--trajectory PATH` | `ISH_TRAJECTORY` | none; `/logs/agent/trajectory.json` when isolated | The ATIF trajectory, brought up to date after every tool result and every step. |
 | `--log-dir PATH` | `ISH_LOG_DIR` | none; `/logs/agent` when isolated | Logs are written to files here, never through `tee`. |
 | `--isolated` | none | off | The host's statement that the run is inside a container or VM that exists for this task. See below. |
 | `--workspace`, `-w` | none | current directory | Root of the workspace tools. |
@@ -70,17 +70,20 @@ names docker, containerd, kubepods or podman. Use `--isolated=force` for a VM it
 With `--output-format json`, standard output holds one line, the JSON result, and nothing else. The result holds the
 answer, the stop reason, the number of turns and the usage.
 
-With the default `text` format, the answer streams to standard output and the same one-line JSON result is written to
-`<log dir>/result.json`. When there is no log dir (the default when not isolated), it is the last line on standard
-error. Either way, a runner can record the result without parsing logs.
+With the default `text` format, the answer streams to standard output. When there is no log dir (the default when not
+isolated), the same one-line JSON result is the last line on standard error. With a log dir, the result is written to
+`<log dir>/result.json` in both formats. Either way, a runner can record the result without parsing logs.
+
+When the run fails, the result has an `error` with a `code` and a `message`.
 
 | Exit status | Meaning |
 | :--- | :--- |
 | `0` | The run finished, whatever the stop reason: `end_turn`, `empty_final`, `max_turns`, `length_error` or `refusal`. The reason is in the JSON result. |
+| `1` | The run failed for another reason, for example the `--db` store, a budget or guardrail stop, or an internal error. |
 | `2` | Bad configuration or usage. |
 | `3` | Provider failure after retries. |
 | `4` | `context_overflow`: the mandatory part of the request cannot fit the model's window. |
-| `130` | Interrupted by a signal. |
+| `130` | Interrupted by a signal. The first signal ends the run in order; a second one ends `ish` at once. |
 
 A run that stops at `max_turns` or `length_error` is still a finished run with status 0, so a script should read
 `stop_reason` from the JSON line to tell a finished task from a capped one.
@@ -205,9 +208,10 @@ System.out.println(result.getStopReason() + " " + (finished ? "finished" : "capp
 
 ## Trajectory
 
-`--trajectory` (or `ISH_TRAJECTORY`) writes an ATIF v1.6 (`ATIF-v1.6`) trajectory (the format runners that drive a CLI agent read). The file is
-written atomically after every step (a temporary file, then a rename), so a run killed mid-step leaves a file that
-parses and holds every completed step. U+2028 and U+2029 and binary output are escaped. The trajectory, `result.json`
+`--trajectory` (or `ISH_TRAJECTORY`) writes an ATIF v1.7 (`ATIF-v1.7`) trajectory (the format runners that drive a CLI agent read). The file is
+replaced by a rename after every tool result and every finished step, so a run killed mid-step leaves a file that
+parses and holds every completed step and the results the open step has so far. While the run writes, spare files
+(`<trajectory file>.ish-next` and `.ish-prev`) lie beside it; they are removed at the end of the run. U+2028 and U+2029 and binary output are escaped. The trajectory, `result.json`
 and the log in `--log-dir` are created with the usual permissions of your umask, like any file you ask for; ish's own
 session store is readable by its owner only.
 
@@ -221,12 +225,23 @@ Stored tool outputs are kept in the first of these places that applies:
 The first two follow your umask; the others are readable by their owner only. A place that cannot be used is skipped with
 a warning.
 
-The trajectory has full fidelity, independent of what the model saw: every tool call's full arguments and full result
-(not the [capped inline view](../context/tool-output-management)), the model's reasoning, each compaction with its
-summary, and each subagent's trajectory nested under the call that started it (`subagent_trajectory_ref`). Retried streams
-(`stream_retry`) discard buffered text and reasoning from the superseded attempt so only the final attempt's text is
-recorded. For a result that is not valid UTF-8,
-the step holds the text with U+FFFD and a `raw_output_path` that names the full-output file, whose bytes are exact.
+The trajectory has one agent step per model reply: its text, its reasoning (`reasoning_content`), its token metrics,
+and every tool call with its full arguments and its whole result, not the
+[capped inline view](../context/tool-output-management) the model saw. A compaction is a system step that holds the
+summary. Retried streams (`stream_retry`) discard buffered text and reasoning from the superseded attempt so only the
+final attempt's text is recorded.
+
+A result over 16 MiB, one that is not valid UTF-8 and one a guardrail held back are recorded as the model saw them. When
+an output was stored, the step's `extra.raw_output_paths` names its full-output file by call id
+(`extra.raw_output_path` too, when the step has only one).
+
+Each subagent has a trajectory of its own. It is written to `<trajectory file>.subagents/` when the subagent ends, and
+embedded in the top-level `subagent_trajectories` list when the run ends. The result of the call that started the
+subagent refers to it in `subagent_trajectory_ref`, with its `trajectory_id` and `trajectory_path`. A subagent's own steps
+hold tool results as the subagent's model saw them.
+
+A finished run ends the file with `final_metrics`: the token totals, the cost, the number of steps, and the stop reason
+in `extra`.
 
 ## Settings record
 
@@ -254,11 +269,14 @@ agent exits can call it. Every background job is also reported as an event (see 
 
 ## Running a bounded agent from an SDK
 
-The six SDKs run the same agent with the same defaults, so the same limits apply:
+An SDK sets the same limits on the agent and its sandbox. The coding prompt and the workspace's instruction files are
+added by `ish code` only; see [the coding preset](../coding/preset#in-an-sdk).
+
 
 - `max_turns` caps the number of turns, and the run ends with stop reason `max_turns`.
 - `max_cost_usd` caps spend; it needs the model's per-token prices and a cost rate provenance record.
-- A read-only sandbox mounts only `read`, `grep` and `glob`, so the agent cannot change the workspace.
+- A read-only sandbox mounts only `read`, `grep` and `glob`, so ish's own tools cannot change the workspace. Tools you add yourself are
+  not limited by it.
 
 The sample below runs one bounded task with those limits and prints the answer, the stop reason and the usage:
 
@@ -268,7 +286,7 @@ The sample below runs one bounded task with those limits and prints the answer, 
 ```python
 from ish import Agent, Sandbox
 
-# The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+# A bounded run: a read-only sandbox and a turn cap.
 agent = Agent(
     model="openai:gpt-4o-mini",
     preset="coding",
@@ -286,7 +304,7 @@ print(result.stop_reason, result.prompt_tokens, result.completion_tokens, result
 ```typescript
 import { Agent, Sandbox } from "ish-harness";
 
-// The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+// A bounded run: a read-only sandbox and a turn cap.
 const agent = new Agent({
   model: "openai:gpt-4o-mini",
   preset: "coding",
@@ -306,7 +324,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Sandbox, SandboxOptions};
 
 fn main() -> Result<(), Error> {
-    // The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+    // A bounded run: a read-only sandbox and a turn cap.
     let sandbox = Sandbox::new(SandboxOptions::new().root_dir(".").read_only(true))?;
     let agent = Agent::new().model("openai:gpt-4o-mini").preset("coding").max_turns(20).sandbox(&sandbox);
     let result = agent.run("Summarize what this repository does.")?;
@@ -335,7 +353,7 @@ import (
 )
 
 func main() {
-	// The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+	// A bounded run: a read-only sandbox and a turn cap.
 	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new("."), ReadOnly: true})
 	if err != nil {
 		panic(err)
@@ -356,7 +374,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-// The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+// A bounded run: a read-only sandbox and a turn cap.
 var agent = new Agent
 {
     Model = "openai:gpt-4o-mini",
@@ -377,7 +395,7 @@ import io.github.ishharness.Agent;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxOptions;
 
-// The same limits as `ish code run`: the coding preset, a read-only sandbox and a turn cap.
+// A bounded run: a read-only sandbox and a turn cap.
 var agent = new Agent()
     .withModel("openai:gpt-4o-mini")
     .withPreset("coding")

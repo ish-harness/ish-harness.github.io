@@ -81,7 +81,8 @@ note between them that says how much was left out and where the whole text is st
 offers one more tool, `read_mcp_output`, with which the model reads the stored text in pages.
 
 The stored results are private files. One connection keeps at most 256 MiB, the oldest removed first, until it is closed.
-A session keeps them until it is deleted, or until 30 days after the last one was stored.
+The results of a session stay as long as the session: they are still readable after it is closed and loaded again, and go
+when it is deleted. They are in the system's temporary folder, so the system may clean them up sooner.
 
 When your program calls a tool itself with `McpClient.call_tool`, it gets the whole result.
 

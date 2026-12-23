@@ -168,9 +168,13 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 - `session/delete`, which closes the session and removes its log. `ish code serve-acp` also removes the session's stored
   tool output, unless the run is isolated.
 
+A stored session stays until the client deletes it with `session/delete`. ish never removes one on its own, so the store
+grows until then. `session/list` shows what is stored.
+
 `agentCapabilities.sessionCapabilities` lists `close`, `delete` and `list`.
 
-A request that names a session the agent does not know fails with JSON-RPC error -32002.
+A request that names a session the agent does not know fails with JSON-RPC error -32002. `session/close` and
+`session/delete` are the exception: they succeed for an unknown session.
 
 A message may be up to 128 MiB; a larger one is refused. A client that reads nothing for 5 minutes while output for it is
 waiting is disconnected.

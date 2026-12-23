@@ -9,7 +9,8 @@ import TabItem from '@theme/TabItem';
 
 # Shell, background jobs, timeouts and isolation
 
-The [`coding` preset](./preset) gives the model one general tool, `bash`. This page describes how it runs commands, how
+The [`coding` preset](./preset) of `ish code` gives the model one general tool, `bash`. An SDK agent gets the same `bash` from
+its sandbox. This page describes how it runs commands, how
 long it waits, what happens to commands left running, and what ish does and does not contain.
 
 ## The workspace boundary covers ish's file tools, not the shell
@@ -72,7 +73,7 @@ The result keeps terse notes: `[exit code N]` only when the code is not zero, an
 
 ## Timeouts
 
-A command has a default timeout of **300 seconds**, which the prompt states to the model, and the model can pass a
+A command has a default timeout of **300 seconds**, which the tool's description states to the model, and the model can pass a
 different `timeout` on any call.
 
 When a call times out, ish stops that call's own process group: the foreground command and any `&` command started *in
@@ -105,9 +106,10 @@ What happens to jobs when a run ends depends on the `isolated` setting.
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent
+from ish import Agent, Sandbox
 
-agent = Agent(name="coder", model="openai:gpt-4o-mini", preset="coding")
+sandbox = Sandbox(root_dir=".")
+agent = Agent(name="coder", model="openai:gpt-4o-mini", preset="coding", sandbox=sandbox)
 session = agent.start_session()
 stream = session.prompt("Start the dev server in the background.")
 for _ in stream:
@@ -118,15 +120,17 @@ for job in session.jobs():
     print(job.id, job.command)
     session.end_job(job.id)
 session.close()
+sandbox.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, Sandbox } from "ish-harness";
 
-const agent = new Agent({ name: "coder", model: "openai:gpt-4o-mini", preset: "coding" });
+const sandbox = new Sandbox({ root_dir: "." });
+const agent = new Agent({ name: "coder", model: "openai:gpt-4o-mini", preset: "coding", sandbox });
 const session = agent.startSession();
 const stream = session.prompt("Start the dev server in the background.");
 for (const _ of stream) {
@@ -139,6 +143,7 @@ for (const job of session.jobs()) {
   session.endJob(job.id);
 }
 session.close();
+sandbox.close();
 ```
 
   </TabItem>
@@ -146,10 +151,11 @@ session.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::Agent;
+use ish_harness::{Agent, Sandbox, SandboxOptions};
 
 fn main() -> Result<(), Error> {
-    let agent = Agent::new().name("coder").model("openai:gpt-4o-mini").preset("coding");
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("."))?;
+    let agent = Agent::new().name("coder").model("openai:gpt-4o-mini").preset("coding").sandbox(&sandbox);
     let session = agent.start_session()?;
     let stream = session.prompt("Start the dev server in the background.")?;
     while stream.next()?.is_some() {}
@@ -184,7 +190,10 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	agent := ish.Agent{Name: new("coder"), Model: "openai:gpt-4o-mini", Preset: "coding"}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new(".")}))
+	defer sandbox.Close()
+
+	agent := ish.Agent{Name: new("coder"), Model: "openai:gpt-4o-mini", Preset: "coding", Sandbox: sandbox}
 	session := must(agent.StartSession())
 	defer session.Close()
 
@@ -209,7 +218,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var agent = new Agent { Name = "coder", Model = "openai:gpt-4o-mini", Preset = "coding" };
+using var sandbox = new Sandbox(rootDir: ".");
+var agent = new Agent { Name = "coder", Model = "openai:gpt-4o-mini", Preset = "coding", Sandbox = sandbox };
 using var session = agent.StartSession();
 var stream = session.Prompt("Start the dev server in the background.");
 foreach (StreamEvent e in stream)
@@ -230,7 +240,8 @@ foreach (var job in session.Jobs())
 ```java
 import io.github.ishharness.*;
 
-var agent = new Agent().withName("coder").withModel("openai:gpt-4o-mini").withPreset("coding");
+var sandbox = new Sandbox(new SandboxOptions().withRootDir("."));
+var agent = new Agent().withName("coder").withModel("openai:gpt-4o-mini").withPreset("coding").withSandbox(sandbox);
 var session = agent.startSession();
 var stream = session.prompt("Start the dev server in the background.");
 for (StreamEvent e : stream) {
@@ -243,6 +254,7 @@ for (var job : session.jobs()) {
     session.endJob(job.getId());
 }
 session.close();
+sandbox.close();
 ```
 
   </TabItem>
@@ -378,20 +390,23 @@ with weaker control: a `supervisor_fallback` warning event with the reason is em
 `warnings`, and a job is the call's process group. Processes that left the group
 (`setsid`) are not tracked, and after an ish restart earlier jobs cannot be reattached. On macOS and Windows the
 details differ (macOS cannot track a process that left the session, Windows ends every process of a call when it times
-out); processes ish does not track are never signalled. `ISH_JOB_SUPERVISOR` overrides the supervisor's path.
+out); processes ish does not track are never signalled. `ISH_JOB_SUPERVISOR` overrides the supervisor's
+path; when that file is missing or not executable, the `bash` call fails instead of running with weaker control.
 
 ## Read-only mode
 
 Read-only mode overrides any preset's tool list, `coding` included: only `read` and the search tools (`grep`, `glob`)
-are mounted. `bash` is never mounted, because a shell can change files, and neither are `edit`, `write` or `delete`. A
-host or MCP tool is mounted only if declared read-only, and `eval_code`, `delete` and the other toggled tools are never
-mounted in this mode, even with their toggle on (a warning event says so).
+are mounted from the sandbox. `bash` is never mounted, because a shell can change files, and neither are `edit`, `write` or
+`delete`. `ls`, `eval_code` and `delete` stay off even with their toggle on.
+
+A read-only sandbox covers the sandbox's own tools only. Host and MCP tools you give the agent are still offered and still
+run, also when they are not declared read-only, so leave out the ones that change files. In a session with the mode
+`readonly`, a call to a tool that is not declared read-only is refused.
 
 The sandbox refuses your own calls too: on a sandbox created with `read_only`, `write_file`, `edit_file`, `delete` and
 `execute` fail with `permission_denied`.
 
-That is the one ish setting that keeps an agent from changing files. The read-only declaration of a host or MCP tool is
-the host's promise; ish cannot see inside such a tool, so it trusts it.
+The read-only declaration of a host or MCP tool is the host's promise; ish cannot see inside such a tool, so it trusts it.
 
 ```sh
 ish code run "Where is the retry logic and how does it work?" --workspace . --mode readonly

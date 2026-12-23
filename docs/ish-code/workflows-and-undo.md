@@ -11,9 +11,18 @@ import TabItem from '@theme/TabItem';
 
 ## `/undo`
 
-In an interactive `ish code` session, `/undo` restores the Git workspace to its state just before the latest agent
-turn. It uses a `git stash` checkpoint and leaves that checkpoint stash in place, so work you had before the session is
-kept.
+In an interactive `ish code` session, `/undo` puts back the files of a Git workspace, the Git index and the conversation
+as they were just before the latest agent turn. `ish code` takes a checkpoint before each prompt. It is kept under a private
+Git ref (`refs/ish/undo/<session>`), so taking it changes neither your index, your working tree nor your stash list.
+There is no checkpoint in `readonly` mode.
+
+- The checkpoint records tracked and untracked files. It leaves out ignored files, and a file over 100 MiB that would
+  have to be copied.
+- `/undo` deletes a new file only when the turn's own `write` or `edit` created it. A new file made by a command stays, and
+  `/undo` names it.
+- A commit, a branch change or a stash the turn made stays.
+- When `/undo` cannot restore everything, it says what is missing and can be run again.
+- A session keeps one checkpoint, that of the latest prompt, and deletes it when it ends.
 
 ## Sessions survive a crash
 
@@ -23,7 +32,11 @@ session later shows that turn ended with stop reason `interrupted`, each tool ca
 session are checked by pid and start time: one still running is `orphaned`, and listed and endable; one that is gone
 is `exited`. See [events and sessions](../ui/events-and-sessions#sessions-and-replay).
 
-For a headless run, the [trajectory file](./headless-and-ci#trajectory) is written after every step, so a run killed
+A stored session stays until you delete it. `ish code` never removes one on its own, so the store grows until then. Delete a
+session from the program that drives `ish code serve-acp`, which sends
+[`session/delete`](../integrations/protocols/acp#what-is-supported); this also removes the session's stored tool output, unless the run is isolated.
+
+For a headless run, the [trajectory file](./headless-and-ci#trajectory) is written after every tool result and step, so a run killed
 mid-step leaves every completed step on disk.
 
 From an SDK, the same recovery loads the session by id and reads how its turns ended:

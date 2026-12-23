@@ -289,6 +289,6 @@ public final class BigReport {
 
 ## Your own tools
 
-A host tool you write returns a string. The same cap applies to what the model sees of it. Output that is already small
-is untouched, and a short run never changes: a request is byte-identical whether or not the cap exists below its
-threshold.
+The cap covers ish's own sandbox tools and [MCP tools](../integrations/protocols/mcp). The result of a tool you write
+yourself reaches the model whole, whatever its length. Keep it short, or write the whole of it to a file and return its
+path.

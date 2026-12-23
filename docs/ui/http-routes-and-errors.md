@@ -173,7 +173,7 @@ server's clients started or loaded (reason `server_closed`), but not a session a
 | `PUT /api/sessions/{id}/mode` | Set the mode with `{mode}`. |
 | `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. |
 | `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
-| `DELETE /api/sessions/{id}` | Close the session. |
+| `DELETE /api/sessions/{id}` | Close the session. Its log stays in the store, see [sessions and replay](./events-and-sessions#sessions-and-replay). |
 
 A session names at most 16 MCP servers. More are answered 400 with `details.max_mcp_servers`.
 
@@ -205,8 +205,8 @@ before these rules, so a request without it still gets 401.
 The `auth_token` you give must be non-empty visible ASCII without spaces, or the server does not start. A request
 carries exactly one `Authorization: Bearer <token>` header; a second one is answered 401.
 
-`serve_http` serves at most 256 connections at once; one more is answered 503 (`invalid_request`) and closed. At most 224
-of them can be event streams, so short requests such as a cancel always have room; one more stream is answered 503 too. A client must read a whole
+`serve_http` serves at most `max_connections` at once, 256 by default; one more is answered 503 (`invalid_request`) and
+closed. All but an eighth of them (224 of 256) can be event streams, so short requests such as a cancel always have room; one more stream is answered 503 too. A client must read a whole
 response within 30 seconds, and each event of a stream within 30 seconds; a client that reads too slowly is disconnected.
 A refusal sent before the request was read whole is delivered before the connection closes.
 

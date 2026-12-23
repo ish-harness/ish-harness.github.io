@@ -33,11 +33,13 @@ session produce one continuous series.
 | usage and cost | One `usage` event per billed model call: replies, compaction summaries and billed attempts that failed. Their sum is the run's own usage; a subagent reports its usage in its own events. |
 | `permission_requested`, `permission_resolved` | A tool call is waiting for an answer, and how it was answered. |
 | `mode_changed` | The session's mode changed. |
+| `config_changed` | A config option of the session changed. |
 | available commands | Slash commands the session offers. |
 | `background_job_started`, `background_job_ended` | A [background job](../coding/shell-and-jobs#background-jobs) started or ended (job id, pid, command, exit code, signal). |
 | `compaction` | The history was [compacted](../context/conversation-compaction). |
 | `stream_retry` | A model reply was [retried](../integrations/retries-and-timeouts); chunks of the failed attempt are superseded. |
 | `warning` | A code and message, for example `thinking_skipped`, `thinking_dropped`, `temperature_dropped`, `usage_missing`, `supervisor_fallback`, `small_window`. |
+| `error` | The turn failed, or an MCP server or one of its tools could not be used, with a code and a message. |
 | `turn_end` | The turn ended with a stop reason. |
 | `session_closed` | The last event of a closed session, with the reason: `closed`, `deleted`, `idle` (unused for too long on an HTTP server), `server_closed` (its HTTP server stopped) or `store_failed` (the session store refused an event). |
 
@@ -183,7 +185,7 @@ public final class EventsOfAPrompt {
 | :--- | :--- |
 | `end_turn` | The model finished. |
 | `empty_final` | The model's reply was empty twice in a row. |
-| `max_turns` | A cap you set was reached. |
+| `max_turns` | The turn cap was reached: the one you set, or the default of 20. The [`coding` preset](../coding/preset) has no default cap. |
 | `length_error` | The provider kept rejecting the reply limit. |
 | `refusal` | The provider refused (content filter, a refusal item or `SAFETY`). |
 | `cancelled` | You cancelled the turn. |
@@ -204,11 +206,20 @@ background jobs. A process can hold several at once, and they are isolated: an "
 another.
 
 Every event of a session is appended to a log in the session store (SQLite). The log lives at the agent's `persistence`
-location when you set one, otherwise in `<platform data dir>/ish/sessions.db`, and for `ish code` in its config folder.
+location when you set one, otherwise in `<platform data dir>/ish/sessions.db`, also for `ish code`, or in the folder given with
+`--config-dir`.
 The store holds prompts and tool results, so on Unix ish makes the database and its `-wal` and `-shm` files readable by
 their owner only (0600, an existing file is tightened) and creates a missing folder for it with mode 0700; a folder that
 already exists keeps its mode. When ish cannot make the files private, the store still opens and the session reports the
 warning `store_not_private`.
+
+**A stored session stays until you delete it.** ish never deletes one on its own, however old it is, so the store grows
+with every session. Closing a session, also with `DELETE /api/sessions/{id}` or because it was idle, keeps its log.
+
+To delete one session, send [`session/delete`](../integrations/protocols/acp#what-is-supported) over ACP to an agent that
+uses the same store. The SDK classes and the HTTP API have no call for it. To remove all sessions at once, stop every
+process that uses the store and delete the database file with its `-wal` and `-shm` files. When the store is the agent's
+`persistence` database, that also removes everything else kept there.
 
 **One host at a time.** A session is open in one agent, server or process at a time. Opening it in a second one fails with
 `invalid_request`; `details.session_id` and `details.owner_pid` say which process holds it. Close it there first. The
