@@ -237,7 +237,8 @@ catalogue (`crates/ish-core/schemas/error-codes.json`) also has a typed error
 class in the `errors` namespace, so you can catch an approval interrupt or a
 budget stop directly. A typed error's `details` member holds its typed details;
 for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
-and `source_data`.
+`source_data`, `inherited_source_data` and `spent` (what the paused run had used
+of its budgets).
 
 | SDK | Base error | Typed error for `approval_required` |
 | --- | --- | --- |
@@ -263,7 +264,7 @@ result before resuming.
 | Type | Key fields shared across SDKs |
 | --- | --- |
 | `AgentRunResponse` (top level) | `trace_id`, `content`, `history`, `tool_calls_count`, `duration_ms`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_cost_usd`, `cost_is_estimate`, `cost_estimate_complete`, `model_usages`, `data`, `stop_reason`, `background_jobs`, `warnings`, `verification` |
-| `StreamEvent` (top level) | an event with `event_type` (`token`, `tool_call`, `observation`, `done`), `data`, `trace_id`, `sequence`, `event_id`, and `attempt` (on `token` and `reasoning` chunks: the reply attempt they belong to, 1 for the first) |
+| `StreamEvent` (top level) | an event with `event_type` (such as `token`, `reasoning`, `tool_call`, `tool_end`, `observation`, `stream_retry`, `warning` and `done`), `data`, `trace_id`, `sequence`, `event_id`, and `attempt` (on `token` and `reasoning` chunks: the reply attempt they belong to, 1 for the first) |
 | `types.ChatMessage` | `role` (`user`, `assistant`, `system`, `tool`), `content` (a list of content parts: `TextPart`, `ImagePart`, `ReasoningPart`), `tool_calls`, `tool_call_id`, `name` |
 | `types.ToolCall` | `id`, `name`, `arguments` |
 | `types.ModelResponse` | `content`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `model` |
@@ -276,6 +277,8 @@ result before resuming.
 | Human approval interrupt | `errors.ApprovalRequiredError` | `Error::ApprovalRequired` | `*errors.ApprovalRequiredError` (code `approval_required`) | `ApprovalRequiredError` |
 | Workflow step approval | `pending_approval` result with `snapshot_id`, or `errors.ApprovalRequiredError` with `raise_on_pending_approval` | `pending_approval` result, or `Error::ApprovalRequired` with `raise_on_pending_approval` | `pending_approval` result, or `*errors.ApprovalRequiredError` with `RaiseOnPendingApproval` set | `pending_approval` result, or `ApprovalRequiredError` with `raiseOnPendingApproval` / `withRaiseOnPendingApproval` |
 | Budget stop | `errors.BudgetExceededError` | `Error::BudgetExceeded` | `*errors.BudgetExceededError` | `BudgetExceededError` |
+| No API key for the provider | `errors.AuthRequiredError` (`details.variables` names the environment variables) | `Error::AuthRequired` | `*errors.AuthRequiredError` | `AuthRequiredError` |
+| Request too large for the model's window, also after compaction | `errors.ContextOverflowError` | `Error::ContextOverflow` | `*errors.ContextOverflowError` | `ContextOverflowError` |
 | Policy denial | `errors.DataPlanePolicyViolationError` | `Error::DataPlanePolicyViolation` | `*errors.DataPlanePolicyViolationError` | `DataPlanePolicyViolationError` |
 | Background job that could not be ended | `errors.JobNotEndedError` | `Error::JobNotEnded` | `*errors.JobNotEndedError` | `JobNotEndedError` |
 | Host model function's stream chunk refused | `errors.ChunkRefusedError` | `Error::ChunkRefused` | `*errors.ChunkRefusedError` | `ChunkRefusedError` |

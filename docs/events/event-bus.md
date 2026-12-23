@@ -436,16 +436,16 @@ Use a mailbox when producers need explicit queue and payload limits or must coor
 | `max_message_bytes` | `1024 * 1024` (`1 MiB`) | Per-message payload byte cap; a larger `send` fails with a message-size error |
 | `max_tenant_backlog_bytes` | `50 * 1024 * 1024` (`50 MiB`) | Aggregate backlog across all mailboxes sharing a `tenant_id` |
 
-`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`.
+`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`; as strings, `drop_oldest`, `drop_newest`, `reject`, or `block`. It applies only to an in-memory mailbox and is refused together with a `path`: a mailbox with a `path` keeps every message, and a `send` to a full one fails with a queue-full error.
 
-Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option:
+Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option (as strings, `best_effort_telemetry`, the default, `ordinary_notifications`, `workflow_state_transitions` and `durable_mailbox_messages`):
 
 | `MessageClass` | Telemetry tag | Overflow behavior |
 | :--- | :--- | :--- |
 | **`BestEffortTelemetry`** | `"telemetry"` | On `DropOldest`: pops the oldest message and records a delivery gap. On `DropNewest`: assigns a monotonic sequence, records a delivery gap, and returns the sequence. On `Reject` / `Block`: the `send` fails with a queue-full error. Adjacent drops on the same topic coalesce into one gap (`first_missing_sequence`, `last_missing_sequence`, `gap_count`), which `drain_delivery_gaps` returns. |
 | **`OrdinaryNotifications`** | `"notification"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a queue-full error. |
 | **`WorkflowStateTransitions`** | `"workflow"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a workflow-transition-rejected error. |
-| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** by an in-memory `Mailbox` (one without a `path`), before a sequence is assigned, with a durable-persistence-required error. Send these through a `Mailbox` built with a `path`. |
+| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** by an in-memory `Mailbox` (one without a `path`), before a sequence is assigned, with a durable-persistence-required error. Send these through a `Mailbox` built with a `path`, which takes no other class; leave `message_class` unset there. |
 
 `send(topic, payload)` returns the message sequence number, `pop()` returns
 the next message or nothing when the queue is empty, and `stats()` reports the
@@ -539,8 +539,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var mailbox = new Mailbox(maxQueueMessages: 100, overflowPolicy: "Reject");
-mailbox.Send("build.api", new { step = "lint" }, messageClass: "OrdinaryNotifications");
+using var mailbox = new Mailbox(maxQueueMessages: 100, overflowPolicy: "reject");
+mailbox.Send("build.api", new { step = "lint" }, messageClass: "ordinary_notifications");
 var message = mailbox.Pop();
 Console.WriteLine($"{message?.Topic} {message?.Payload}");
 ```
@@ -570,6 +570,8 @@ try (var mailbox = new Mailbox(new MailboxOptions().withMaxQueueMessages(100).wi
 
 A `Mailbox` built with a `path` stores messages and delivery claims in SQLite. A worker claims a message for a limited period (the `lease_seconds` option of `claim`) and acknowledges it with `ack(seq, lease_token)` after processing:
 
+- The `path` follows the [rules for a database file](../persistence/sqlite-wal#choose-the-database-file).
+- All `Mailbox` values of one process on the same file share one byte count, so `max_queue_bytes` bounds the file and not each value.
 - Message enqueue validates configured size and backlog limits before accepting a message.
 - If a worker stops responding, its lease expires and another worker can claim the message.
 - An expired worker cannot acknowledge a message after another worker has claimed it.

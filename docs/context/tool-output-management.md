@@ -54,6 +54,10 @@ Where the files go, and how long they stay:
 | `ish code` with `--db PATH` | `<PATH>.tool-output` | Yes |
 | `ish code` without `--db` | A folder under the per-user folder | Removed on exit |
 
+When a process ends without closing its sandbox, a later ish process of the same user removes the folder, once no
+process and no background job uses it. Folders of 0.2.0 are removed when they are older than 24 hours. The folder of a
+stored session is not removed this way; it goes when the session is deleted.
+
 Files kept beside a log folder or a trajectory follow your umask; the others are readable by their owner only.
 
 Characters here are Unicode scalar values of the view the model gets: the raw bytes decoded as UTF-8 with invalid bytes
@@ -285,6 +289,6 @@ public final class BigReport {
 
 ## Your own tools
 
-A host tool you write returns a string. The same cap applies to what the model sees of it. Output that is already small
-is untouched, and a short run never changes: a request is byte-identical whether or not the cap exists below its
-threshold.
+The cap covers ish's own sandbox tools and [MCP tools](../integrations/protocols/mcp). The result of a tool you write
+yourself reaches the model whole, whatever its length. Keep it short, or write the whole of it to a file and return its
+path.

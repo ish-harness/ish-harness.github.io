@@ -260,7 +260,7 @@ flowchart LR
 
 ### What is shared
 
-A child receives only the tools and context configured for it. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
+A child that Rust runs can use the parent tools named in its `tools`. Without `tools` it gets every parent tool except `task`; an empty list gives it none. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
 
 A child that Rust runs and that stops early is a failed `task` call, not an empty answer. The parent is told why: the child reached its turn limit, its reply was cut off at the length limit, or it ended with an empty reply.
 
@@ -288,7 +288,8 @@ SDK: a nested run whose agent name is already in the chain fails with
 `subagent_cycle`, and one that reaches the depth limit fails with
 `subagent_depth_exceeded`. Through `usage_scope` the nested run's tokens and
 cost are added to the parent run's totals, and the parent's `max_total_tokens`
-and `max_cost_usd` bound it.
+and `max_cost_usd` bound it. The depth limit is the agent's `max_depth`, 3 by default. A nested
+run that sets its own `max_depth` uses that one.
 
 ## Isolated child subagents
 
@@ -326,6 +327,16 @@ then that run's usage is counted for the job, and, until the run that launched
 the job returns, added to that run's totals and bounded by its budgets. The
 job's `usage` (on the value `get(job_id)` returns) has `total`, everything the
 job has used, and `in_launching_run`, the part counted in the launching run.
+
+A job that a run launches is a child of that run, like a subagent: the same
+depth limit and cycle rule apply. A launch that would close a cycle is refused
+before a job exists, and it ends the run with `subagent_cycle`. The depth limit
+is checked later, by the agent run that receives the job's `delegation`: the job
+exists, and that run fails with `subagent_depth_exceeded`. A job your
+application launches outside any run starts at depth 0.
+
+`db_path` takes a path, a path that starts with `~`, or a `file:` URI. See the
+[rules for a database file](../persistence/sqlite-wal#choose-the-database-file).
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

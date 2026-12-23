@@ -134,7 +134,8 @@ reverse proxy to expose it beyond the local machine.
 
 ## Run a headless Rust task
 
-The separate `ish-cli` crate installs the `ish` command for one-shot tasks. It
+The separate `ish-cli` crate installs the `ish` command. `ish run` runs one task;
+[`ish code`](../ish-code) is the coding agent in the same binary. The crate
 is distinct from the SDK crate and from `ish-server`, which runs the Control
 Plane service.
 
@@ -148,9 +149,9 @@ cargo run --release -p ish-cli --bin ish -- run \
 ```
 
 - **Task input:** Pass `--task "..."`, `--task-file PATH`, or `--task-file -` (standard input).
-- **Model and endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or pair it with `AZURE_AI_API_KEY` for Azure-compatible deployments.
+- **Model and endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or `AZURE_AI_ENDPOINT` with `AZURE_AI_KEY` for Azure-compatible deployments.
 - **Modes:**
-  - `readonly` *(default)*: Mounts read-only workspace tools.
+  - `readonly` *(default)*: Mounts only the `read`, `grep` and `glob` tools.
   - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory. The shell still has host filesystem access; use a container or VM for OS-level isolation.
 - **Scope:** Runs one task and prints the final response, with no interactive approval mode. Use the Rust SDK when you need custom loops, tools, streaming, approval callbacks, or persistence.
 

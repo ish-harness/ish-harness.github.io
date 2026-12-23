@@ -180,7 +180,7 @@ plain values built from their members with no client to open, positional
 required members and named optional ones, bare results, a blocking and an async
 form where a call can wait, and Rust's own error in every failure.
 The Python, TypeScript, Go, C#, and Java SDKs call the core through one stable C
-ABI (4.0); the Rust SDK links it in process. Each SDK bridges host callbacks,
+ABI (6.0); the Rust SDK links it in process. Each SDK bridges host callbacks,
 transports, and resource lifetimes.
 
 Large tool results and shared working data can stay in runtime storage

@@ -19,7 +19,7 @@ ish code serve-acp --workspace . --model my-model
 ```
 
 `--mode auto`, `--mode ask` or `--mode readonly` sets the mode every new session starts in; the default is `auto`. The
-editor can change a session's mode later. With any other value the server does not start and exits with status 1.
+editor can change a session's mode later. With any other value the server does not start and exits with status 2.
 
 It is the same ACP server every SDK exposes as `agent.serve_acp()`, not a separate loop: protocol version 1, a
 `session/prompt` turn that streams `session/update` messages while it runs, `session/cancel` that stops only the
@@ -27,6 +27,9 @@ running turn, permission requests during a turn, modes, session load with replay
 `session/delete`. See
 [ACP](../integrations/protocols/acp) for the protocol mapping and [events and sessions](../ui/events-and-sessions)
 for the event model behind it.
+
+Sessions stay in the store, which grows until the editor deletes them with `session/delete`; closing one keeps it. See
+[sessions and replay](../ui/events-and-sessions#sessions-and-replay).
 
 What the editor can lend `ish code` when it advertises the capability in `initialize`:
 

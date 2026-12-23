@@ -18,7 +18,7 @@ the same public surface and behavior: plain values built from their members
 (`Agent`, `Tool`, `Context`, `Sandbox` and the rest) with no client to open,
 required members as positional arguments and optional ones as named arguments,
 bare results, a blocking form and an async form where the call can wait, and
-Rust's own error code and message in every failure. The five non-Rust SDKs call the stable C ABI 4.0
+Rust's own error code and message in every failure. The five non-Rust SDKs call the stable C ABI 6.0
 (`sdks/c/include/ish.h`): Python loads it with `ctypes`, TypeScript with a
 Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 & Memory API. The Rust SDK links `ish-core` in process.

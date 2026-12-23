@@ -226,7 +226,9 @@ option in the other SDKs (`RunWith` in Go, `run_with` in Rust; see the
 
 A history must pair its tool calls and results. After an assistant message with tool calls comes one tool message per
 call, in the order of the calls. Anything else fails before the first model request with `invalid_argument`;
-`details.kind` is `invalid_history`, and the message says which call is wrong.
+`details.kind` is `invalid_history`, and the message says which call is wrong. The same holds for the history of a
+checkpoint and for one that a before-model hook returns. An assistant message with tool calls may have `content: null`,
+which means no text; any other message may not.
 
 The `history` of a cancelled run can be passed on as it is. A call that finished keeps its real result. A call that did
 not has this one: "The call was cancelled before it finished: it may not have run, or may have run in part. Check its
@@ -235,9 +237,9 @@ effects before you rely on them."
 ### Images in a prompt
 
 A prompt can carry images through [`prompt_parts`](../ui/events-and-sessions#controls) of a session or an ACP image
-block. They are scaled to the model's limits before they are sent. An image that cannot be decoded fails the turn before
-any model request, with a message that starts with "Invalid image in prompt part" and the part's position, counted from 0.
-The session can take the next prompt.
+block. They are scaled to the model's limits before they are sent. A prompt with an image that cannot be decoded is refused with
+`invalid_argument`: `details.kind` is `invalid_image` and `details.index` is the part's position, counted from 0. No turn
+starts and nothing is stored, and the session can take the next prompt.
 [Guardrails](../interceptors/guardrails) check the text of a prompt, not its images.
 
 ## How the agent loop works
@@ -246,8 +248,8 @@ Before the first model call, the runtime validates the agent and applies input
 checks. If configured, it also loads prior session history. Each turn then asks
 the model for an answer or tool call. Tool calls pass through permissions and
 guardrails before execution, and their results become input for the next turn.
-The runtime can batch eligible independent read-only tools; other calls run in
-order. Advanced options such as speculative prefetch and compaction are described
+The runtime can run independent calls at the same time; other
+calls run in order. Advanced options such as speculative prefetch and compaction are described
 below.
 
 ```mermaid
@@ -264,7 +266,12 @@ flowchart LR
 
 ### How independent tools run
 
-When a model requests multiple independent, read-only tools in one turn, the runtime may run them concurrently. Calls that can write data, require approval, or pass through configured policy hooks remain ordered so checks happen consistently.
+When a model requests several tools in one turn, the runtime may run them concurrently, at most 32 at a time. These calls can run together:
+
+- calls of read-only tools that are parallel-safe;
+- calls of parallel-safe tools that have a `path` argument, also when they write, as long as no writing call shares its path, or a parent folder of it, with another one.
+
+Any other call waits for the calls before it, and the calls after it wait for it. All calls of the turn run in order when one of them requires approval, returns its result directly, uses a tool that can unfold a list, or takes a `$SOURCE_DATA` reference or a secret marker. They also run in order when the agent has a secret masker, a data-plane policy or access control, or lifecycle hooks.
 
 The runtime can also prefetch likely read-only work when you configure a draft model. Prefetch uses the run’s token and cost budgets. Context compaction can archive older turns before the model’s context window fills; the agent can retrieve those turns when needed.
 
@@ -281,7 +288,7 @@ single run as a per-run option.
 | `compaction` and `compaction_ceiling` | Turns compaction off, or compacts earlier at a fixed ceiling |
 | `tool_toggles` | Turns on the built-in tools the [`coding` preset](../coding/preset) leaves off |
 
-Large tool results are always capped and stored whole; see [the output cap](../context/tool-output-management).
+Large results of sandbox and MCP tools are capped and stored whole; a tool of your own is not capped. See [the output cap](../context/tool-output-management).
 
 See the [API reference](../api-reference/agent) for the run, stream, and
 per-run options.
@@ -449,8 +456,38 @@ no rate provenance ends the run with `model_usage_error` rather than being
 counted as free. Resuming such a run from its checkpoint fails with the same
 error.
 
-The cost of a cancelled model call is not known. When calls of the run have
-prices, `cost_estimate_complete` is then false.
+When a run is cancelled during a model call, the failed attempts before the
+cancel count if the provider reported them. The cost of an attempt that was still
+under way is not known: when calls of the run have prices,
+`cost_estimate_complete` is then false.
+
+### Error codes of a failed run
+
+The `code` of the error says what failed:
+
+| Code | What failed |
+| --- | --- |
+| `model_failure` | A model call, summary calls included |
+| `context_overflow` | The request does not fit the model's context window, even after a [compaction](../context/conversation-compaction) |
+| `auth_required` | The provider's API key is missing; `details.variables` names the environment variables that can hold it |
+| `invalid_argument` | An option or the history; no model request was made for it |
+| `budget_exceeded` | `max_total_tokens` or `max_cost_usd` was reached and `on_budget_exceeded` is `raise` (the default, `summarize_and_exit`, ends the run with a result) |
+| `model_usage_error` | The cost of a call is unknown or not valid, for example a call without a price under `max_cost_usd` |
+| `guardrail_violation` | A guardrail refused a prompt, call, result or answer |
+| `guardrail_configuration`, `cost_configuration`, `structured_output_configuration` | The settings for guardrails, cost or the output schema are not valid |
+| `structured_output_invalid` | The answer never matched the schema, repairs included |
+| `approval_required` | Nothing: the run waits for an [approval](../persistence/state-snapshots) |
+| `host_callback_failed` | One of your own functions, such as a tool when `tool_errors` is `raise`, and no other code fits |
+| `tool_dispatch_error` | A call could not be made, for example one that would unfold into more than `max_unfolded_calls` calls |
+| `lifecycle_hook_failed` | One of your lifecycle hooks |
+| `data_plane_policy_violation` | A data-plane policy refused something, or could not be applied |
+| `security_policy_violation` | A call holds a `[SECRET:…]` marker that may not be used there |
+| `host_handle_access_denied` | Your access control denied a handle to a tool |
+| `source_register_missing`, `source_register_ambiguous_local`, `source_register_ambiguous_inherited`, `source_register_policy_error`, `missing_handle`, `ambiguity` | A `$SOURCE_DATA` reference or a handle in a call names nothing, or more than one thing, or was refused |
+| `checkpoint_error`, `session_history` | A checkpoint or the stored session messages could not be saved or read |
+| `subagent_cycle`, `subagent_depth_exceeded` | A [delegation](./subagents#host-subagents-and-delegation) broke the cycle or depth rule |
+
+A failed turn of a session has the same `code` and `details` in its `error` event.
 
 Durable runner checkpoints bind the saved run to a fingerprint of its tools,
 instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to
@@ -487,7 +524,8 @@ fails with Rust's `async_handler_in_sync_call` error.
 
 To run an agent on a remote ISH server, build a `RemoteAgent` with the server's
 `url` (and optionally `api_key` and `timeout`) and call `run(prompt)`. It
-returns the remote run's result.
+returns the remote run's result. A response over 8 MiB is an error. The error of a
+failed response quotes at most the first 512 bytes of its body.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -576,8 +614,8 @@ System.out.println(remote.run("Where is order A-104?"));
 
 For coding tasks, compose the workspace tools, context, skills, memory,
 planning, policy gates, and subagents that `Agent` accepts as members. The
-[`coding` preset](../coding/preset) gives an agent the same prompt and tools as
-the [`ish code`](../ish-code) command-line application.
+[`coding` preset](../coding/preset#in-an-sdk) removes the default turn cap; the
+tools come from the sandbox, and the prompt is your own `instructions`.
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 

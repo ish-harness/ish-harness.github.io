@@ -337,7 +337,9 @@ Before a tool runs, the runtime checks its arguments against the declared schema
 
 A model can set only the parameters a tool declares. For a tool backed by a Rust operation (the sandbox, web, skill, memory, context and plan tools, and your own tools with an `operation`), any other argument is refused with an error that lists the tool's parameters, so the model can correct the call. Settings for the host, such as `allow_private_hosts` of `fetch_page`, come only from your code: put them in the tool's `base_payload`. A tool of your own with an `operation` must declare its parameters.
 
-Tools that read without changing state may run concurrently when a model requests them together. Tools that write, need approval, or rely on ordered checks run in sequence. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
+Models often write a common variant of a parameter's name, such as `file_path` for `path` or `cmd` for `command`. ish rewrites it to the declared name. ish's own tools and your tools with an `operation` accept many variants, your tools with a function and MCP tools only those of `path`, `command`, `old_string`, `new_string`, `content` and `cwd`. When a call of a tool with an `operation` gives a parameter under two names, the values must be the same; otherwise the call is refused. A tool with a function, or an MCP tool, receives both arguments as the model sent them.
+
+Tools that read without changing state may run concurrently when a model requests them together. Tools that need approval or rely on ordered checks run in sequence, and so do tools that write, except parallel-safe ones whose calls have different `path` arguments. See [How independent tools run](./agents#how-independent-tools-run). At most 32 calls of one reply run at the same time. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
 
 Every call has an id that is unique in the run. The provider's id is kept when it is new; a call with no id, or with an id an earlier call already used, gets a generated one: `call_` followed by 24 hexadecimal digits.
 
@@ -345,13 +347,13 @@ Every call has an id that is unique in the run. The provider's id is kept when i
 
 | Behavior | Tool option | Use it for |
 | --- | --- | --- |
-| Read-only | `read_only` | Looking up data without changing it |
-| Parallel-safe | `parallel_safe` | Independent reads that can run together |
+| Read-only | `read_only` | Looking up data without changing it. The default is true, unless `mutates` is true |
+| Parallel-safe | `parallel_safe` | Independent calls that can run together. The default is the value of `read_only` |
 | Approval required | `requires_approval` | Actions that need a person to confirm |
 | Skill-gated | skill configuration | Tools that should appear only for an active skill |
 | Direct return | `return_direct` | A tool whose result should end the agent turn |
 
-Declare the input schema and side effects honestly. The runtime uses those declarations to decide which tools to expose and whether they may run concurrently. See the [API reference](../api-reference/primitives) for every tool option.
+Declare the input schema and side effects honestly. Set `read_only` to false for a tool that changes something: without it, the runtime takes the tool as read-only and may run its calls together. The runtime uses those declarations to decide which tools to expose and whether they may run concurrently. See the [API reference](../api-reference/primitives) for every tool option.
 
 ## Tool errors, staged results
 

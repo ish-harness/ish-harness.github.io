@@ -23,8 +23,13 @@ off by a total deadline.
 All three are seconds (a number with fractions) on the model configuration. A reply may take as long as it likes while
 chunks keep arriving. The earlier fixed 120-second deadline is gone.
 
-You can still set a total deadline with `timeout` on the model configuration. It limits each attempt. When it passes, the
-call ends with `request exceeded the configured deadline of N s` and is not retried.
+You can still set a total deadline with `timeout` on the model configuration. It is one limit for the whole call: every
+attempt, the waits between attempts and the reply. When it passes, the call ends with
+`request exceeded the configured deadline of N s` and is not retried. A retry whose wait would end after the deadline is
+not started.
+
+In a [cascade](./models#provider-architecture), set these options on each entry of `providers`. Options next to
+`providers` are not used.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
@@ -33,7 +38,8 @@ call ends with `request exceeded the configured deadline of N s` and is not retr
 from ish import Agent, ModelConfig, ProviderKind
 
 config = ModelConfig(
-    providers=[{"provider": ProviderKind.OPENAI_CHAT, "model": "gpt-4o-mini"}],
+    provider=ProviderKind.OPENAI_CHAT,
+    name="gpt-4o-mini",
     connect_timeout=10.0,
     headers_timeout=120.0,
     idle_timeout=600.0,
@@ -49,7 +55,8 @@ print(agent.run("Say hello.").content)
 import { Agent, ModelConfig, ProviderKind } from "ish-harness";
 
 const config: ModelConfig = {
-  providers: [{ provider: ProviderKind.OPENAI_CHAT, model: "gpt-4o-mini" }],
+  provider: ProviderKind.OPENAI_CHAT,
+  name: "gpt-4o-mini",
   connect_timeout: 10.0,
   headers_timeout: 120.0,
   idle_timeout: 600.0,
@@ -63,12 +70,12 @@ console.log(agent.run("Say hello.").content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::types::ModelProvider;
 use ish_harness::{Agent, ModelConfig, ProviderKind};
 
 fn main() -> Result<(), Error> {
     let config = ModelConfig::new()
-        .providers([ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini")])
+        .provider(ProviderKind::OPENAI_CHAT)
+        .name("gpt-4o-mini")
         .connect_timeout(10.0)
         .headers_timeout(120.0)
         .idle_timeout(600.0);
@@ -88,16 +95,14 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
-	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func main() {
 	agent := ish.Agent{
 		Name: new("assistant"),
 		ModelConfig: &ish.ModelConfig{
-			Providers: new([]types.ModelProvider{
-				{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini"},
-			}),
+			Provider:       new(ish.ProviderKindOpenaiChat),
+			Name:           new("gpt-4o-mini"),
 			ConnectTimeout: new(10.0),
 			HeadersTimeout: new(120.0),
 			IdleTimeout:    new(600.0),
@@ -122,7 +127,8 @@ var agent = new Agent
     Name = "assistant",
     ModelConfig = new ModelConfig
     {
-        Providers = [new() { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini" }],
+        Provider = ProviderKind.OpenaiChat,
+        Name = "gpt-4o-mini",
         ConnectTimeout = 10.0,
         HeadersTimeout = 120.0,
         IdleTimeout = 600.0,
@@ -137,10 +143,10 @@ Console.WriteLine(agent.Run("Say hello.").Content);
 ```java
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
-import java.util.List;
 
 var config = new ModelConfig()
-    .withProviders(List.of(new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini")))
+    .withProvider(ProviderKind.OPENAI_CHAT)
+    .withName("gpt-4o-mini")
     .withConnectTimeout(10.0)
     .withHeadersTimeout(120.0)
     .withIdleTimeout(600.0);
@@ -153,13 +159,16 @@ System.out.println(agent.run("Say hello.").getContent());
 
 ## Retries
 
-A request is retried up to **5 times** when the provider answers 429 or any 5xx status (599 included), and when a stream
-breaks. The waits are 1, 2, 4, 8 and 16 seconds, plus up to 25% jitter. A `Retry-After` header is honoured, in seconds
-or as an HTTP date, and capped at 60 seconds.
+A request is retried up to **5 times** (`retry_attempts`, 0 to 10; a larger value counts as 10) when the provider answers 429 or a 5xx status, when the connection fails, and when
+a stream breaks. 501 and 505 are not retried, because the same request would get the same answer. The waits are 1, 2, 4, 8
+and 16 seconds, plus up to 25% jitter. A `Retry-After` header is honoured, in seconds or as an HTTP date. When it asks for
+a longer wait than `retry_backoff_max` (60 seconds by default), the call ends with an error that names the wait. A call
+with a `timeout` waits as long as asked when the deadline leaves the time.
 
 A **broken stream** is one that ends without its terminal event (`[DONE]` or a `finish_reason` on Chat Completions,
 `message_stop` on Anthropic, `response.completed` or `response.incomplete` on Responses, `finishReason` on Gemini), or
-that is idle longer than the idle limit. ish discards every partial fragment of that reply and asks again. A reply whose
+that is idle longer than the idle limit. A Chat Completions reply that ends with `[DONE]` and no `finish_reason` is kept when
+every tool call in it is complete; with a cut-off call it counts as broken, and the call never runs. ish discards every partial fragment of that reply and asks again. A reply whose
 terminal event has arrived is finished: an error or a dropped connection after it does not make ish ask again. This is safe
 because no tool runs from a reply until the reply is complete, so a retry can cost tokens but never repeat an action.
 
@@ -169,6 +178,10 @@ You can see it happen:
   `stream_retry` event comes before the new attempt's chunks and carries that attempt's number, so the first retry is
   `attempt` 2 (it also carries the `reason`, the HTTP `status` when there is one, and the wait in `delay_ms`).
 - The usage of every attempt that reports usage, a failed one included, is added to the run's totals.
+- When you call a model directly and read its text as it streams (`Model.generate` with a chunk function), a stream that
+  breaks after some text ends the call with an error instead of repeating the text.
+- In a [cascade](./models#provider-architecture), a provider whose stream breaks after some text is asked again before the
+  next provider is tried, and the result is one complete reply.
 - Text already streamed is not taken back silently: a client that shows the stream will show the failed attempt's text,
   then the retried reply. Over ACP, which cannot retract a chunk, the retry arrives as an `_ish/session_event`
   notification. The stored history and the final result hold only the final attempt.
@@ -186,9 +199,14 @@ the limit is unknown, none is sent, except on Anthropic, which requires one (8,1
 continued, and tool calls from a cut reply never run.
 
 Some providers answer 400 for a length problem. ish retries once with the limit halved and then ends with stop reason
-`length_error`. A 400 that names `max_completion_tokens` is retried once with `max_tokens`, and a 400 for
-`stream_options` once without it; the endpoint's choice is kept for the rest of the run. A context-overflow 400 starts
-[compaction](../context/conversation-compaction).
+`length_error`. A context-overflow 400 starts [compaction](../context/conversation-compaction). When the
+prompt was still below the size at which ish compacts, ish first sends the request once more with a smaller reply limit.
+
+## Optional fields an endpoint refuses
+
+When a provider answers 400 or 422 because it does not know an optional field, ish sends the request once more without it:
+`stream_options`, `parallel_tool_calls`, `thinking.display`, or the request for encrypted reasoning. A refused
+`max_completion_tokens` becomes `max_tokens`. The endpoint's choice is kept for the rest of the run.
 
 ## Messy replies are not the end of a run
 
@@ -199,5 +217,6 @@ the model's earlier reasoning is not dropped by a trailing user message.
 
 ## The stuck guard
 
-If the same call (tool, arguments and a hash of the result) occurs three times in a row, the model gets one nudge for it.
+If the same call (tool, arguments and a hash of the result) occurs three times in a row, the model gets one nudge for it
+(`circuit_breaker_threshold` changes the number).
 The guard never stops the run, and repeating a test command after an edit is not a repeat because its result changes.

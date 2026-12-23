@@ -25,8 +25,9 @@ inside custom application code.
 
 ## Path permissions (`Permissions`)
 
-`Permissions` is built from a `default_mode` and an ordered list of
-`PermissionRule` items (`paths`, `operations`, `mode`).
+`Permissions` is built from a `default_mode`, an ordered list of
+`PermissionRule` items (`paths`, `operations`, `mode`) and, for path rules, the
+workspace folder `root_dir`.
 `check(path, operation=...)` answers whether an operation on a path is allowed
 and why; `check_file_tool(tool_name, path)` and
 `check_tool_call(tool_name, input_payload)` return the decision for a named
@@ -48,6 +49,39 @@ and path. They map each built-in tool to the operation a rule names:
 Any other tool is checked as an operation with the tool's own name. A rule for
 that name or for `*` decides it, else the default mode, so with the default mode
 `deny` a tool of your own needs a rule that allows it.
+
+### How a path is matched
+
+Rules are tried in order. The first one that names the operation and matches the
+path decides; when none does, `default_mode` decides. A pattern also matches
+everything under it and every path that starts with it: `secret` matches
+`secret/a.txt` and also `secretary.txt`. On Windows and macOS a deny rule ignores
+letter case.
+
+A path is compared after `.` and `..` are resolved. Give `Permissions` the
+workspace folder as `root_dir`: every path in the workspace is then compared
+relative to it, whether a call writes it relative, absolute or through a link.
+Without `root_dir`, an absolute path is denied when a relative deny rule matches
+it from any of its folders on. A path that leads above the workspace with `..` is
+always denied.
+
+The command of `bash` is matched as text, so the pattern `rm *` matches commands
+that start with `rm `. A path inside a command is not looked at; use a sandbox to
+keep commands away from files.
+
+### Rules and whole folders
+
+`grep`, `glob`, `ls` and `delete` act on a whole folder: the one the call names,
+the fixed start of a `glob` pattern, or the workspace. `check_tool_call` judges
+such a call by everything that may lie under the folder:
+
+- A deny rule that covers the folder, or anything that may lie under it, denies
+  the call. The call is refused as a whole, not run without the denied part. A
+  pattern that starts with a wildcard, such as `**/.env`, therefore denies every
+  folder search. A search of a folder the rule cannot reach still works. So does
+  a search of one named file, when `root_dir` is set: without it, ish cannot tell
+  a file from a folder.
+- An allow rule decides the call only when it covers the whole folder.
 
 ## Data-plane policy (`DataPolicy`)
 

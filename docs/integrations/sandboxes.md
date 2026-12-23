@@ -32,7 +32,7 @@ flowchart LR
 - **`Sandbox`**: Canonicalizes paths against the root directory to block `..` traversal. It exposes read, write, edit, delete, list, glob, grep, and bounded process methods. The process-sandbox mode defaults to 15 CPU seconds and 512 MiB unless overridden.
 - **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. In every SDK it is a `Sandbox` created with its `kernel_isolation` member set to true, whose `execute` method then runs each command under the backend. `Sandbox.kernel_isolation_backend()` names the backend the host provides, if any.
 - **WASI execution**: Runs WASI Preview 1 modules (WAT text or compiled `.wasm` bytes, passed as the language's byte type) inside Wasmtime with capability profiles (`Sandbox.assess_profile` / `assessProfile`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
-- **`Permissions`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
+- **`Permissions`**: Enforces glob-based `allow` / `deny` rules by operation (`read`, `write`, `execute`) and path, for you to check before a tool runs.
 
 ## Process environment and network access
 
@@ -276,7 +276,7 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(workspace).withK
 </TabItem>
 </Tabs>
 
-A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation, and so does the `execute` tool of an agent that has the sandbox as its `sandbox` member. That command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
+A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation. The `bash` tool of an agent that has the sandbox as its `sandbox` member does not run under it: `bash` runs on the host whatever `kernel_isolation` says. The `execute` command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
 
 ## 2. Workspace sandbox (`Sandbox`)
 
@@ -450,11 +450,11 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace")))
 </TabItem>
 </Tabs>
 
-An agent with the sandbox gets the tools `bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls` and `delete`; the methods above are the direct calls. On a sandbox created with `read_only`, a direct call that writes or runs a command fails with `permission_denied`, like the tools. `Sandbox.close` also deletes the sandbox's [stored full outputs](../context/tool-output-management).
+An agent with the sandbox gets the tools `bash`, `read`, `edit` and `write`, and its `tool_toggles` member adds `grep`, `glob`, `ls`, `delete` and `eval_code`; the methods above are the direct calls. On a sandbox created with `read_only`, the agent gets `read`, `grep` and `glob` only, and a direct call that writes or runs a command fails with `permission_denied`. `Sandbox.close` also deletes the sandbox's [stored full outputs](../context/tool-output-management).
 
 ## 3. Declarative Permission Rules (`Permissions`)
 
-Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals) and `default_mode`. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a tool name and a path (see [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools)).
+Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals), `default_mode` and the workspace folder `root_dir`, which paths are compared relative to. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a tool name and a path (see [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools)).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -606,4 +606,4 @@ try (var permissions = new Permissions(new PermissionsOptions()
 
 ## Shared deterministic expression evaluation
 
-`CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as a tool. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.
+`CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as the `eval_code` tool when its `tool_toggles` turn that on. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.

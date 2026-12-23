@@ -29,7 +29,8 @@ Reasoning survives the history you read back, compaction (for the turns kept ver
 message content it is a typed `reasoning` part next to the `text` and `image` parts.
 
 Self-hosted servers whose chat template decides what to keep can ask for all of it with the `preserve_thinking` model
-option; ish sends `chat_template_kwargs: {"preserve_thinking": true}` in the Chat Completions body.
+option; ish sends `chat_template_kwargs: {"preserve_thinking": true}` in the Chat Completions body. With
+any other provider the option is a configuration error.
 
 A provider that omits or rejects reasoning still works; nothing is required of it.
 
@@ -178,17 +179,19 @@ summaries and retries.
 | :--- | :--- |
 | Chat Completions | `reasoning_effort`, the string as you wrote it |
 | Responses | `reasoning.effort`, the string as you wrote it |
-| Gemini | `thinkingConfig`: `thinkingLevel` on models that have levels, otherwise a `thinkingBudget` of 4,096 (low), 16,384 (medium) or 32,768 (high) |
-| Anthropic | `thinking: {type: "enabled", budget_tokens}` with the same budgets |
+| Gemini | `thinkingConfig`: `thinkingLevel` on models that have levels, otherwise a `thinkingBudget` of 4,096 (low), 16,384 (medium) or 32,768 (high; at most 24,576 on the 2.5 Flash models) |
+| Anthropic | Adaptive thinking with `output_config.effort` on models that have it, otherwise `thinking: {type: "enabled", budget_tokens}` with the same budgets |
 
-For Gemini and Anthropic: `minimal` means `low`, and `xhigh` and `max` mean `high`. Any other value is a configuration
+For Gemini and Anthropic: `minimal` means `low`, and `xhigh` and `max` mean `high`. Anthropic models with adaptive
+thinking take `max` as it is, and `xhigh` where the model has that level. Any other value is a configuration
 error that names the accepted ones, raised before any request. Chat Completions and Responses pass any string through.
 `default` sends no effort field to any provider; so does leaving the setting unset.
 
-The budget never exceeds the reply limit minus 1,024. No thinking is sent for `none` or `off`, or when the reply limit is
-below 2,048; a `thinking_skipped` warning event says so. Summary calls for [compaction](../context/conversation-compaction)
-cap the budget at 4,096. Anthropic accepts no caller temperature other than 1 while thinking is on; a caller who sets
-one gets the provider's error.
+The budget never exceeds the reply limit minus 1,024. When the reply limit is below 2,048, no thinking is sent, and a
+`thinking_skipped` warning event says so. For Gemini and Anthropic, `none` and `off` turn thinking off where the model
+allows it. A model that always thinks gets its lowest level, except Gemini 2.5 Pro, which gets no thinking field and
+thinks by its own default. Summary calls for [compaction](../context/conversation-compaction)
+cap the budget at 4,096; models with levels or adaptive thinking get `low` there.
 
 ```sh
 ish code run --task-file ./task.md --provider-api anthropic --effort high
@@ -202,7 +205,8 @@ ish code run --task-file ./task.md --provider-api anthropic --effort extreme   #
 from ish import Agent, ModelConfig, ProviderKind
 
 config = ModelConfig(
-    providers=[{"provider": ProviderKind.OPENAI_CHAT, "model": "gpt-4o-mini"}],
+    provider=ProviderKind.OPENAI_CHAT,
+    name="gpt-4o-mini",
     reasoning_effort="high",
 )
 agent = Agent(name="thinker", model_config=config)
@@ -219,7 +223,8 @@ for warning in result.warnings:
 import { Agent, ModelConfig, ProviderKind } from "ish-harness";
 
 const config: ModelConfig = {
-  providers: [{ provider: ProviderKind.OPENAI_CHAT, model: "gpt-4o-mini" }],
+  provider: ProviderKind.OPENAI_CHAT,
+  name: "gpt-4o-mini",
   reasoning_effort: "high",
 };
 const agent = new Agent({ name: "thinker", model_config: config });
@@ -235,12 +240,12 @@ for (const warning of result.warnings) {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::types::ModelProvider;
 use ish_harness::{Agent, ModelConfig, ProviderKind};
 
 fn main() -> Result<(), Error> {
     let config = ModelConfig::new()
-        .providers([ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini")])
+        .provider(ProviderKind::OPENAI_CHAT)
+        .name("gpt-4o-mini")
         .reasoning_effort("high");
     let agent = Agent::new().name("thinker").model_config(config);
     let result = agent.run("Which is larger, 9.11 or 9.9?")?;
@@ -262,16 +267,14 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
-	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func main() {
 	agent := ish.Agent{
 		Name: new("thinker"),
 		ModelConfig: &ish.ModelConfig{
-			Providers: new([]types.ModelProvider{
-				{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini"},
-			}),
+			Provider:        new(ish.ProviderKindOpenaiChat),
+			Name:            new("gpt-4o-mini"),
 			ReasoningEffort: new("high"),
 		},
 	}
@@ -297,7 +300,8 @@ var agent = new Agent
     Name = "thinker",
     ModelConfig = new ModelConfig
     {
-        Providers = [new() { Provider = ProviderKind.OpenaiChat, Model = "gpt-4o-mini" }],
+        Provider = ProviderKind.OpenaiChat,
+        Name = "gpt-4o-mini",
         ReasoningEffort = "high",
     },
 };
@@ -315,10 +319,10 @@ foreach (var warning in result.Warnings)
 ```java
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
-import java.util.List;
 
 var config = new ModelConfig()
-    .withProviders(List.of(new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini")))
+    .withProvider(ProviderKind.OPENAI_CHAT)
+    .withName("gpt-4o-mini")
     .withReasoningEffort("high");
 var agent = new Agent().withName("thinker").withModelConfig(config);
 var result = agent.run("Which is larger, 9.11 or 9.9?");
@@ -331,15 +335,36 @@ for (var warning : result.getWarnings()) {
   </TabItem>
 </Tabs>
 
+### Readable reasoning
+
+With an effort set, ish asks Anthropic and Gemini for readable summaries of the model's reasoning. Set
+`reasoning_display` to `omitted` on the model configuration to get none; the default is `summarized`. The setting has no
+effect without `reasoning_effort`, or on Chat Completions and Responses requests. It does not change what is billed or the
+reasoning that is sent back.
+
+### Thinking blocks that are left out
+
+Anthropic binds a thinking block to the conversation before it. When that history was rewritten, for example by a
+compaction, ish leaves out the blocks that no longer fit, and a `thinking_dropped` warning says how many. A run reports it
+once.
+
 ## Reasoning tokens
 
 Usage reports reasoning tokens for each provider that gives a count: Responses `output_tokens_details.reasoning_tokens`,
 Chat Completions `completion_tokens_details.reasoning_tokens`, and Gemini's `thoughtsTokenCount` (which stays inside the
-completion tokens, which are what is billed, and is also reported as reasoning tokens). Anthropic does not report thinking
-separately, so `reasoning_tokens` is 0 there and the thinking is counted in `output_tokens`. Cached and cache-write tokens
+completion tokens, which are what is billed, and is also reported as reasoning tokens). For Anthropic it is
+`output_tokens_details.thinking_tokens`; that thinking is also part of `output_tokens`. A provider that sends no count is
+reported as 0. Cached and cache-write tokens
 are reported too; see `ModelUsage` in the [0.2.1 migration notes](../migration#021-changes).
 
 ## No default temperature
 
-ish sends no temperature unless you set one. A value you set is always sent, for every model name. If a provider rejects
-it, you get the provider's error; ish does not retry without it.
+ish sends no temperature unless you set one. A value you set is sent, and if the provider rejects it, you get the
+provider's error; ish does not retry without it.
+
+Anthropic is the exception, because its models limit the temperature:
+
+- Newer models accept only 1. ish does not send another value to them, and a `temperature_dropped` warning says so, once a
+  run.
+- Older models accept other values, but not together with thinking. There ish sends the temperature and no thinking, and a
+  `thinking_skipped` warning says so.

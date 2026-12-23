@@ -25,11 +25,11 @@ and the same defaults.
 
 | Area | 0.2.0 | 0.2.1 |
 | :--- | :--- | :--- |
-| Temperature | Sent by default (0.7 on `agent.run`, 0.2 on `ish-server` chat, 0 on `ish run`, 0.2 in the old `ish-code`) | **Not sent** unless you set one. A value you set is always sent, whatever the model name (earlier versions silently dropped it for some OpenAI reasoning model names). A provider that rejects it returns its error. |
+| Temperature | Sent by default (0.7 on `agent.run`, 0.2 on `ish-server` chat, 0 on `ish run`, 0.2 in the old `ish-code`) | **Not sent** unless you set one. A value you set is sent whatever the model name (earlier versions silently dropped it for some OpenAI reasoning model names), and a provider that rejects it returns its error. The exception is an Anthropic model that accepts only 1: there it is left out with a warning. |
 | Compaction | Off; a 20-message trigger when enabled | **On by default**, triggered only when the next request would no longer fit the model's window. See [compaction](./context/conversation-compaction). |
 | Turn cap | 20 in the engine, 25 in `ish-code` | **No cap in the `coding` preset**; set `max_turns` to cap. The last allowed turn asks the model to summarize. The generic default is unchanged. |
 | Earlier reasoning | Never sent back; Anthropic thinking never requested | **Sent back on every turn**; effort is sent on every call. See [reasoning and effort](./integrations/reasoning-and-effort). |
-| Large tool output | A 120-character preview and a handle, or options that were off | **Head and tail inline** (4,000 + 8,000 characters above 12,000), the whole output in a file the model can read. See [the output cap](./context/tool-output-management). |
+| Large tool output | A 120-character preview and a handle, or options that were off | For sandbox and MCP tools, **head and tail inline** (4,000 + 8,000 characters above 12,000), the whole output in a file the model can read. The result of a tool of your own is not cut. See [the output cap](./context/tool-output-management). |
 | Shell | `/bin/sh`, environment cleared, 30 s, whole group killed on timeout | `bash`, a 300 s default timeout, only the call's own process group stopped, background jobs tracked. See [shell, jobs and isolation](./coding/shell-and-jobs). |
 | Model calls | A 120 s total deadline; 3 retries | Streaming for every call, connect/headers/idle limits and 5 retries. See [retries and timeouts](./integrations/retries-and-timeouts). |
 | Messy replies | Malformed arguments became `{}`, an empty reply ended the run | The model is told what was wrong and the run continues. |
@@ -38,7 +38,7 @@ and the same defaults.
 | `stream_retry` | — | `attempt` is the new attempt's number, counted from 1: the first retry is `attempt` 2. |
 | HTTP servers | Any request with the token was served | `serve_http` and `HttpServer` refuse requests from browser pages of other sites (403) and bodies that are not `application/json` (415). Send `Content-Type: application/json` with every body. They also read requests strictly: see [how requests are read](./integrations/server#how-requests-are-read). |
 | Redirects from a model or MCP endpoint | Followed | An error that says where the redirect goes. Set the URL it names. See [retries and timeouts](./integrations/retries-and-timeouts#retries). |
-| `timeout` on a model configuration | Could be retried as a network error | One limit per attempt. When it passes, the call ends with an error and is not retried. |
+| `timeout` on a model configuration | Could be retried as a network error | One limit for the whole call, retries included. When it passes, the call ends with an error and is not retried. |
 | History passed to a run | An unpaired tool call or result was refused by the provider | Refused before the first request with `invalid_argument` (`details.kind` `invalid_history`). See [the history rules](./primitives/agents#pass-a-history). |
 | History of a cancelled run | — | Every tool call has a result, so the history can be sent again as it is. |
 | Subagents that stop early | An empty or partial text was a normal result | A failed `task` call that says why (turn limit, length limit or empty reply). |
@@ -285,9 +285,9 @@ System.out.println(result.getStopReason()); // end_turn, or max_turns when the c
 | Removed | Replaced by |
 | :--- | :--- |
 | `compaction_turn_threshold`, `context_compaction` | `compaction` (on or off) and the optional `compaction_ceiling` |
-| `auto_virtualize`, `virtualize_threshold`, `context_offload` | The [output cap](./context/tool-output-management), always on |
+| `auto_virtualize`, `virtualize_threshold`, `context_offload` | The [output cap](./context/tool-output-management) of sandbox and MCP tools, always on |
 | `tombstone_observations`, `tombstone_threshold` | Nothing: older tool results are never shortened between compactions |
-| `model.supports_temperature` | Nothing: a temperature you set is always sent |
+| `model.supports_temperature` | Nothing: ish decides whether a temperature is sent |
 
 `context_window_tokens` and `anthropic_prompt_caching` stay; `anthropic_prompt_caching` is now on by default when the
 provider is Anthropic. The `nano` preset is now `max_turns` of at most 10 with compaction on.
@@ -535,7 +535,7 @@ System.out.println(result.getTotalCostUsd() > 0);
 - `AcpServer` and `serve_rpc` are replaced by `agent.serve_acp()`, `agent.serve_http(...)` and the `AgentSession` handle
   (`agent.start_session`, `agent.load_session`). See [events and sessions](./ui/events-and-sessions).
 - `Context.storage_directory` is the method `storage_directory()` in all six SDKs (Python and TypeScript changed from a
-  property).
+  property). [Other properties](#021-tools) changed the same way.
 - Handles you construct directly are created eagerly: construction runs the setup and fails on bad configuration. In Go
   the struct literal becomes `New<Type>`, in Rust `::new()` returns a `Result`, and in Java the `.with<Member>` setters
   on a handle become a `<Type>Options` value. Calls after `close` fail with `HandleClosed`.
@@ -548,7 +548,8 @@ System.out.println(result.getTotalCostUsd() > 0);
   model.
 - New error codes: `job_not_ended` (HTTP 409, JSON-RPC -32603, `JobNotEndedError`) when a background job cannot be
   ended, and `chunk_refused` (`ChunkRefusedError`) when a chunk your model function streams is refused (`reason`
-  `unknown_request`, `request_finished` or `invalid_text`). The session error table has eleven codes.
+  `unknown_request`, `request_finished` or `invalid_text`). The session error table has
+  twelve codes: `invalid_argument` is new in it, and `session_not_found` is JSON-RPC -32002.
 - A handle you do not close is released when its object is garbage-collected, and kept while a session, stream, eval
   run, fleet, server or call still uses it. `close()` is unchanged; in Java, close a stream you leave early.
 - New options: `preserve_thinking`, `headers_timeout`, `idle_timeout` and `images` on the model config, `isolated` on
@@ -819,6 +820,133 @@ agent.serveAcp();
 
   </TabItem>
 </Tabs>
+
+### Changes that need an edit or a new setting
+
+These changes can break code, settings or a deployment that worked with 0.2.0. Each row says what to do.
+
+#### Model calls \{#021-model-calls}
+
+| Change | What to do |
+| :--- | :--- |
+| A `base_url` without `http://` or `https://` is a configuration error. | Write the whole URL. |
+| `timeout` on the model configuration is one limit for the whole call: attempts, waits and the reply. | Raise it when it was chosen for one attempt. |
+| A `Retry-After` longer than `retry_backoff_max` (60 seconds by default) ends the call with an error. | Raise `retry_backoff_max`, or set a `timeout` that leaves time for the wait. |
+| A 501 or 505 answer is not retried. | Nothing, or handle the error yourself. |
+| `Model.generate` with a chunk function ends with an error when the stream breaks after some text; it used to start again and repeat the text. | Call it again and drop the text you already have. |
+| A Chat Completions reply that ends with `[DONE]`, no finish reason and a cut-off tool call is retried, and the call never runs. | Nothing. |
+| The token counts of `Model.generate` include billed attempts that failed. | Expect higher counts after a retry. |
+| A temperature other than 1 is not sent to an Anthropic model that accepts only 1 (warning `temperature_dropped`). | Remove the setting. |
+| The details of `UnclassifiedError` are typed (`UnclassifiedDetails`) instead of a map. | Read `input_tokens` and `output_tokens`, set when a failed `model.decide` was billed. |
+
+See [retries and timeouts](./integrations/retries-and-timeouts) and
+[reasoning and effort](./integrations/reasoning-and-effort).
+
+#### Runs, approvals and jobs \{#021-runs}
+
+| Change | What to do |
+| :--- | :--- |
+| A missing API key is `auth_required` with the variable names in `details.variables`. It was `model_failure` in a run and `unclassified_error` in `Model.generate`. | Catch `AuthRequired`. |
+| Failures that were `unclassified_error` have their own codes: `structured_output_invalid`, `lifecycle_hook_failed`, `data_plane_policy_violation`, `checkpoint_error`, `session_history`, and `model_failure` for a failed summary call. | Change code that compares `code`; the messages are the same. See [error codes of a failed run](./primitives/agents#error-codes-of-a-failed-run). |
+| A run resumed after an approval can go on from what the paused run used. | Pass `spent` from the error's details or the resume plan. Without it the budgets start from zero, as before. See [resume from a snapshot](./persistence/state-snapshots#resume-from-a-snapshot). |
+| In a history to resume an approval with, the tool results follow their calls directly and the warning about a changed workspace comes after them. | Nothing, unless your code reads messages by position. |
+| A `Fleet` job that a run launches is a child of that run, so `max_depth` and the cycle rule apply to it. | Raise `max_depth` for deeper chains. A job that launches its own agent again now fails with `subagent_cycle`. |
+| `FleetSubagentRequest.delegation` is required. | Set it where your code builds this type, and pass it to the job's agent run. |
+| A compaction leaves a message with the `name` `ish_compaction`. | Keep `name` when your application stores the messages. |
+| `Evaluation.finish_run` without the run's claim releases no claim. A claim lasts 24 hours, and one left by 0.2.0 never ends. | Release an old claim with the operation `eval.run.release`. |
+
+#### Tools, sandbox and permissions \{#021-tools}
+
+| Change | What to do |
+| :--- | :--- |
+| An agent's `bash` tool does not run under the sandbox's `kernel_isolation`. The 0.2.0 tool `execute` did. `Sandbox.execute` still does. | Run the whole program in a container or virtual machine when the agent's commands must be isolated. |
+| An agent with a `sandbox` gets `bash`, `read`, `edit` and `write`. The search, list, delete and code tools are off. | Turn on what you need with `tool_toggles`. |
+| Three identical tool calls with the same result get the model a note, by default. The run goes on; 0.2.0 did not run the call when `enable_circuit_breaker` was on. | Set `max_turns` or use a `CycleDetector` to stop such a run. |
+| A deny rule on a path denies `grep`, `glob`, `ls` and `delete` on every folder that may contain the path. A rule such as `**/.env` denies every folder search. | Let the call name a file or a narrower folder, or use a rule without a wildcard at its start. See [rules and whole folders](./api-reference/permissions#rules-and-whole-folders). |
+| An allow rule decides a folder call only when it covers the whole folder. | Allow the folder, for example with `src/**`. |
+| Paths are compared after `.` and `..` are resolved. | Give `Permissions` the workspace as `root_dir`, so absolute paths and links are compared relative to it. |
+| `glob` refuses a pattern over 1,024 characters, with braces nested more than 8 deep, or with more than 256 brace combinations. | Split the pattern. |
+| `sandbox.read_file` returns at most 16 MiB per call, and past the end of a file it answers `Error: offset N is past the end of …` instead of `(empty file)`. | Read in parts, and change code that looks for the old text. |
+| `Sandbox.edit_file` refuses a file over 64 MiB, and it and `write_file` refuse a path that is not a regular file. | Write such targets yourself. |
+| A proxy variable of the host is not passed to a shell or a stdio MCP server. | Name what a server needs in its `env`. |
+| Java: `Cancellation.wait(...)` is `Cancellation.await(...)`. | Change the call. |
+| C#: `cancellation` is the second parameter of `Web.FetchPage`, before `maxChars`. | Name the optional arguments. |
+
+These members of the Python and TypeScript SDKs were properties and are now methods, so add `()`: `AgentsMd.path`,
+`EventBus.topic_grammar`, `McpClient.transport`, `Persistence.db_path`, `Sandbox.root_dir`,
+`Sandbox.kernel_isolation_backend`, `Scratchpad.node_id`, and `disabled`, `endpoint`, `export_to_memory`,
+`genai_enabled`, `preset`, `service_name` and `trace_export_data` of `OtelExporter`.
+
+#### Database files \{#021-databases}
+
+| Change | What to do |
+| :--- | :--- |
+| 0.2.1 converts a store of 0.2.0 when it opens it, and 0.2.0 cannot use it afterwards. | Back up the store, and upgrade every process that shares it at the same time. |
+| A database path must name a regular file. A folder, a special file or a link to a missing file is refused. | Create the target of the link first. |
+| ish does not change the mode of a database it reaches through a symbolic link. | Run `chmod 600` on the target yourself. |
+| A `file:` URI is treated like a plain path: missing folders are created and, on Unix, a database opened for writing becomes readable by its owner only. | Run every process that uses the file as the same user. |
+| A `file:` URI with `mode=rw`, `mode=ro` or `immutable=1` fails when the file is missing. | Use `mode=rwc`, or no `mode`, to create a store. |
+| The `db_path` of a `Fleet` understands `~` and `file:` URIs. 0.2.0 created a folder named `~` or `file:`. | Move the database to the home folder, or to the path the URI names. |
+| A mailbox path that starts with `~` fails without a home folder. | Give a full path. |
+| Rust: `save_session_message`, `RunnerSessionMessage.content` and `SessionMessageRow` hold `MessagePart` values. | Build the message from parts. |
+
+See [choose the database file](./persistence/sqlite-wal#choose-the-database-file).
+
+#### MCP servers \{#021-mcp}
+
+| Change | What to do |
+| :--- | :--- |
+| Without a `timeout`, a tool call may take 300 seconds (it was 30) and every other request 30 seconds. | Set `timeout` for another limit. It must be above 0 and at most 86,400; anything else is refused. |
+| A tool result over 12,000 characters is cut for the model, which reads the rest with the extra tool `read_mcp_output`. `McpClient.call_tool` still returns all of it. | Expect the extra tool in the tool list. |
+| `structuredContent` that no text part repeats follows the content as JSON text. | Nothing. |
+| Error messages are cut to 4,000 characters, and values of `env` and `headers` in them are replaced by their names. | Do not search an error for such a value. |
+| `Accept` and the other headers that ish sets, and names that begin with `Mcp-Param-`, are refused in `headers`. | Remove them. |
+| A listing over 10,000 items or 32 MiB fails, and a tool description is cut at 8,192 characters. | Split a server that large. |
+| `readOnlyHint` counts only for servers the host configured, not for those an HTTP client names. | Expect a question for each such tool in mode `ask`; it is not offered in `readonly`. |
+| An "always" decision about an MCP tool belongs to that tool of that server. Decisions saved by 0.2.0 no longer apply. | Answer once more. |
+| The values of a session server's `env` and `headers` are not saved. Loading a session without them is `invalid_request`. | Pass `mcp_servers` again when you load the session. |
+| 0.2.1 erases such values from a session database of 0.2.0 when it first opens it. This needs free disk space of about twice the size of the database. | Stop every 0.2.0 process first, and start one 0.2.1 process alone. |
+
+See [MCP](./integrations/protocols/mcp).
+
+#### Sessions and HTTP servers \{#021-http}
+
+| Change | What to do |
+| :--- | :--- |
+| A session is open in one agent or process at a time. A second open is `invalid_request`. | Close it before you load it elsewhere. Do not share one session store between machines. |
+| When the store refuses an event, the turn stops and the session closes with the reason `store_failed`. | Load the session again once the store accepts writes. |
+| A loaded session takes the option values of the agent definition, except those set with `set_config`. | Set the options of an older session again if you need them. |
+| A prompt image that cannot be decoded is refused with `invalid_argument`, and no turn starts. | Handle the error at the call. |
+| `HttpServer` accepts `max_connections` from 2 to 10,000 and `request_timeout_seconds` up to 86,400. | Bring larger values into the range. |
+| A response must be read within the write timeout as a whole, on every platform. | Raise `request_timeout_seconds` of `HttpServer` for slow clients with large responses. |
+| `auth_token` must be visible ASCII and not empty. | Choose such a token. |
+
+See [events and sessions](./ui/events-and-sessions) and
+[connections and time limits](./integrations/server#connections-and-time-limits).
+
+#### `ish-server` settings \{#021-ish-server}
+
+| Change | What to do |
+| :--- | :--- |
+| Keys issued in the tenant `default` stop working. `GET /api/auth/keys` lists them with `"active": false`. | Delete each one and issue a key with a named `tenant`. |
+| The admin key is trimmed and needs 32 characters that are not white space. | Set a longer key. |
+| `--db :memory:` is refused. | Pass a file path. |
+| The database uses a write-ahead log. | Back it up with SQLite's backup, or copy the `-wal` file with it. |
+| A client may name stdio MCP servers, private MCP addresses or its own `base_url` only when the server allows it. The check is repeated each time a session is loaded. | Set `ISH_ALLOW_STDIO_MCP`, `ISH_ALLOW_PRIVATE_MCP_URLS` or `ISH_ALLOWED_BASE_URLS`, or load the session with `"mcp_servers": []`. |
+| Connections to a client's MCP servers use no proxy while they are limited to public addresses. | Set `ISH_ALLOW_PRIVATE_MCP_URLS` where a proxy is required. |
+| At most 64 sessions are live, and a session that is idle for 30 minutes is closed. | Set `ISH_MAX_SESSIONS` and `ISH_SESSION_IDLE_SECONDS` (0 means never). |
+| A session names at most 16 MCP servers. | Split a larger set. |
+| Reads, decisions and trace ingest have limits per tenant and answer 413, 429 or 503. | Retry later, and send at most 2,000 spans in a request. |
+
+See [the control plane](./integrations/control-plane).
+
+#### The native library \{#021-native}
+
+| Change | What to do |
+| :--- | :--- |
+| The C ABI is 6.0. An SDK and a library of different major versions are refused with `library_abi_mismatch`. | Update a library you name in `ISH_NATIVE_LIBRARY` together with the SDK. |
+| `ish_ffi_agent_run_completion` and `ish_ffi_agent_stream_completion` are removed. | Call `ish_ffi_agent_run_completion_v2` and `ish_ffi_agent_stream_completion_v2`. |
+| Rust, the `ish-engine` and `ish-caps` crates (not the SDK): `Agent::sandbox` and `LocalSandbox::agent_tools` give the tools `bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls` and `delete`. | Change prompts and permission rules that use the 0.2.0 names. |
 
 ### `ish-code` is now `ish code`
 

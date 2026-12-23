@@ -178,7 +178,7 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 | Evaluation runs | Case results and report summaries | Verify and compare evaluation results |
 | External action records | Request ID and action status | Check uncertain work before retrying an external action |
 
-Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history.
+Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history. Stored messages keep their text, images and reasoning.
 
 `Context` and `Memory` are separate stores and remain in memory by default. To
 keep either after the process exits, build it with the same `Persistence`
@@ -205,7 +205,7 @@ application-managed backend, implement a
 
 ## Related pages
 
-- [SQLite WAL](./sqlite-wal) — durability, buffering, and SQLite settings.
+- [SQLite WAL](./sqlite-wal) — the database file, durability, buffering, and SQLite settings.
 - [State snapshots](./state-snapshots) — pause for approval, resume safely, and inspect saved agent progress after an interruption.
 - [Custom Storage Connectors](./enterprise-sql) — the connector contract, atomic revisions, and database adapter patterns.
 - [Durable workflows](../workflows/durable-replay) — replaying completed steps and recording external actions with `SideEffect`.

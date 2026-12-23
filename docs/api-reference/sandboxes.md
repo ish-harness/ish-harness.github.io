@@ -126,9 +126,10 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("."))) {
 </TabItem>
 </Tabs>
 
-The agent's tools are named `bash`, `read`, `edit`, `write`, `grep`, `glob`,
-`ls` and `delete`. On a sandbox created with `read_only`, the direct calls that
-write or run a command fail with `permission_denied`. Review the exposed paths and
+The agent gets the tools `bash`, `read`, `edit` and `write`. Its `tool_toggles`
+member adds `grep`, `glob`, `ls`, `delete` and `eval_code`. On a sandbox created
+with `read_only`, the agent gets `read`, `grep` and `glob` only, and the direct
+calls that write or run a command fail with `permission_denied`. Review the exposed paths and
 check them with `Permissions` before running against sensitive directories.
 
 :::warning[Path confinement is not process isolation]
@@ -142,7 +143,8 @@ exposure scoped to the task.
 
 Execute commands with the available OS sandbox backend: build the sandbox with
 its `kernel_isolation` member set to true, in every SDK, and its `execute`
-method and the agent's `execute` tool run under that isolation.
+method runs under that isolation. An agent's `bash` tool does not: it runs on the
+host whatever `kernel_isolation` says.
 `kernel_isolation_backend` in Python and TypeScript
 (`KernelIsolationBackend()` in Go and C#, `kernelIsolationBackend()` in Java,
 `kernel_isolation_backend()` in Rust) names the backend the host provides.
@@ -264,7 +266,7 @@ module execution and capability assessment.
 The shared deterministic evaluator is the static `CodeEvaluator.eval(code)`
 (`CodeEvaluator.Eval` in Go and C#, `CodeEvaluator::eval` in Rust). It takes a
 `code` string and returns the output string. An agent built with a `sandbox`
-member gets code evaluation as a tool.
+member gets it as the `eval_code` tool when its `tool_toggles` turn that on.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

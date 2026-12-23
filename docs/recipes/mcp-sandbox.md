@@ -23,7 +23,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-`Sandbox(root_dir=...)` mounts the workspace. Pass the sandbox to the agent in its `sandbox` member: Rust adds the sandbox's file and search tools to the agent and runs each tool's operation itself when the agent calls it. The same agent can take MCP servers in `mcp_servers` or `mcp_clients` next to the sandbox (see [Step 3](./mcp-client-tools)).
+`Sandbox(root_dir=...)` mounts the workspace. Pass the sandbox to the agent in its `sandbox` member: Rust adds the tools `bash`, `read`, `edit` and `write` to the agent and runs each tool's operation itself when the agent calls it. The agent's `tool_toggles` member adds the search tools `grep` and `glob`, and `ls` and `delete`. The workspace root does not confine a `bash` command; create the sandbox with `read_only` when the agent needs only to read and search. The same agent can take MCP servers in `mcp_servers` or `mcp_clients` next to the sandbox (see [Step 3](./mcp-client-tools)).
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
