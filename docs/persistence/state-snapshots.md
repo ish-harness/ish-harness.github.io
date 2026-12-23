@@ -226,6 +226,13 @@ revision and claim token. The session then exposes:
 ISH does not re-run the approved tool for you; your application continues the
 agent from the returned state.
 
+The paused run may have used part of its budgets. What it used is in `spent`:
+turns, tool calls, tokens, cost, time and the run's own caps. The details of
+`ApprovalRequiredError` carry it, and so does the plan. Pass it unchanged as the
+`spent` option of the run that continues. That run then counts on from there, and
+the original caps hold even when you give it higher ones or none. Without
+`spent`, the budgets start from zero.
+
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
@@ -459,6 +466,9 @@ repeating work that ISH already recorded as complete.
 The saved progress is limited to `16 MiB` and checked for accidental changes
 when it is read. If a process stops while a model or tool call is in progress,
 the application should inspect the checkpoint before deciding whether to retry.
+A checkpoint that cannot be saved or read ends the run with `checkpoint_error`. One
+whose history does not [pair its calls and results](../primitives/agents#pass-a-history)
+fails before any model request.
 ISH cannot tell whether an unrelated external service completed an action
 unless that service provides a way to check its status.
 

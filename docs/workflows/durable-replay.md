@@ -18,7 +18,7 @@ Keep these identities stable across process restarts:
 | --- | --- | --- |
 | `workflow_id` | One business job | Reuse it for retries or resume; use a new value for a new job. |
 | `step_key` | One named step within that job | Derive it from the step and business record, not a random value. |
-| Step input | The values given to a step | Keep them in JSON format; changing them under an existing key is rejected. |
+| Step input | The values given to a step | Keep them in JSON format; changing them under an existing key is rejected. Inputs are compared as JSON values, so the order of keys does not matter. |
 
 Replay only applies when the same durable store is available. If an external
 request may have succeeded before the process stopped, first look up its status

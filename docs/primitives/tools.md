@@ -337,7 +337,9 @@ Before a tool runs, the runtime checks its arguments against the declared schema
 
 A model can set only the parameters a tool declares. For a tool backed by a Rust operation (the sandbox, web, skill, memory, context and plan tools, and your own tools with an `operation`), any other argument is refused with an error that lists the tool's parameters, so the model can correct the call. Settings for the host, such as `allow_private_hosts` of `fetch_page`, come only from your code: put them in the tool's `base_payload`. A tool of your own with an `operation` must declare its parameters.
 
-Tools that read without changing state may run concurrently when a model requests them together. Tools that write, need approval, or rely on ordered checks run in sequence. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
+Models often write a common variant of a parameter's name, such as `file_path` for `path` or `cmd` for `command`. ish rewrites it to the declared name. ish's own tools accept many variants, your own tools and MCP tools only those of `path`, `command`, `old_string`, `new_string`, `content` and `cwd`. When a call gives a parameter under two names, the values must be the same; otherwise the call is refused.
+
+Tools that read without changing state may run concurrently when a model requests them together. Tools that write, need approval, or rely on ordered checks run in sequence. At most 32 calls of one reply run at the same time. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
 
 Every call has an id that is unique in the run. The provider's id is kept when it is new; a call with no id, or with an id an earlier call already used, gets a generated one: `call_` followed by 24 hexadecimal digits.
 

@@ -32,7 +32,7 @@ flowchart LR
 - **`Sandbox`**: Canonicalizes paths against the root directory to block `..` traversal. It exposes read, write, edit, delete, list, glob, grep, and bounded process methods. The process-sandbox mode defaults to 15 CPU seconds and 512 MiB unless overridden.
 - **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. In every SDK it is a `Sandbox` created with its `kernel_isolation` member set to true, whose `execute` method then runs each command under the backend. `Sandbox.kernel_isolation_backend()` names the backend the host provides, if any.
 - **WASI execution**: Runs WASI Preview 1 modules (WAT text or compiled `.wasm` bytes, passed as the language's byte type) inside Wasmtime with capability profiles (`Sandbox.assess_profile` / `assessProfile`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
-- **`Permissions`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
+- **`Permissions`**: Enforces glob-based `allow` / `deny` rules by operation (`read`, `write`, `execute`) and path, for you to check before a tool runs.
 
 ## Process environment and network access
 
@@ -454,7 +454,7 @@ An agent with the sandbox gets the tools `bash`, `read`, `edit`, `write`, `grep`
 
 ## 3. Declarative Permission Rules (`Permissions`)
 
-Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals) and `default_mode`. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a tool name and a path (see [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools)).
+Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals), `default_mode` and the workspace folder `root_dir`, which paths are compared relative to. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a tool name and a path (see [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools)).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

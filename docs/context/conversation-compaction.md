@@ -55,8 +55,12 @@ After a compaction, the next request holds:
 
 The full older history is archived, not lost: the model can read it with the `ish_read_context_archive` tool. An agent with
 a `session_id` goes on from the last summary in its next run instead of loading every stored message again, and the
-stored transcript keeps every message. A session keeps its archives across turns and loads. A conversation with more than 20 images also triggers a compaction, so
+stored transcript keeps every message. A session keeps its archives across turns and loads. An agent run without a session
+keeps them only until it ends, so a pointer to an archive in its `history` leads nowhere in a later run. A conversation with more than 20 images also triggers a compaction, so
 earlier messages never change in place.
+
+The summary, or the pointer that takes its place, is a message with the `name` `ish_compaction`. If your application stores and
+returns the messages itself, keep `name`: ish finds the summary by it.
 
 The summary request reuses the conversation's own prefix, so the provider's prompt cache serves it. A very large history
 is summarized in chunks, each of which fits the window on its own; a single message too large for a chunk is first cut

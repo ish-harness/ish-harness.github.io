@@ -79,7 +79,9 @@ recorded external actions then follow the same persistence rules as SQLite.
 
 The connector must be safe for concurrent calls. Close the `Persistence` value
 when its users are finished; this releases the native callback registration and
-calls the close function once.
+calls the close function once. When an agent run, session or call still uses the
+store, it is flushed and closed after the last of them ends, and your close
+function is then called on a background thread.
 
 ## PostgreSQL with `pg`
 

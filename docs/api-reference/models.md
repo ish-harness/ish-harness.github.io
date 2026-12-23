@@ -21,7 +21,7 @@ providers (`ProviderKind`) are:
 An agent names its model in one of two members. `model` is a string such as
 `"openai:gpt-4o-mini"`: Rust parses the provider prefix and the model name.
 `model_config` is the full `ModelConfig` (`provider`, `name`, `base_url`,
-`api_key`, `timeout`, `retry_attempts`, `max_output_tokens`, `providers`, and
+`api_key`, `timeout`, `retry_attempts`, `reasoning_display`, `max_output_tokens`, `providers`, and
 the other provider settings). Rust refuses an agent that sets both.
 
 For offline tests, give the agent a host model function (`model_handler`) in

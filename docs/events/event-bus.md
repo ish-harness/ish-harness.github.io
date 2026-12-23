@@ -570,6 +570,8 @@ try (var mailbox = new Mailbox(new MailboxOptions().withMaxQueueMessages(100).wi
 
 A `Mailbox` built with a `path` stores messages and delivery claims in SQLite. A worker claims a message for a limited period (the `lease_seconds` option of `claim`) and acknowledges it with `ack(seq, lease_token)` after processing:
 
+- The `path` follows the [rules for a database file](../persistence/sqlite-wal#choose-the-database-file).
+- All `Mailbox` values of one process on the same file share one byte count, so `max_queue_bytes` bounds the file and not each value.
 - Message enqueue validates configured size and backlog limits before accepting a message.
 - If a worker stops responding, its lease expires and another worker can claim the message.
 - An expired worker cannot acknowledge a message after another worker has claimed it.

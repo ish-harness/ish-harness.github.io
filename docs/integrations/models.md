@@ -362,6 +362,7 @@ the same default. Without the variable, it uses the provider's own endpoint.
 | `anthropic` | `ANTHROPIC_BASE_URL` |
 | `gemini` | `GEMINI_BASE_URL` |
 
+A `base_url` starts with `http://` or `https://`; anything else is a configuration error.
 ish does not follow a redirect from a model endpoint, so set `base_url` to the final URL. The Gemini key is sent in the
 `x-goog-api-key` header; a proxy in front of Gemini must pass that header on.
 
@@ -397,6 +398,16 @@ and `score` questions in one request without requiring an agent tool loop.
 | `anthropic` | Anthropic Messages + tool-forcing JSON output | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1` |
 
 The [control plane](./control-plane.md) exposes `model.decide` as the authenticated `POST /api/decide` route. The request body names the `provider` (default `openai`) and `model`. When the body has no `api_key`, the server uses the provider's key from its own environment, and only a system administrator may use that server-configured key. `ISH_DECISIONS_RATE_LIMIT` sets the per-tenant requests per minute.
+
+### Retries and errors of a decision
+
+A decision is retried on 429, on a 5xx status other than 501 and 505, and when the connection fails, up to
+`retry_attempts` times (at most 10). It is not retried when the provider sends no response headers in time: the provider
+may still be working on the request and bill it.
+
+A decision that fails after the provider answered can still cost tokens, for example when the answer does not match the
+questions. The error then has the code `unclassified_error`, and its details carry `input_tokens` and `output_tokens`.
+`POST /api/decide` returns the same `code` and `details`.
 
 ### Polyglot usage
 

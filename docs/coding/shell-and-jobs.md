@@ -26,16 +26,20 @@ Within that rule:
 - `write` and `edit` write a temporary file and rename it over the target, so a reader sees the old file or the new one,
   never half of each. The file keeps its owner, group, mode, access-control lists and extended attributes. Where a safe
   replacement is not possible (for example a file of another owner, or a read-only or busy mount), they write the file in
-  place. A file with other hard links is then refused instead, because those names may lie outside the workspace.
+  place. A file with other hard links is then refused instead, because those names may lie outside the workspace. On
+  Windows, a volume that cannot rename over an open file (some network shares, FAT, older Windows versions) is also
+  written in place. A crash in the middle of a write in place can leave the file cut short.
 - `edit` keeps the file's line endings: text it inserts uses CRLF when most of the file's lines end in CRLF. It refuses
   files over 64 MiB (use the shell for those).
 - `read` gives the model an image file as an image, up to 20 MiB; a larger one is refused. A `byte_offset` past the end of
   the line is refused.
 - `grep` matches against the first 64 KiB of each line. It searches dotfiles, and always searches a file you name. In a
-  folder it skips binary files and `.git`, `.hg` and `.svn`. It stops at 20,000 files, 256 MiB or 30 seconds. A last line
-  in brackets says what was skipped or not reached.
+  folder it skips binary files and `.git`, `.hg` and `.svn`. It stops at 20,000 files, 256 MiB or 30 seconds. A file in a
+  folder that is larger than what is left of the 256 MiB is left out; a file you name is searched up to the limit. A last
+  line in brackets says what was skipped or where it stopped. `case_sensitive` (default true) set to false ignores case.
 - `glob` matches by path segment: `*` and `?` stay within one segment, `**` spans any number, `[a-z]` and `[!a]` are
-  character classes, and `{a,b}` gives alternatives.
+  character classes, and `{a,b}` gives alternatives. `path` names the folder to search; without it, the workspace. A
+  pattern may have 1,024 characters, braces nested 8 deep and 256 brace combinations; a larger one is refused.
 - `grep` and `glob` leave out ish's own [output folder](../context/tool-output-management) when it lies inside the
   workspace.
 - `delete` on a link removes the link, not what it points to.

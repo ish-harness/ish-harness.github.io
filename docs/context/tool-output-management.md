@@ -54,6 +54,10 @@ Where the files go, and how long they stay:
 | `ish code` with `--db PATH` | `<PATH>.tool-output` | Yes |
 | `ish code` without `--db` | A folder under the per-user folder | Removed on exit |
 
+When a process ends without closing its sandbox, a later ish process of the same user removes the folder, once no
+process and no background job uses it. Folders of 0.2.0 are removed when they are older than 24 hours. The folder of a
+stored session is not removed this way; it goes when the session is deleted.
+
 Files kept beside a log folder or a trajectory follow your umask; the others are readable by their owner only.
 
 Characters here are Unicode scalar values of the view the model gets: the raw bytes decoded as UTF-8 with invalid bytes

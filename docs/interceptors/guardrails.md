@@ -617,6 +617,8 @@ is not automatically attached to an agent or sandbox. Your application must
 check the returned decision (its `allowed` and `reason` members) before
 executing a host-owned tool. A rule names an operation; see
 [operations of the built-in tools](../api-reference/permissions#operations-of-the-built-in-tools).
+A deny rule on a path also stops the searches that could reach it; see
+[rules and whole folders](../api-reference/permissions#rules-and-whole-folders).
 The example denies secret paths, then allows reads
 and writes elsewhere, and prints the decision for a read of `secrets/api-key`:
 

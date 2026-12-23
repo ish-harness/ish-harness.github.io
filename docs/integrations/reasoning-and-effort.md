@@ -179,16 +179,30 @@ summaries and retries.
 | Chat Completions | `reasoning_effort`, the string as you wrote it |
 | Responses | `reasoning.effort`, the string as you wrote it |
 | Gemini | `thinkingConfig`: `thinkingLevel` on models that have levels, otherwise a `thinkingBudget` of 4,096 (low), 16,384 (medium) or 32,768 (high) |
-| Anthropic | `thinking: {type: "enabled", budget_tokens}` with the same budgets |
+| Anthropic | Adaptive thinking with `output_config.effort` on models that have it, otherwise `thinking: {type: "enabled", budget_tokens}` with the same budgets |
 
-For Gemini and Anthropic: `minimal` means `low`, and `xhigh` and `max` mean `high`. Any other value is a configuration
+For Gemini and Anthropic: `minimal` means `low`, and `xhigh` and `max` mean `high`. Anthropic models with adaptive
+thinking take `max` as it is, and `xhigh` where the model has that level. Any other value is a configuration
 error that names the accepted ones, raised before any request. Chat Completions and Responses pass any string through.
 `default` sends no effort field to any provider; so does leaving the setting unset.
 
-The budget never exceeds the reply limit minus 1,024. No thinking is sent for `none` or `off`, or when the reply limit is
-below 2,048; a `thinking_skipped` warning event says so. Summary calls for [compaction](../context/conversation-compaction)
-cap the budget at 4,096. Anthropic accepts no caller temperature other than 1 while thinking is on; a caller who sets
-one gets the provider's error.
+The budget never exceeds the reply limit minus 1,024. When the reply limit is below 2,048, no thinking is sent, and a
+`thinking_skipped` warning event says so. `none` and `off` turn thinking off where the model allows it; a model that always
+thinks gets its lowest level. Summary calls for [compaction](../context/conversation-compaction)
+cap the budget at 4,096.
+
+### Readable reasoning
+
+With an effort set, ish asks Anthropic and Gemini for readable summaries of the model's reasoning. Set
+`reasoning_display` to `omitted` on the model configuration to get none; the default is `summarized`. The setting has no
+effect without `reasoning_effort`, or on Chat Completions and Responses requests. It does not change what is billed or the
+reasoning that is sent back.
+
+### Thinking blocks that are left out
+
+Anthropic binds a thinking block to the conversation before it. When that history was rewritten, for example by a
+compaction, ish leaves out the blocks that no longer fit, and a `thinking_dropped` warning says how many. A run reports it
+once.
 
 ```sh
 ish code run --task-file ./task.md --provider-api anthropic --effort high
@@ -341,5 +355,12 @@ are reported too; see `ModelUsage` in the [0.2.1 migration notes](../migration#0
 
 ## No default temperature
 
-ish sends no temperature unless you set one. A value you set is always sent, for every model name. If a provider rejects
-it, you get the provider's error; ish does not retry without it.
+ish sends no temperature unless you set one. A value you set is sent, and if the provider rejects it, you get the
+provider's error; ish does not retry without it.
+
+Anthropic is the exception, because its models limit the temperature:
+
+- Newer models accept only 1. ish does not send another value to them, and a `temperature_dropped` warning says so, once a
+  run.
+- Older models accept other values, but not together with thinking. There ish sends the temperature and no thinking, and a
+  `thinking_skipped` warning says so.
