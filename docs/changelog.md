@@ -16,9 +16,9 @@ A release about how an agent behaves by default, what a user interface can drive
 ### Model wire and loop
 
 - **Earlier reasoning is sent back** on every turn in the field and shape it came in (Chat Completions, Responses, Anthropic and Gemini), and the effort setting is sent on every call. See [reasoning and effort](./integrations/reasoning-and-effort).
-- **No default temperature.** Nothing is sent unless you set it, and a value you set is always sent.
+- **No default temperature.** Nothing is sent unless you set it. Anthropic models that accept only 1 do not get another value; a warning says so.
 - **Messy replies continue the run.** Empty and reasoning-only replies, malformed tool-call JSON, tool calls written as text, unknown tools and bad arguments each tell the model what was wrong. Argument-name variants such as `file_path` and `cmd` are accepted.
-- **Every model call streams.** The 120 s total deadline is replaced by connect (30 s), headers (300 s) and idle (30 min) limits, and retries go to 5 with backoff, jitter and `Retry-After`. See [retries and timeouts](./integrations/retries-and-timeouts).
+- **Every model call streams.** The 120 s total deadline is replaced by connect (30 s), headers (300 s) and idle (30 min) limits, and retries go to 5 with backoff, jitter and `Retry-After`. A `timeout` you set bounds the whole call. See [retries and timeouts](./integrations/retries-and-timeouts).
 - **Redirects are not followed** by model, decision and MCP endpoints, and the Gemini key is sent in the `x-goog-api-key` header.
 - **Compaction is on by default**, triggered by the model's window with a written summary of older turns. See [compaction](./context/conversation-compaction).
 - **Concurrent tool calls** run together, including several calls to one tool; calls on the same path keep their order.
@@ -38,6 +38,7 @@ A release about how an agent behaves by default, what a user interface can drive
 - **`grep` and `glob`** search dotfiles, skip binary files, match by path segment and say where they stopped. `read` gives the model image files up to 20 MiB.
 - **Permissions** name the built-in tools' operations `read`, `write` and `execute`. See [permission policies](./api-reference/permissions#operations-of-the-built-in-tools).
 - **Tool parameters:** a model can set only the parameters a tool declares.
+- **Path rules cover folders:** a deny rule on a path also stops searches and deletes that could reach it, and `Permissions` takes the workspace as `root_dir`. See [rules and whole folders](./api-reference/permissions#rules-and-whole-folders).
 - **Read-only sandboxes** refuse direct calls that write or run a command, not only the tools.
 
 ### Public surface
@@ -50,17 +51,21 @@ A release about how an agent behaves by default, what a user interface can drive
 - **`McpClient.call_tool` returns a record** (`text`, `parts`) instead of a string; an `isError` result fails the call and images arrive as image parts.
 - **Usage covers the whole run:** compaction, failed attempts, subagents and host subagents, and background jobs until the launching run returns count toward the totals and budgets. `AsyncJob.usage` reports a job's own usage; under `max_cost_usd` an unpriced call is an error.
 - **Streams:** `StreamEvent.attempt` on token and reasoning chunks; `stream_retry` numbers attempts from 1, so the first retry is 2. Closing or dropping a stream cancels its run. Generated tool-call ids are `call_` and 24 hex digits, unique in the run.
-- **New errors:** `job_not_ended` and `chunk_refused`.
+- **New errors:** `job_not_ended` and `chunk_refused`. Failures of a run that were `unclassified_error` have [their own codes](./primitives/agents#error-codes-of-a-failed-run).
+- **Approvals keep budgets:** `spent` carries what the paused run used into the run that resumes it.
+- **`Fleet` jobs** that a run launches follow its depth limit and cycle rule.
+- **Readable reasoning:** `reasoning_display` on the model configuration chooses between summaries and none.
+- **Stores:** database paths and `file:` URIs follow one set of rules, session messages keep images and reasoning, and `store_not_private` reports files that could not be made private. 0.2.0 cannot use a store that 0.2.1 has opened. See [choose the database file](./persistence/sqlite-wal#choose-the-database-file).
 
 ### UI layer
 
 - **One event and control model** with three adapters: the SDK stream (`AgentSession`), ACP and HTTP/SSE. Sessions are stored, replayed and resumed with `Last-Event-ID`. See [events and sessions](./ui/events-and-sessions).
 - **ACP v1:** `agent.serve_acp()` replaces `AcpServer`, with streaming updates, cancel, permissions, modes, session load, and `fs` and `terminal` delegation. See [ACP](./integrations/protocols/acp).
-- **HTTP:** `agent.serve_http()` and the `ish-server` binary share the `/api/sessions/*` routes, which replace `/api/chat/stream`, and eleven stable error codes. See [HTTP routes and error codes](./ui/http-routes-and-errors).
+- **HTTP:** `agent.serve_http()` and the `ish-server` binary share the `/api/sessions/*` routes, which replace `/api/chat/stream`, and twelve stable error codes. See [HTTP routes and error codes](./ui/http-routes-and-errors).
 - **Browser requests refused:** `serve_http` and `HttpServer` refuse requests a web page of another site could send (a foreign `Host`, `Origin` or `Sec-Fetch-Site`) and bodies that are not `application/json`. `ish-server` gains `ISH_ALLOW_STDIO_MCP`, `ISH_ALLOW_PRIVATE_MCP_URLS` and `ISH_ALLOWED_BASE_URLS`.
 - **HTTP requests are read strictly** by `serve_http` and `HttpServer`, with the same rules and the same limits. See [how requests are read](./integrations/server#how-requests-are-read).
 - **`ish-server` roles and limits:** developer and auditor keys reach a fixed set of routes, `/api/decide` and trace ingest are bounded, and stopping the server closes its live sessions. See [the control plane](./integrations/control-plane#operational-api).
-- **MCP over HTTP is Streamable HTTP** (revision 2025-11-25); the legacy `sse` transport is refused. Session MCP tool names are unique and at most 64 characters. MCP tools never replace another tool of an agent, an ended session is replaced once, and stdio servers get a fixed set of variables. See [MCP](./integrations/protocols/mcp).
+- **MCP over HTTP is Streamable HTTP** (revision 2025-11-25); the legacy `sse` transport is refused. Session MCP tool names are unique and at most 64 characters. MCP tools never replace another tool of an agent, an ended session is replaced once, and stdio servers get a fixed set of variables. Long results are stored whole for the model to read, each server can have its own `timeout`, and a session does not save the values of `env` and `headers`. See [MCP](./integrations/protocols/mcp).
 
 ### `ish code`
 
@@ -77,7 +82,6 @@ A release about how an agent behaves by default, what a user interface can drive
 ### Documentation
 
 - New pages for the `coding` preset, shell and jobs, the output cap, compaction, reasoning and effort, retries and timeouts, events and sessions, HTTP routes and error codes, and the `ish code` section.
-- SDK code samples for the 0.2.1 surface are added once the public names are final.
 
 ---
 
