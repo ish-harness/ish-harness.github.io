@@ -10,233 +10,274 @@ import TabItem from '@theme/TabItem';
 
 # Model Providers
 
-All six SDKs route model calls through the shared Rust runtime, supporting
-OpenAI-compatible APIs (`openai_chat`, `openai_responses`), Anthropic
-(`anthropic`), Google Gemini (`gemini`), ordered `ModelCascade` fallbacks, and
-offline test backends (`MockModel` in Python/Rust or host-language callbacks in
-TypeScript, Go, C#, and Java). Keep provider keys in environment variables or
-secure runtime configuration rather than source code.
+All six SDKs route model calls through the shared Rust runtime. Supported
+providers (`ProviderKind`) are:
 
+- OpenAI-compatible APIs (`openai_chat`, `openai_responses`);
+- Anthropic (`anthropic`);
+- Google Gemini (`gemini`);
+- ordered fallbacks (`ModelConfig.providers`).
+
+An agent names its model in one of two members. `model` is a string such as
+`"openai:gpt-4o-mini"`: Rust parses the provider prefix and the model name.
+`model_config` is the full `ModelConfig` (`provider`, `name`, `base_url`,
+`api_key`, `timeout`, `retry_attempts`, `max_output_tokens`, `providers`, and
+the other provider settings). Rust refuses an agent that sets both.
+
+For offline tests, give the agent a host model function (`model_handler`) in
+every SDK. Keep provider keys in environment variables or secure runtime
+configuration rather than source code.
+
+## Call a model directly
+
+`Model` is a value like `Agent`: its one required member is the model string,
+and `generate(prompt)` sends a single model request without the agent loop. It
+returns the provider's response (a `types.ModelGenerateResponse`).
 
 <Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, AnthropicModel, ModelCascade, OpenAICompatibleModel
+from ish import Model
 
-cascade = ModelCascade(
-    [
-        OpenAICompatibleModel(model="gpt-4o-mini"),
-        AnthropicModel(model="claude-sonnet-4-6"),
-    ]
-)
-
-agent = Agent(name="assistant", model=cascade)
+print(Model("openai:gpt-4o-mini").generate("Say hello."))
 ```
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ModelCascade } from "ish-harness";
+import { Model } from "ish-harness";
 
-const cascade = new ModelCascade([
-  { provider: "openai_chat", name: "gpt-4o-mini" },
-  { provider: "anthropic", name: "claude-sonnet-4-6" },
-]);
-
-const agent = new Agent({ name: "assistant", model: cascade });
+console.log(new Model("openai:gpt-4o-mini").generate("Say hello."));
 ```
 
-  </TabItem>
-  <TabItem value="rust" label="Rust">
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
-use std::sync::Arc;
-use ish_harness::models::model_backend_from_config;
-use ish_harness::Agent;
-use serde_json::json;
+use ish_harness::errors::Error;
+use ish_harness::Model;
 
-let cascade = model_backend_from_config(
-    &json!({
-        "providers": [
-            { "provider": "openai_chat", "name": "gpt-4o-mini" },
-            { "provider": "anthropic", "name": "claude-sonnet-4-6" }
-        ]
-    }),
-    None,
-)?;
-let agent = Agent::builder(cascade).name("assistant").build()?;
+fn main() -> Result<(), Error> {
+    println!("{:?}", Model::new("openai:gpt-4o-mini").generate("Say hello.")?);
+    Ok(())
+}
 ```
 
-  </TabItem>
-  <TabItem value="go" label="Go">
+</TabItem>
+<TabItem value="go" label="Go">
 
 ```go
-cascade, err := ish.NewModelCascade([]ish.AgentModel{
-	{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	{Provider: "anthropic", Name: "claude-sonnet-4-6"},
-})
-if err != nil {
-	panic(err)
-}
+package main
 
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName: "assistant",
-	Model:     cascade.ToAgentModel(),
-})
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func main() {
+	response, err := ish.Model{Model: "openai:gpt-4o-mini"}.Generate("Say hello.")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(response)
+}
 ```
 
-  </TabItem>
-  <TabItem value="csharp" label="C#">
+</TabItem>
+<TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
-var cascade = new ModelCascade(
-[
-    new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    new AgentModel { Provider = "anthropic", Name = "claude-sonnet-4-6" },
-]);
-
-var request = new AgentRunRequest
-{
-    AgentName = "assistant",
-    Model = cascade.ToAgentModel(),
-    UserPrompt = "Hello",
-};
+Console.WriteLine(new Model("openai:gpt-4o-mini").Generate("Say hello."));
 ```
 
-  </TabItem>
-  <TabItem value="java" label="Java">
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ModelCascade;
-import io.github.ishharness.ModelProviderOptions;
-import java.util.List;
+import io.github.ishharness.Model;
 
-var cascade = ModelCascade.fromOptions(List.of(
-    new ModelProviderOptions("openai_chat", "gpt-4o-mini"),
-    new ModelProviderOptions("anthropic", "claude-sonnet-4-6")));
-
-var request = new IshClient.AgentRequest("gpt-4o-mini", "Be concise.", "Hello")
-    .agentName("assistant")
-    .modelCascade(cascade);
+System.out.println(new Model("openai:gpt-4o-mini").generate("Say hello."));
 ```
 
-  </TabItem>
+</TabItem>
 </Tabs>
 
-## Provider cascades (`ModelCascade`)
+## Provider cascades (`ModelConfig.providers`)
 
-Configure ordered provider fallbacks evaluated by the Rust runtime:
+A cascade lists providers in fallback order in the `providers` member of the
+model configuration. Each entry (a `types.ModelProvider`) has a `provider` and
+a `model` (and may carry its own `base_url`, `api_key`, and retry settings).
+The Rust runtime evaluates it:
 
+<Tabs groupId="language">
+<TabItem value="python" label="Python" default>
 
+```python
+from ish import Agent, ModelConfig
 
-A cascade configures fallback ordering according to failure classification and
-retry policy; it does not guarantee uninterrupted provider availability.
+model_config = ModelConfig(providers=[
+    {"provider": "openai_chat", "model": "gpt-4o-mini"},
+    {"provider": "anthropic", "model": "claude-sonnet-4-6"},
+    {"provider": "gemini", "model": "gemini-2.5-flash"},
+])
+agent = Agent(name="assistant", model_config=model_config, instructions="Be concise.")
+print(agent.run("Explain failover cascades in one sentence.").content)
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Agent, type ModelConfig } from "ish-harness";
+
+const modelConfig: ModelConfig = {
+  providers: [
+    { provider: "openai_chat", model: "gpt-4o-mini" },
+    { provider: "anthropic", model: "claude-sonnet-4-6" },
+    { provider: "gemini", model: "gemini-2.5-flash" },
+  ],
+};
+const agent = new Agent({ name: "assistant", model_config: modelConfig, instructions: "Be concise." });
+console.log(agent.run("Explain failover cascades in one sentence.").content);
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::ModelProvider;
+use ish_harness::{Agent, ModelConfig, ProviderKind};
+
+fn main() -> Result<(), Error> {
+    let model_config = ModelConfig::new().providers([
+        ModelProvider::new().provider(ProviderKind::OPENAI_CHAT).model("gpt-4o-mini"),
+        ModelProvider::new().provider(ProviderKind::ANTHROPIC).model("claude-sonnet-4-6"),
+        ModelProvider::new().provider(ProviderKind::GEMINI).model("gemini-2.5-flash"),
+    ]);
+    let agent = Agent::new().name("assistant").model_config(model_config).instructions("Be concise.");
+    println!("{}", agent.run("Explain failover cascades in one sentence.")?.content);
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func main() {
+	agent := ish.Agent{
+		Name: new("assistant"),
+		ModelConfig: &ish.ModelConfig{Providers: new([]types.ModelProvider{
+			{Provider: new(ish.ProviderKindOpenaiChat), Model: "gpt-4o-mini"},
+			{Provider: new(ish.ProviderKindAnthropic), Model: "claude-sonnet-4-6"},
+			{Provider: new(ish.ProviderKindGemini), Model: "gemini-2.5-flash"},
+		})},
+		Instructions: new("Be concise."),
+	}
+	result, err := agent.Run("Explain failover cascades in one sentence.")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Content)
+}
+```
+
+</TabItem>
+<TabItem value="csharp" label="C#">
+
+```csharp
+using Ish.Harness;
+
+var agent = new Agent
+{
+    Name = "assistant",
+    ModelConfig = new ModelConfig
+    {
+        Providers =
+        [
+            new() { Provider = "openai_chat", Model = "gpt-4o-mini" },
+            new() { Provider = "anthropic", Model = "claude-sonnet-4-6" },
+            new() { Provider = "gemini", Model = "gemini-2.5-flash" },
+        ],
+    },
+    Instructions = "Be concise.",
+};
+Console.WriteLine(agent.Run("Explain failover cascades in one sentence.").Content);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.Agent;
+import io.github.ishharness.ModelConfig;
+import io.github.ishharness.ProviderKind;
+import io.github.ishharness.types.ModelProvider;
+import java.util.List;
+
+var modelConfig = new ModelConfig().withProviders(List.of(
+    new ModelProvider().withProvider(ProviderKind.OPENAI_CHAT).withModel("gpt-4o-mini"),
+    new ModelProvider().withProvider(ProviderKind.ANTHROPIC).withModel("claude-sonnet-4-6"),
+    new ModelProvider().withProvider(ProviderKind.GEMINI).withModel("gemini-2.5-flash")));
+var agent = new Agent().withName("assistant").withModelConfig(modelConfig).withInstructions("Be concise.");
+System.out.println(agent.run("Explain failover cascades in one sentence.").getContent());
+```
+
+</TabItem>
+</Tabs>
+
+A cascade sets the fallback order. Failure classification and the retry policy
+decide when the runtime moves to the next provider. A cascade does not
+guarantee uninterrupted provider availability.
 
 ## Offline model tests
 
-Use `MockModel` or `ReplayModel` (Python), `MockModel` (Rust), or an in-process
-host model callback (TypeScript, Go, C#, and Java) to run unit tests without
-network requests:
+Run unit tests without network requests by giving the agent an in-process
+model: a plain function in the agent's `model_handler` member (or
+`async_model_handler` for an asynchronous function; Rust refuses an agent that
+sets both). The function answers each model request of the run with a
+`types.ModelResponse`, so the agent loop, tools, and policies run exactly as
+they do against a provider.
 
-<Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+| Language | Offline model member |
+| --- | --- |
+| Python | `Agent(model_handler=generate)` |
+| TypeScript | `new Agent({ model_handler: generate })` |
+| Rust | `Agent::new().model_handler(generate)` |
+| Go | `ish.Agent{ModelHandler: generate}` |
+| C# | `new Agent { ModelHandler = Generate }` |
+| Java | `new Agent().withModelHandler(...)` |
 
-```python
-from ish import ReplayModel
+See [Model integrations](../integrations/models) for structured decisions,
+endpoint options, retry settings, and pricing rates.
 
-model = ReplayModel(fixtures=[{"content": "fixture response"}])
-```
+## Decisions (`model.decide`)
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+All SDKs expose Rust's `model.decide` as the static method
+`Decisions.decide(text, questions)` (`Decisions.Decide` in Go and C#). The
+optional members of `types.ModelDecideRequest` are named options of the call
+(`DecideWith` in Go, `decide_with` in Rust, a `ModelDecideRequest` argument
+in Java).
+Questions are tagged JSON objects:
 
-```typescript
-import { Agent } from "ish-harness";
+- `{type: "predicate", name, instructions}`
+- `{type: "choice", name, instructions, choices: string[]}`
+- `{type: "score", name, instructions, levels: string[]}`
 
-const agent = new Agent({
-  name: "tester",
-  model: {
-    generate: () => ({ content: "fixture response" }),
-  },
-});
-```
-
-  </TabItem>
-  <TabItem value="rust" label="Rust">
-
-```rust
-use std::sync::Arc;
-use ish_harness::data_plane::types::ModelResponse;
-use ish_harness::{Agent, MockModel};
-
-let response = ModelResponse {
-    content: Some("fixture response".to_string()),
-    tool_calls: vec![],
-    prompt_tokens: 0,
-    cached_prompt_tokens: 0,
-    cache_write_tokens: 0,
-    completion_tokens: 0,
-    reasoning_tokens: 0,
-    total_tokens: 0,
-    latency_ms: 0.0,
-    provider: None,
-    model: None,
-    estimated_cost_usd: None,
-    cost_rate_provenance: None,
-};
-let agent = Agent::builder(Arc::new(MockModel::new(vec![response]))).build()?;
-```
-
-  </TabItem>
-  <TabItem value="go" label="Go">
-
-```go
-agent := ish.NewAgent(client, ish.AgentRunRequest{
-	AgentName: "tester",
-	HostModel: func(ctx context.Context, req map[string]any) (map[string]any, error) {
-		return map[string]any{"content": "fixture response"}, nil
-	},
-})
-```
-
-  </TabItem>
-  <TabItem value="csharp" label="C#">
-
-```csharp
-using Ish.Harness;
-
-var request = new AgentRunRequest
-{
-    AgentName = "tester",
-    UserPrompt = "Check pipeline",
-    HostModel = _ => new { content = "fixture response" },
-};
-```
-
-  </TabItem>
-  <TabItem value="java" label="Java">
-
-```java
-import io.github.ishharness.IshClient;
-import java.util.Map;
-
-var request = new IshClient.AgentRequest("mock", "", "Check pipeline")
-    .agentName("tester")
-    .hostModel(req -> Map.of("content", "fixture response"));
-```
-
-  </TabItem>
-</Tabs>
-
-See [Model integrations](../integrations/models) for structured decisions
-(`model.decide`), endpoint options, retry settings, and pricing rates.
-
-## DecisionsClient
-
-All SDKs expose a typed `DecisionsClient` over Rust's `model.decide`. Questions are tagged JSON objects: `{type: "predicate", name, instructions}`, `{type: "choice", name, instructions, choices: string[]}`, or `{type: "score", name, instructions, levels: string[]}`. Do not use the former `single_select` / `options` shape. See [the integration examples](../integrations/models#decisions-api-modeldecide) for all six language snippets.
-
+See [the integration examples](../integrations/models) for all six language
+snippets.

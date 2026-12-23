@@ -1,6 +1,6 @@
 ---
 title: Scoped Memory & Skills
-description: "End-to-end recipe: store and search scoped long-term agent memories across sessions using MemoryStore across all 6 SDKs."
+description: "End-to-end recipe: store and search scoped long-term agent memories across sessions using Memory across all 6 SDKs."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -10,11 +10,11 @@ import TabItem from '@theme/TabItem';
 
 > **Step 6 of 10** — Now that your agent runs safely with approvals, persist organizational rules and learned facts across sessions. Previous: [Step 5: Human-in-the-Loop Approval Gate](./human-in-the-loop).
 
-Unlike conversation dialogue (which resets per session), **`MemoryStore`** holds reusable facts organized by `scope` (`agent`, `project`, or custom scopes) and `key`. Attach a SQLite persistence path to retain memories across restarts, and combine it with `SkillCatalog` for progressive `SKILL.md` instructions.
+Unlike conversation dialogue (which resets per session), **`Memory`** holds reusable facts organized by `scope` (`agent`, `project`, or custom scopes) and `key`. Build it with a `Persistence` object as its `persistence` member (for example `Persistence(path="memories.db")`, a SQLite store) to retain memories across restarts, and combine it with `Skills` for progressive `SKILL.md` instructions.
 
 ```mermaid
 flowchart LR
-    App["App / Agent"] -->|"store(key, value, scope)"| Mem["MemoryStore (Rust)"]
+    App["App / Agent"] -->|"store(key, value, scope)"| Mem["Memory (Rust)"]
     Mem -->|"search(query, scope?)"| Recall["Matching Entries"]
     Mem -->|"Optional SQLite WAL"| DB["memories.db"]
 ```
@@ -27,33 +27,22 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import MemoryStore, ScopedMemoryEntry
+from ish import Memory
 
 
 def main() -> None:
-    mem = MemoryStore(
-        initial_entries=[
-            ScopedMemoryEntry(
-                key="deployment_policy",
-                value="Review migrations before rollout",
-                scope="agent",
-            ),
-            ScopedMemoryEntry(
-                key="primary_region",
-                value="eu-west-1",
-                scope="project",
-            ),
-        ]
-    )
+    memory = Memory()
+    try:
+        memory.store("deployment_policy", "Review migrations before rollout", scope="agent")
+        memory.store("primary_region", "eu-west-1", scope="project")
+        memory.store("rollback_check", "Keep the previous image available", scope="agent")
+        memory.store("service_owner", "platform-team", scope="project")
 
-    mem.store("rollback_check", "Keep the previous image available", scope="agent")
-    mem.store("service_owner", "platform-team", scope="project")
-
-    policy = mem.get("deployment_policy", scope="agent")
-    print("Policy:", policy)
-
-    for entry in mem.search("rollout"):
-        print(f"[{entry.scope}] {entry.key} = {entry.value}")
+        print("Policy:", memory.get("deployment_policy", scope="agent"))
+        for entry in memory.search("rollout").results:
+            print(f"[{entry.scope}] {entry.key} = {entry.content}")
+    finally:
+        memory.close()
 
 
 main()
@@ -63,26 +52,21 @@ main()
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, MemoryStore } from "ish-harness";
+import { Memory } from "ish-harness";
 
-const client = new IshClient();
-const mem = new MemoryStore(client);
-
+const memory = new Memory();
 try {
-  mem.store("deployment_policy", "Review migrations before rollout", "agent");
-  mem.store("primary_region", "eu-west-1", "project");
-  mem.store("rollback_check", "Keep the previous image available", "agent");
-  mem.store("service_owner", "platform-team", "project");
+  memory.store("deployment_policy", "Review migrations before rollout", { scope: "agent" });
+  memory.store("primary_region", "eu-west-1", { scope: "project" });
+  memory.store("rollback_check", "Keep the previous image available", { scope: "agent" });
+  memory.store("service_owner", "platform-team", { scope: "project" });
 
-  console.log("Policy:", mem.get("deployment_policy", "agent"));
-
-  const { entries } = mem.search("rollout");
-  for (const entry of entries) {
+  console.log("Policy:", memory.get("deployment_policy", { scope: "agent" }));
+  for (const entry of memory.search("rollout").results) {
     console.log(`[${entry.scope}] ${entry.key} = ${entry.content}`);
   }
 } finally {
-  mem.close();
-  client.close();
+  memory.close();
 }
 ```
 
@@ -90,21 +74,28 @@ try {
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::MemoryStore;
+use ish_harness::errors::Error;
+use ish_harness::types::{MemoryGetRequest, MemoryStoreRequest};
+use ish_harness::Memory;
 
-fn main() {
-    let mem = MemoryStore::new();
-    mem.store("agent", "deployment_policy", "Review migrations before rollout");
-    mem.store("project", "primary_region", "eu-west-1");
-    mem.store("agent", "rollback_check", "Keep the previous image available");
-    mem.store("project", "service_owner", "platform-team");
+fn main() -> Result<(), Error> {
+    let memory = Memory::new();
 
-    if let Some(policy) = mem.get("deployment_policy", Some("agent")) {
-        println!("Policy: {policy}");
+    for (key, content, scope) in [
+        ("deployment_policy", "Review migrations before rollout", "agent"),
+        ("primary_region", "eu-west-1", "project"),
+        ("rollback_check", "Keep the previous image available", "agent"),
+        ("service_owner", "platform-team", "project"),
+    ] {
+        memory.store_with(key, content, MemoryStoreRequest::new().scope(scope))?;
     }
-    for entry in mem.search("rollout", None) {
+
+    let policy = memory.get_with("deployment_policy", MemoryGetRequest::new().scope("agent"))?;
+    println!("Policy: {}", policy.unwrap_or_default());
+    for entry in memory.search("rollout")?.results {
         println!("[{}] {} = {}", entry.scope, entry.key, entry.content);
     }
+    Ok(())
 }
 ```
 
@@ -116,36 +107,42 @@ package main
 
 import (
 	"fmt"
-	"log"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		log.Fatal(err)
+	memory := &ish.Memory{}
+	defer memory.Close()
+
+	for _, entry := range [][3]string{
+		{"deployment_policy", "Review migrations before rollout", "agent"},
+		{"primary_region", "eu-west-1", "project"},
+		{"rollback_check", "Keep the previous image available", "agent"},
+		{"service_owner", "platform-team", "project"},
+	} {
+		check(memory.StoreWith(entry[0], entry[1], types.MemoryStoreRequest{Scope: new(entry[2])}))
 	}
-	defer client.Close()
 
-	mem, err := ish.NewMemoryStore(client, "")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer mem.Close()
-
-	_ = mem.Store("deployment_policy", "Review migrations before rollout", "agent")
-	_ = mem.Store("primary_region", "eu-west-1", "project")
-	_ = mem.Store("rollback_check", "Keep the previous image available", "agent")
-	_ = mem.Store("service_owner", "platform-team", "project")
-
-	if policy, err := mem.Get("deployment_policy", "agent"); err == nil && policy != nil {
+	if policy := must(memory.GetWith("deployment_policy", types.MemoryGetRequest{Scope: "agent"})); policy != nil {
 		fmt.Println("Policy:", *policy)
 	}
-	if res, err := mem.Search("rollout", ""); err == nil {
-		for _, entry := range res.Entries {
-			fmt.Printf("[%s] %s = %s\n", entry.Scope, entry.Key, entry.Content)
-		}
+	for _, entry := range must(memory.Search("rollout")).Results {
+		fmt.Printf("[%s] %s = %s\n", entry.Scope, entry.Key, entry.Content)
 	}
 }
 ```
@@ -154,22 +151,17 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var mem = new MemoryStore(client);
+using var memory = new Memory();
 
-mem.Store("deployment_policy", "Review migrations before rollout", "agent");
-mem.Store("primary_region", "eu-west-1", "project");
-mem.Store("rollback_check", "Keep the previous image available", "agent");
-mem.Store("service_owner", "platform-team", "project");
+memory.Store("deployment_policy", "Review migrations before rollout", scope: "agent");
+memory.Store("primary_region", "eu-west-1", scope: "project");
+memory.Store("rollback_check", "Keep the previous image available", scope: "agent");
+memory.Store("service_owner", "platform-team", scope: "project");
 
-var policy = mem.Get("deployment_policy", "agent");
-Console.WriteLine($"Policy: {policy}");
-
-var search = mem.Search("rollout");
-foreach (var entry in search.Entries)
+Console.WriteLine($"Policy: {memory.Get("deployment_policy", scope: "agent")}");
+foreach (var entry in memory.Search("rollout").Results)
 {
     Console.WriteLine($"[{entry.Scope}] {entry.Key} = {entry.Content}");
 }
@@ -179,33 +171,30 @@ foreach (var entry in search.Entries)
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.MemoryStore;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-public class ScopedMemoryRecipe {
-  public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var mem = new MemoryStore(client)) {
-      mem.store("deployment_policy", "Review migrations before rollout", "agent");
-      mem.store("primary_region", "eu-west-1", "project");
-      mem.store("rollback_check", "Keep the previous image available", "agent");
-      mem.store("service_owner", "platform-team", "project");
+try (var memory = new Memory()) {
+  memory.store("deployment_policy", "Review migrations before rollout", new MemoryStoreRequest().withScope("agent"));
+  memory.store("primary_region", "eu-west-1", new MemoryStoreRequest().withScope("project"));
+  memory.store("rollback_check", "Keep the previous image available", new MemoryStoreRequest().withScope("agent"));
+  memory.store("service_owner", "platform-team", new MemoryStoreRequest().withScope("project"));
 
-      String policy = mem.get("deployment_policy", "agent");
-      System.out.println("Policy: " + policy);
-
-      var search = mem.search("rollout");
-      for (var entry : search.entries()) {
-        System.out.printf("[%s] %s = %s%n", entry.scope(), entry.key(), entry.content());
-      }
-    }
+  System.out.println("Policy: " + memory.get("deployment_policy", new MemoryGetRequest().withScope("agent")));
+  for (var item : memory.search("rollout").getResults()) {
+    System.out.printf("[%s] %s = %s%n", item.getScope(), item.getKey(), item.getContent());
   }
 }
 ```
 
 </TabItem>
 </Tabs>
+
+To give an agent the same memories, pass the object as its `memory` member and
+the skill folder as `skill_paths` (or a `Skills` object as `skills`):
+`Agent(model="openai:gpt-4o-mini", memory=memory, skill_paths=["./skills"])`.
+Rust adds the memory tools and prompt block, and builds a skill catalog for the
+run from the paths.
 
 ---
 

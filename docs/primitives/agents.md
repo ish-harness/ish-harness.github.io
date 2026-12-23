@@ -17,142 +17,116 @@ shared Rust runtime handles the cycle and configured policies.
 
 The agent itself does not decide where every kind of state belongs. Use a
 stable `session_id` plus a persistence store for dialogue that should continue
-in a later run. Use `ContextStore` for mutable task data shared with tools or
-subagents, and `MemoryStore` for reusable agent knowledge that can be recalled
+in a later run. Use `Context` for mutable task data shared with tools or
+subagents, and `Memory` for reusable agent knowledge that can be recalled
 across sessions. Context and memory are in memory unless persistence is
 configured. See [Short-Term Dialogue](../memory/conversation-history),
 [Context](../context), and [Memory](../memory).
+
+## Create an agent
+
+Every SDK runs an agent the same way: build an `Agent` value from its members
+and call `agent.run(prompt)`. The Rust execution loop does the rest. Nothing is
+opened first and nothing has to be closed afterwards: the agent holds no Rust
+state of its own.
+
+- **The members** describe the agent: its `name`, the `model` as a
+  `provider:name` string (or the full `model_config`, see
+  [Model providers](../api-reference/models)), the `instructions`, limits such
+  as `max_turns`, and its `tools`.
+- **The tools** are `Tool` values: a name, a description, the parameters in a
+  short form such as `"order_id: string"`, and the plain function that runs in
+  your application. The function receives `(arguments, cancellation)`.
+- **The result** is one `AgentRunResponse`.
+
+See [Tools](./tools) for the parameter short form, tool options, and
+asynchronous tools.
+
+Set the API key required by the selected provider before running the example.
+See [Rust quickstart](../getting-started/rust) for Rust source-build setup and
+[model integrations](../integrations/models) for provider configuration.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, tool
+from ish import Agent, Tool
 
 
-@tool
-async def lookup_order(order_id: str) -> str:
-    """Return the current status of an order."""
-    return f"Order {order_id} is being prepared."
+def lookup_order(arguments, cancellation):
+    return f"Order {arguments['order_id']} is being prepared."
 
 
-async def main() -> None:
-    agent = Agent(
-        name="order_assistant",
-        model="gpt-4o-mini",
-        instructions="Answer using the available order lookup tool when needed.",
-        tools=[lookup_order],
-        max_turns=6,
-    )
-    try:
-        result = await agent.run("Where is order A-104?")
-        print(result.content)
-    finally:
-        agent.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+agent = Agent(
+    name="order_assistant",
+    model="openai:gpt-4o-mini",
+    instructions="Answer using the available order lookup tool when needed.",
+    tools=[
+        Tool(
+            "lookup_order",
+            "Return the current status of an order.",
+            "order_id: string",
+            lookup_order,
+            read_only=True,
+        )
+    ],
+    max_turns=6,
+)
+result = agent.run("Where is order A-104?")
+print(result.content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent } from "ish-harness";
+import { Agent, Tool } from "ish-harness";
 
-async function main(): Promise<void> {
-  const agent = new Agent({
-    name: "order_assistant",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Answer using the available order lookup tool when needed.",
-    max_turns: 6,
-    tools: [
-      {
-        name: "lookup_order",
-        description: "Return the current status of an order.",
-        parameters: {
-          type: "object",
-          properties: { order_id: { type: "string" } },
-          required: ["order_id"],
-        },
-        execute: async (args) => {
-          const { order_id } = args as { order_id: string };
-          return `Order ${order_id} is being prepared.`;
-        },
-      },
-    ],
-  });
+const lookupOrder = (args: Record<string, unknown>) => `Order ${args.order_id} is being prepared.`;
 
-  try {
-    const result = await agent.run("Where is order A-104?");
-    console.log(result.content);
-  } finally {
-    agent.close();
-  }
-}
-
-main().catch(console.error);
+const agent = new Agent({
+  name: "order_assistant",
+  model: "openai:gpt-4o-mini",
+  instructions: "Answer using the available order lookup tool when needed.",
+  tools: [
+    new Tool("lookup_order", "Return the current status of an order.", "order_id: string", lookupOrder, {
+      read_only: true,
+    }),
+  ],
+  max_turns: 6,
+});
+const result = agent.run("Where is order A-104?");
+console.log(result.content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use async_trait::async_trait;
-use ish_harness::{data_plane::tool_backend::ToolBackend, Agent, OpenAIModel};
-use serde_json::{json, Value};
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Tool};
+use serde_json::{Map, Value};
 
-struct LookupOrder;
-
-#[async_trait]
-impl ToolBackend for LookupOrder {
-    fn name(&self) -> &str {
-        "lookup_order"
-    }
-
-    fn description(&self) -> &str {
-        "Return the current status of an order."
-    }
-
-    fn schema_json(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": { "order_id": { "type": "string" } },
-            "required": ["order_id"]
-        }))
-    }
-
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        let order_id = arguments["order_id"]
-            .as_str()
-            .ok_or_else(|| "order_id must be a string".to_string())?;
-        Ok(format!("Order {order_id} is being prepared."))
-    }
+fn lookup_order(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> {
+    let order_id = args["order_id"].as_str().unwrap_or("unknown");
+    Ok(format!("Order {order_id} is being prepared."))
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
+fn main() -> Result<(), Error> {
+    let lookup = Tool::new(
+        "lookup_order",
+        "Return the current status of an order.",
+        "order_id: string",
+        lookup_order,
+    )
+    .read_only(true);
+    let agent = Agent::new()
         .name("order_assistant")
+        .model("openai:gpt-4o-mini")
         .instructions("Answer using the available order lookup tool when needed.")
-        .tool(Arc::new(LookupOrder))
-        .max_turns(6)
-        .build()
-        .map_err(io::Error::other)?;
-
-    let result = agent
-        .run("Where is order A-104?")
-        .await
-        .map_err(io::Error::other)?;
+        .tools([&lookup])
+        .max_turns(6);
+    let result = agent.run("Where is order A-104?")?;
     println!("{}", result.content);
     Ok(())
 }
@@ -165,46 +139,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+func lookupOrder(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
+}
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "order_assistant",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Answer using the available order lookup tool when needed."),
-		MaxTurns:     ish.IntPtr(6),
-		Tools: []ish.AgentTool{
-			{
-				Name:        "lookup_order",
-				Description: "Return the current status of an order.",
-				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"order_id": map[string]any{"type": "string"},
-					},
-					"required": []string{"order_id"},
-				},
-				Execute: func(ctx context.Context, args map[string]any) (any, error) {
-					return fmt.Sprintf("Order %v is being prepared.", args["order_id"]), nil
-				},
-			},
-		},
-	})
-	result, err := agent.Run(context.Background(), "Where is order A-104?")
+func main() {
+	agent := ish.Agent{
+		Name:         new("order_assistant"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Answer using the available order lookup tool when needed."),
+		Tools: []ish.Tool{{
+			Name:        "lookup_order",
+			Description: "Return the current status of an order.",
+			Parameters:  "order_id: string",
+			Function:         lookupOrder,
+			ReadOnly:    new(true),
+		}},
+		MaxTurns: new(6),
+	}
+	result, err := agent.Run("Where is order A-104?")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(result["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -212,80 +174,57 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var schema = JsonDocument.Parse(
-    """{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}""");
+static object LookupOrder(JsonObject args, Cancellation c) => $"Order {args["order_id"]} is being prepared.";
 
-var result = ish.Run(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "order_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Answer using the available order lookup tool when needed.",
-    UserPrompt = "Where is order A-104?",
+    Name = "order_assistant",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Answer using the available order lookup tool when needed.",
+    Tools = [new Tool("lookup_order", "Return the current status of an order.", "order_id: string", LookupOrder, readOnly: true)],
     MaxTurns = 6,
-    Tools =
-    [
-        new AgentTool
-        {
-            Name = "lookup_order",
-            Description = "Return the current status of an order.",
-            Parameters = schema.RootElement.Clone(),
-            Execute = (args, _) =>
-            {
-                var orderId = args.GetProperty("order_id").GetString();
-                return ValueTask.FromResult<object?>($"Order {orderId} is being prepared.");
-            },
-        },
-    ],
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+};
+var result = agent.Run("Where is order A-104?");
+Console.WriteLine(result.Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Tool;
+import java.util.List;
 
-public class Main {
-  public static void main(String[] args) throws Exception {
-    var schema = new ObjectMapper().readTree(
-        "{\"type\":\"object\",\"properties\":{\"order_id\":{\"type\":\"string\"}},\"required\":[\"order_id\"]}");
-
-    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Answer using the available order lookup tool when needed.",
-              "Where is order A-104?")
-          .provider("openai_chat")
-          .agentName("order_assistant")
-          .maxTurns(6)
-          .tool(
-              "lookup_order",
-              "Return the current status of an order.",
-              schema,
-              toolArgs -> "Order " + toolArgs.path("order_id").asText() + " is being prepared.");
-
-      JsonNode result = ish.runAgent(request);
-      System.out.println(result.path("content").asText());
-    }
-  }
-}
+var lookupOrder = new Tool("lookup_order", "Return the current status of an order.", "order_id: string",
+    (args, cancellation) -> "Order " + args.get("order_id").asText() + " is being prepared.")
+    .withReadOnly(true);
+var agent = new Agent()
+    .withName("order_assistant")
+    .withModel("openai:gpt-4o-mini")
+    .withInstructions("Answer using the available order lookup tool when needed.")
+    .withTools(List.of(lookupOrder))
+    .withMaxTurns(6);
+var result = agent.run("Where is order A-104?");
+System.out.println(result.getContent());
 ```
 
   </TabItem>
 </Tabs>
 
+An agent does not remember the conversation between runs. To continue one,
+pass the previous result's `history` as a per-run option:
+`agent.run("And tomorrow?", history=result.history)` in Python, with the same
+option in the other SDKs (`RunWith` in Go, `run_with` in Rust; see the
+[Agent API overview](../api-reference/agent)). For durable conversations, use
+`session_id` with persistence.
 
 ## How the agent loop works
 
-Before the first model call, the runtime validates the request and applies input
+Before the first model call, the runtime validates the agent and applies input
 checks. If configured, it also loads prior session history. Each turn then asks
 the model for an answer or tool call. Tool calls pass through permissions and
 guardrails before execution, and their results become input for the next turn.
@@ -313,6 +252,9 @@ The runtime can also prefetch likely read-only work when you configure a draft m
 
 ### Configure run limits
 
+These are members of `Agent`, and any of them can also be overridden for a
+single run as a per-run option.
+
 | Setting | What it controls |
 | --- | --- |
 | `max_turns` | Maximum number of model/tool cycles |
@@ -323,92 +265,128 @@ The runtime can also prefetch likely read-only work when you configure a draft m
 | `tombstone_observations` | Replaces older tool results in the conversation with a short note; tools can still access the original result during the run |
 | `enable_circuit_breaker` | Stops repeated identical tool calls |
 
-See the [API reference](../api-reference/agent) for every option and its defaults.
-
-## Create an agent
-
-Each language exposes an agent entry point backed by the same Rust execution
-loop. Python offers a host-specific `@tool` decorator for automatic schema
-inference. TypeScript, Go, C#, and Java register explicit JSON Schema tool
-descriptors. Rust applications can provide their own tool implementation using
-the Rust tool interface.
-
-
-
-Set the API key required by the selected provider before running the example.
-See [Rust quickstart](../getting-started/rust) for Rust source-build setup and
-[model integrations](../integrations/models) for provider configuration.
+See the [API reference](../api-reference/agent) for the run, stream, and
+per-run options.
 
 ## Streaming events
 
-The runtime enriches each `StreamEvent` with monotonic per-run `sequence`,
+`agent.stream(prompt)` takes the same options as `agent.run` and returns an
+`AgentStream` instead of waiting for the answer. The run starts with the first
+pull. The stream is a synchronous and an asynchronous iterator of
+`StreamEvent` values; `result()` returns the final `AgentRunResponse` (it fails
+with `stream_not_finished` before the last event) and `close()` stops the run
+early.
+
+The runtime enriches each event with a monotonic per-run `sequence`,
 `trace_id`, optional `session_id`, `event_id` (`"<trace_id>:<16-hex sequence>"`),
 and `tool_call_id` when present. The terminal `"done"` event carries the
-serialized `AgentResult` payload (`usage`, `model_usages`, `total_cost_usd`, and
-`verification`):
+serialized run result (`content`, token counts, `model_usages`,
+`total_cost_usd`, and `verification`).
+
+The snippet below streams a run that has no tools and prints each event type.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-async for event in agent.stream("Summarize order A-104."):
-    if event.event_type == "token":
-        print(event.data, end="", flush=True)
+from ish import Agent
+
+agent = Agent(model="openai:gpt-4o-mini")
+stream = agent.stream("Summarize order A-104.")
+for event in stream:
+    print(event.event_type)
+print("Final:", stream.result().content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-for await (const event of agent.stream("Summarize order A-104.")) {
-  console.log(event.event_type, event.data);
+import { Agent } from "ish-harness";
+
+const agent = new Agent({ model: "openai:gpt-4o-mini" });
+const stream = agent.stream("Summarize order A-104.");
+for (const event of stream) {
+  console.log(event.event_type);
 }
+console.log("Final:", stream.result().content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-let result = agent
-    .stream("Summarize order A-104.", &mut |event| {
-        println!("{}: {}", event.event_type, event.data);
-    })
-    .await
-    .map_err(io::Error::other)?;
-println!("Final: {}", result.content);
+use ish_harness::errors::Error;
+use ish_harness::Agent;
+
+fn main() -> Result<(), Error> {
+    let agent = Agent::new().model("openai:gpt-4o-mini");
+    let stream = agent.stream("Summarize order A-104.")?;
+    while let Some(event) = stream.next()? {
+        println!("{:?}", event.event_type);
+    }
+    println!("Final: {}", stream.result()?.content);
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-result, err := agent.Stream(
-	context.Background(),
-	"Summarize order A-104.",
-	func(event map[string]any) {
-		fmt.Println(event["event_type"], event["data"])
-	},
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
+
+func main() {
+	agent := ish.Agent{Model: "openai:gpt-4o-mini"}
+	stream, err := agent.Stream("Summarize order A-104.")
+	if err != nil {
+		panic(err)
+	}
+	for event := range stream.Events() {
+		fmt.Println(event.EventType)
+	}
+	result, err := stream.Result()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("Final:", result.Content)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-await foreach (var item in ish.StreamAsync(request, cts.Token))
+using Ish.Harness;
+
+var agent = new Agent { Model = "openai:gpt-4o-mini" };
+var stream = agent.Stream("Summarize order A-104.");
+foreach (StreamEvent e in stream)
 {
-    Console.WriteLine(item);
+    Console.WriteLine(e.EventType);
 }
+Console.WriteLine($"Final: {stream.Result().Content}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-JsonNode result = ish.streamAgent(
-    request,
-    event -> System.out.println(event.path("event_type").asText() + ": " + event.path("data")));
+import io.github.ishharness.Agent;
+import io.github.ishharness.StreamEvent;
+
+var agent = new Agent().withModel("openai:gpt-4o-mini");
+var stream = agent.stream("Summarize order A-104.");
+for (StreamEvent e : stream) {
+    System.out.println(e.getEventType());
+}
+System.out.println("Final: " + stream.result().getContent());
 ```
 
   </TabItem>
@@ -416,18 +394,21 @@ JsonNode result = ish.streamAgent(
 
 ## Results, checkpoints
 
-`AgentResult` reports `trace_id`, `content`,
-`history`, `tool_calls_count`, `duration_ms`, `prompt_tokens`,
-`completion_tokens`, `reasoning_tokens`, `total_tokens`, `total_cost_usd`,
-`cost_is_estimate`, `cost_estimate_complete`, `model_usages`, and
-`verification` (`VerificationReport` with `status`: `"passed"`, `"incomplete"`,
-or `"not_configured"`). Durable runner checkpoints (`RunnerCheckpointOptions`)
-bind the saved run to a fingerprint of its tools, instructions, and settings.
-If these inputs change before resume, ISH stops instead of continuing with a
-different setup. See [SQLite storage](../persistence/sqlite-wal) for details.
+`AgentRunResponse` reports `trace_id`, `content`, `history`,
+`tool_calls_count`, `duration_ms`, `prompt_tokens`, `completion_tokens`,
+`reasoning_tokens`, `total_tokens`, `total_cost_usd`, `cost_is_estimate`,
+`cost_estimate_complete`, `model_usages`, `data`, `warnings`, and
+`verification`. The response is an open object: members it does not declare
+are kept in its `extra` members. `verification` (a `RunVerification`) has a
+`status` of `"passed"`, `"incomplete"`, or `"not_configured"`.
 
-For language-specific option names and builder signatures, consult the package
-guides:
+Durable runner checkpoints bind the saved run to a fingerprint of its tools,
+instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to
+resume) as per-run options of `agent.run`. If these inputs change before
+resume, ISH stops instead of continuing with a different setup. See
+[SQLite storage](../persistence/sqlite-wal) for details.
+
+For language-specific names and signatures, consult the package guides:
 
 - [Python SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/python/README.md)
 - [TypeScript SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/typescript/README.md)
@@ -436,11 +417,117 @@ guides:
 - [C# SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/csharp/README.md)
 - [Java SDK](https://github.com/ish-harness/ish-harness/blob/main/sdks/java/README.md)
 
-The shared conformance suite checks selected portable behavior across the six
-SDKs. Idiomatic method names, signatures, and host integrations can differ by
-language; the shared behavior covered by the suite is defined by the Rust
-operations and their conformance cases. The suite does not cover every possible
-input. See [SDK coverage](../getting-started/sdks) for its scope.
+All six SDKs are generated from one description of the Rust core, so they expose
+the same classes, members, and errors. Only casing and the
+[host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
+(async model, error wrappers, cleanup syntax, and similar) differ. The shared
+conformance suite checks selected portable behavior across the six SDKs; it
+does not cover every possible input. See [SDK coverage](../getting-started/sdks)
+for its scope.
+
+## Blocking, asynchronous, and remote agents
+
+`Agent` has a blocking and an asynchronous form of each call, named the same
+way in each SDK: the bare name blocks (`run`, `stream`), and the asynchronous
+form is `run_async` in Python and Rust, `runAsync` in TypeScript and Java, and
+`RunAsync` in C# and Go (Go returns a future: `agent.RunAsync(prompt).Wait()`).
+Use the asynchronous form from `async` code, and whenever a tool or subagent is
+an `AsyncTool` or `AsyncSubagent`: a blocking run with an asynchronous function
+fails with Rust's `async_handler_in_sync_call` error.
+
+To run an agent on a remote ISH server, build a `RemoteAgent` with the server's
+`url` (and optionally `api_key` and `timeout`) and call `run(prompt)`. It
+returns the remote run's result.
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```python
+from ish import RemoteAgent
+
+remote = RemoteAgent(url="http://127.0.0.1:8080/agent")
+print(remote.run("Where is order A-104?"))
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```typescript
+import { RemoteAgent } from "ish-harness";
+
+const remote = new RemoteAgent({ url: "http://127.0.0.1:8080/agent" });
+console.log(remote.run("Where is order A-104?"));
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```rust
+use ish_harness::errors::Error;
+use ish_harness::RemoteAgent;
+
+fn main() -> Result<(), Error> {
+    let remote = RemoteAgent::new().url("http://127.0.0.1:8080/agent");
+    println!("{:?}", remote.run("Where is order A-104?")?);
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func main() {
+	remote := ish.RemoteAgent{URL: new("http://127.0.0.1:8080/agent")}
+	result, err := remote.Run("Where is order A-104?")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result)
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```csharp
+using Ish.Harness;
+
+var remote = new RemoteAgent { Url = "http://127.0.0.1:8080/agent" };
+Console.WriteLine(remote.Run("Where is order A-104?"));
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+{/* ish:no-run: needs a remote ISH agent server listening at the given URL */}
+```java
+import io.github.ishharness.RemoteAgent;
+
+var remote = new RemoteAgent().withUrl("http://127.0.0.1:8080/agent");
+System.out.println(remote.run("Where is order A-104?"));
+```
+
+  </TabItem>
+</Tabs>
+
+For coding tasks, compose the workspace tools, context, skills, memory,
+planning, policy gates, and subagents that `Agent` accepts as members. There
+is no one-call coding-agent constructor in the public SDK surface. The
+`ish-code` command-line application is a separate Rust application.
 
 ## Continue reading
 
@@ -448,8 +535,3 @@ input. See [SDK coverage](../getting-started/sdks) for its scope.
 - [Subagents](./subagents)
 - [Interceptors](../interceptors)
 - [Workflows](../workflows)
-
-## Reusable, remote agents
-
-All six language SDKs provide a reusable `Agent` abstraction; Go, C#, and Java expose it alongside their `IshClient` run APIs. `RemoteAgent` provides a typed remote-run helper in the host SDKs. For coding tasks, compose the workspace tools, context, skills, memory, planning, policy gates, and child-agent definitions exposed by your SDK. There is currently no one-call coding-agent constructor in the public SDK surface. The `ish-code` command-line application is a separate Rust application. See each SDK guide for its available components and language-specific API names.
-

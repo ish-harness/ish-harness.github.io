@@ -1,7 +1,7 @@
 ---
 id: primitives
-title: Primitives, Decorators
-description: "Reference for ISH agents, tools, durable workflow steps, and language-specific API names."
+title: Primitives and Tool Definitions
+description: "Reference for ISH tools, subagents, durable workflow steps, and the generated API names in each SDK."
 slug: /api-reference/primitives
 ---
 
@@ -10,335 +10,328 @@ import TabItem from '@theme/TabItem';
 
 # Workflow Primitives
 
-Tools and durable workflow steps are shared runtime concepts exposed with
-language-idiomatic bindings. Python provides `@tool`, `@step`, and `@workflow`
-decorators; TypeScript, Go, C#, and Java configure `AgentTool` descriptors and
-`DurableWorkflow`; Rust uses `ToolBackend` and `run_durable_step`.
+Tools, subagents, and durable workflow steps are shared runtime concepts. Every
+SDK is generated from one description of the Rust core, so they use the same
+classes and members with language-cased names. Each one takes a plain function
+that receives `(arguments, cancellation)`; there is no wrapper type around it.
 
+| Language | Tools | Subagents | Durable steps |
+| --- | --- | --- | --- |
+| Python | `Tool(name, description, parameters, fn)`, `AsyncTool(...)` | `Subagent(name, description, fn)`, `AsyncSubagent(...)` | `Workflow(workflow_id).run_step(step_name, step_key, fn, ...)` / `run_step_async` |
+| TypeScript | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).runStep(...)` / `runStepAsync` |
+| Rust | `Tool::new(name, description, parameters, f)`, `AsyncTool::new(...)` (returns a `Tool`) | `Subagent::new(name, description, f)`, `AsyncSubagent::new(...)` | `Workflow::new(workflow_id).run_step(...)` / `run_step_with` |
+| Go | `ish.Tool{Name, Description, Parameters, Function}`, with `IsAsync: true` for an asynchronous function | `ish.Subagent{Name, Description, Function}`, with `IsAsync: true` | `(&ish.Workflow{WorkflowID: id}).RunStep(...)` / `RunStepWith` |
+| C# | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).RunStep(...)` / `RunStepAsync` |
+| Java | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).runStep(...)` / `runStepAsync` |
 
-<Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
-
-```python
-from ish import tool
-
-
-@tool(requires_approval=True, read_only=False)
-async def update_account(account_id: str, status: str) -> dict[str, str]:
-    """Update an account status after approval."""
-    return {"account_id": account_id, "status": status}
-```
-
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
-
-```typescript
-import type { ToolDefinition } from "ish-harness";
-
-const updateAccount: ToolDefinition = {
-  name: "update_account",
-  description: "Update an account status after approval.",
-  parameters: {
-    type: "object",
-    properties: {
-      account_id: { type: "string" },
-      status: { type: "string" },
-    },
-    required: ["account_id", "status"],
-  },
-  requires_approval: true,
-  read_only: false,
-  execute: async (args) => {
-    const { account_id, status } = args as { account_id: string; status: string };
-    return { account_id, status };
-  },
-};
-```
-
-  </TabItem>
-  <TabItem value="rust" label="Rust">
-
-```rust
-use async_trait::async_trait;
-use ish_harness::data_plane::tool_backend::ToolBackend;
-use serde_json::{json, Value};
-
-struct UpdateAccountTool;
-
-#[async_trait]
-impl ToolBackend for UpdateAccountTool {
-    fn name(&self) -> &str {
-        "update_account"
-    }
-
-    fn description(&self) -> &str {
-        "Update an account status after approval."
-    }
-
-    fn schema_json(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": {
-                "account_id": { "type": "string" },
-                "status": { "type": "string" }
-            },
-            "required": ["account_id", "status"]
-        }))
-    }
-
-    fn requires_approval(&self) -> bool {
-        true
-    }
-
-    fn read_only(&self) -> bool {
-        false
-    }
-
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        Ok(json!({
-            "account_id": arguments["account_id"],
-            "status": arguments["status"]
-        })
-        .to_string())
-    }
-}
-```
-
-  </TabItem>
-  <TabItem value="go" label="Go">
-
-```go
-updateAccountTool := ish.AgentTool{
-	Name:             "update_account",
-	Description:      "Update an account status after approval.",
-	RequiresApproval: ish.BoolPtr(true),
-	ReadOnly:         ish.BoolPtr(false),
-	Parameters: map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"account_id": map[string]any{"type": "string"},
-			"status":     map[string]any{"type": "string"},
-		},
-		"required": []string{"account_id", "status"},
-	},
-	Execute: func(ctx context.Context, args map[string]any) (any, error) {
-		return map[string]any{
-			"account_id": args["account_id"],
-			"status":     args["status"],
-		}, nil
-	},
-}
-```
-
-  </TabItem>
-  <TabItem value="csharp" label="C#">
-
-```csharp
-using System.Text.Json;
-using Ish.Harness;
-
-using var schema = JsonDocument.Parse(
-    """{"type":"object","properties":{"account_id":{"type":"string"},"status":{"type":"string"}},"required":["account_id","status"]}""");
-
-var updateAccountTool = new AgentTool
-{
-    Name = "update_account",
-    Description = "Update an account status after approval.",
-    Parameters = schema.RootElement.Clone(),
-    RequiresApproval = true,
-    ReadOnly = false,
-    Execute = (args, _) => ValueTask.FromResult<object?>(new
-    {
-        account_id = args.GetProperty("account_id").GetString(),
-        status = args.GetProperty("status").GetString(),
-    }),
-};
-```
-
-  </TabItem>
-  <TabItem value="java" label="Java">
-
-```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.IshClient;
-import java.util.Map;
-
-var mapper = new ObjectMapper();
-var schema = mapper.readTree(
-    "{\"type\":\"object\",\"properties\":{\"account_id\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"account_id\",\"status\"]}");
-
-request.tool(
-    "update_account",
-    "Update an account status after approval.",
-    schema,
-    args -> Map.of(
-        "account_id", args.path("account_id").asText(),
-        "status", args.path("status").asText()),
-    new IshClient.AgentToolOptions().requiresApproval(true).readOnly(false));
-```
-
-  </TabItem>
-</Tabs>
+`Tool` and `Subagent` take a blocking function; `AsyncTool` and
+`AsyncSubagent` take an asynchronous one. In Go, which has no async functions,
+both are the same struct with `IsAsync: true`. Every SDK reads the kind from
+`is_async` (`IsAsync` in Go). Blocking calls need blocking functions: a
+blocking call that reaches an asynchronous function fails with Rust's
+`async_handler_in_sync_call` error, so use the asynchronous form of the call.
 
 ## Tool definitions
 
-In Python, `@tool` infers the tool name, description, and JSON Schema from type
-annotations and docstrings. Other languages pass explicit JSON Schema
-definitions or Rust `ToolBackend` implementations with the same safety and
-scheduling metadata (`requires_approval`, `read_only`, `return_direct`,
-`secret_inputs`, `unfoldable`, `mutates`, `parallel_safe`):
-
-
-
-## Durable workflow steps
-
-Steps accept `retries`, `backoff_seconds`, and `backoff_factor` evaluated by the
-shared Rust `RetryPolicy`. Retry callbacks may run more than once, so keep
-external side effects idempotent:
+This tool requires human approval before it runs. The tool's options carry the
+safety and scheduling metadata; the function is the code that runs once the
+call is approved:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SQLiteLogger, step, workflow
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+from ish import Tool
 
 
-@step(retries=2, backoff_seconds=0.5)
-async def validate_record(record_id: str) -> dict[str, str]:
-    return {"record_id": record_id, "status": "valid"}
+def update_account(arguments, cancellation):
+    return {"account_id": arguments["account_id"], "status": arguments["status"]}
 
 
-@workflow(name="record_check", persistence=logger)
-async def record_check(record_id: str) -> dict[str, str]:
-    return await validate_record(record_id)
+update_account_tool = Tool(
+    "update_account",
+    "Update an account status after approval.",
+    "account_id: string, status: string",
+    update_account,
+    requires_approval=True,
+    read_only=False,
+)
+print(update_account_tool.name, update_account_tool.requires_approval)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, IshClient } from "ish-harness";
+import { Tool } from "ish-harness";
 
-const client = new IshClient();
-const wf = new DurableWorkflow(client, "record_check", "./data/workflow.db");
+const updateAccount = (args: Record<string, unknown>) => ({ account_id: args.account_id, status: args.status });
 
-const result = await wf.runHostStep(
-  "validate_record",
-  { record_id: "rec-1" },
-  async (input) => {
-    const { record_id } = input as { record_id: string };
-    return { record_id, status: "valid" };
-  },
-  { retries: 2, backoffSeconds: 0.5 },
+const updateAccountTool = new Tool(
+  "update_account",
+  "Update an account status after approval.",
+  "account_id: string, status: string",
+  updateAccount,
+  { requires_approval: true, read_only: false },
 );
-console.log(result);
-
-wf.close();
-client.close();
+console.log(updateAccountTool.name, updateAccountTool.requires_approval);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use async_trait::async_trait;
-use ish_harness::persistence::SqliteWalLogger;
-use ish_harness::workflows::{run_durable_step, StepFn};
-use serde_json::{json, Value};
+use ish_harness::errors::Error;
+use ish_harness::{Cancellation, Tool};
+use serde_json::{json, Map, Value};
 
-struct ValidateRecord;
-
-#[async_trait]
-impl StepFn for ValidateRecord {
-    async fn execute(&self, input: Value) -> Result<Value, String> {
-        Ok(json!({ "record_id": input["record_id"], "status": "valid" }))
-    }
+fn update_account(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({ "account_id": args["account_id"], "status": args["status"] }))
 }
 
-let logger = SqliteWalLogger::new("./data/workflow.db")?;
-let result = run_durable_step(
-    &logger,
-    "record_check",
-    "validate_record",
-    "validate-rec-1",
-    json!({ "record_id": "rec-1" }),
-    false,
-    2,
-    0.5,
-    2.0,
-    &ValidateRecord,
-)
-.await?;
+fn main() {
+    let update_account_tool = Tool::new(
+        "update_account",
+        "Update an account status after approval.",
+        "account_id: string, status: string",
+        update_account,
+    )
+    .requires_approval(true)
+    .read_only(false);
+    println!("{:?} {:?}", update_account_tool.name, update_account_tool.requires_approval);
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-wf, err := ish.NewDurableWorkflow(client, "record_check", "./data/workflow.db")
-if err != nil {
-	panic(err)
-}
-defer wf.Close()
+package main
 
-result, err := wf.RunHostStep(
-	ctx,
-	"validate_record",
-	map[string]any{"record_id": "rec-1"},
-	func(_ context.Context, input any) (any, error) {
-		m := input.(map[string]any)
-		return map[string]any{"record_id": m["record_id"], "status": "valid"}, nil
-	},
-	ish.HostDurableStepOptions{Retries: 2, BackoffSeconds: 0.5},
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
+
+func updateAccount(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"account_id": args["account_id"], "status": args["status"]}, nil
+}
+
+func main() {
+	updateAccountTool := ish.Tool{
+		Name:             "update_account",
+		Description:      "Update an account status after approval.",
+		Parameters:       "account_id: string, status: string",
+		Function:              updateAccount,
+		RequiresApproval: true,
+		ReadOnly:         new(false),
+	}
+	fmt.Println(updateAccountTool.Name, updateAccountTool.RequiresApproval)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "record_check", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"record_id":"rec-1"}""");
+static object UpdateAccount(JsonObject args, Cancellation c) =>
+    new { account_id = (string?)args["account_id"], status = (string?)args["status"] };
 
-var result = await wf.RunHostStepAsync(
-    "validate_record",
-    inputDoc.RootElement,
-    (input, _) => ValueTask.FromResult<object?>(new
-    {
-        record_id = input.GetProperty("record_id").GetString(),
-        status = "valid",
-    }),
-    new HostDurableStepOptions(Retries: 2, BackoffSeconds: 0.5));
+var updateAccountTool = new Tool(
+    "update_account",
+    "Update an account status after approval.",
+    "account_id: string, status: string",
+    UpdateAccount,
+    requiresApproval: true,
+    readOnly: false);
+Console.WriteLine($"{updateAccountTool.Name} {updateAccountTool.RequiresApproval}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableWorkflow;
+import io.github.ishharness.Tool;
 import java.util.Map;
 
-try (var wf = new DurableWorkflow(client, "record_check", "./data/workflow.db")) {
-    var input = new ObjectMapper().createObjectNode().put("record_id", "rec-1");
-    var opts = new DurableWorkflow.HostStepOptions(null, null, false, 2, 0.5, 2.0);
-    var result = wf.runHostStepSync(
+var updateAccountTool = new Tool(
+        "update_account",
+        "Update an account status after approval.",
+        "account_id: string, status: string",
+        (args, cancellation) -> Map.of(
+            "account_id", args.get("account_id").asText(),
+            "status", args.get("status").asText()))
+    .withRequiresApproval(true)
+    .withReadOnly(false);
+System.out.println(updateAccountTool.getName() + " " + updateAccountTool.getRequiresApproval());
+```
+
+  </TabItem>
+</Tabs>
+
+### Parameters and options
+
+`parameters` is a short form that Rust expands into JSON Schema:
+`"name: type"` entries separated by commas, where the type is `string`,
+`integer`, `number`, `boolean`, `array`, or `object`, and a trailing `?` makes
+the parameter optional. A full JSON Schema goes in the `schema` member instead.
+See [Tools](../primitives/tools#describe-the-parameters).
+
+Every language carries the same safety and scheduling options on the tool:
+`requires_approval`, `read_only`, `return_direct`, `secret_inputs`,
+`unfoldable`, `mutates`, and `parallel_safe`. `Subagent` and `AsyncSubagent`
+take `return_direct` and `requires_approval` the same way.
+
+## Durable workflow steps
+
+`Workflow(workflow_id)` runs named steps durably; the optional `path` option
+names its SQLite database. `run_step(step_name, step_key, function)` runs one
+step with the plain function, and accepts `input`, `retries`,
+`backoff_seconds`, and `backoff_factor` as options, evaluated by the shared
+Rust retry policy. A retried function may run more than once, so keep external
+side effects idempotent.
+
+Each example runs the `validate_record` step of the `record_check` workflow
+with two retries:
+
+<Tabs groupId="language">
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import Workflow
+
+
+def validate_record(arguments, cancellation):
+    return {"record_id": arguments["record_id"], "status": "valid"}
+
+
+workflow = Workflow("record_check", path="record-check.db")
+result = workflow.run_step(
+    "validate_record",
+    "validate-rec-1",
+    validate_record,
+    input={"record_id": "rec-1"},
+    retries=2,
+)
+print(result.status, result.output)  # completed {'record_id': 'rec-1', 'status': 'valid'}
+workflow.close()
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { Workflow } from "ish-harness";
+
+const validateRecord = (args: Record<string, unknown>) => ({ record_id: args.record_id, status: "valid" });
+
+const workflow = new Workflow("record_check", { path: "record-check.db" });
+const result = workflow.runStep("validate_record", "validate-rec-1", validateRecord, {
+  input: { record_id: "rec-1" },
+  retries: 2,
+});
+console.log(result.status, result.output); // completed { record_id: 'rec-1', status: 'valid' }
+workflow.close();
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::WorkflowCallbackStepRunRequest;
+use ish_harness::{Cancellation, Workflow};
+use serde_json::{json, Map, Value};
+
+fn validate_record(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({ "record_id": args["record_id"], "status": "valid" }))
+}
+
+fn main() -> Result<(), Error> {
+    let workflow = Workflow::new("record_check").path("record-check.db");
+    let result = workflow.run_step_with(
         "validate_record",
-        input,
-        in -> Map.of("record_id", in.path("record_id").asText(), "status", "valid"),
-        opts);
-    System.out.println(result);
+        "validate-rec-1",
+        validate_record,
+        WorkflowCallbackStepRunRequest::new().input(json!({ "record_id": "rec-1" })).retries(2),
+    )?;
+    println!("{:?} {:?}", result.status, result.output);
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func validateRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"record_id": args["record_id"], "status": "valid"}, nil
+}
+
+func main() {
+	workflow := &ish.Workflow{WorkflowID: "record_check", Path: "record-check.db"}
+	defer workflow.Close()
+	result, err := workflow.RunStepWith("validate_record", "validate-rec-1", validateRecord,
+		types.WorkflowCallbackStepRunRequest{Input: map[string]any{"record_id": "rec-1"}, Retries: 2})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Status, result.Output) // completed map[record_id:rec-1 status:valid]
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text.Json.Nodes;
+using Ish.Harness;
+
+static object ValidateRecord(JsonObject args, Cancellation c) =>
+    new { record_id = (string?)args["record_id"], status = "valid" };
+
+using var workflow = new Workflow("record_check", path: "record-check.db");
+var result = workflow.RunStep("validate_record", "validate-rec-1", ValidateRecord,
+    input: new { record_id = "rec-1" }, retries: 2);
+Console.WriteLine($"{result.Status} {result.Output}"); // completed {"record_id":"rec-1","status":"valid"}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.Workflow;
+import io.github.ishharness.types.WorkflowCallbackStepRunRequest;
+import java.util.Map;
+
+try (var workflow = new Workflow("record_check").withPath("record-check.db")) {
+    var result = workflow.runStep("validate_record", "validate-rec-1",
+        (args, cancellation) -> Map.of("record_id", args.get("record_id").asText(), "status", "valid"),
+        new WorkflowCallbackStepRunRequest().withInput(Map.of("record_id", "rec-1")).withRetries(2));
+    System.out.println(result.getStatus() + " " + result.getOutput()); // completed {"record_id":"rec-1","status":"valid"}
 }
 ```
 
   </TabItem>
 </Tabs>
 
-See [Tools](../primitives/tools), [Durable workflows](../workflows), and the
-individual SDK READMEs for current API details.
+To expose a workflow to an agent as a callable primitive instead, pass a `Tool`
+whose function runs it in the agent's `workflows` member. That is an
+agent-callable primitive, not a durable workflow.
+
+See [Tools](../primitives/tools), [Subagents](../primitives/subagents),
+[Durable workflows](../workflows), and the individual SDK READMEs for current
+API details.

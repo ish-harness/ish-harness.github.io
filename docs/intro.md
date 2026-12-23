@@ -16,97 +16,68 @@ The name draws inspiration from the classical Sanskrit root **_īś_**
 (**ईश्**), meaning **“to govern, command, or master”** — reflecting sovereign
 authority and precise execution control over LLMs, tools, subagents, and
 environments without forcing model-driven agents into a fixed workflow.
-Deterministic pipelines are available through the separate, unified
-`DurableWorkflow` primitive.
-
-ISH is a runtime for building tool-using agents and durable workflows. It gives
-your application two ways to run work:
+Deterministic pipelines are available through the separate durable workflow
+primitive.
 
 New to ISH? Start with the [plain-language adopter guide](./adopter-guide),
 which explains installation status, agent setup, saved state, and workflows
 without requiring Rust knowledge.
 
+The example below gives an agent a shared context value and asks it to report
+that value. It needs an `OPENAI_API_KEY`.
+
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, ContextStore
+from ish import Agent, Context
 
-
-async def main() -> None:
-    context = ContextStore(initial_data={"case_status": "under_review"})
-    agent = Agent(
-        name="reviewer",
-        model="gpt-4o-mini",
-        instructions="Summarize the active case status from context.",
-        context=context,
-    )
-    result = await agent.run("What is the current case status?")
-    print(result.content)
-
-
-asyncio.run(main())
+context = Context()
+context.set("case_status", "under_review", author="host")
+agent = Agent(
+    name="reviewer",
+    model="openai:gpt-4o-mini",
+    instructions="Summarize the active case status from context.",
+    context=context,
+)
+print(agent.run("What is the current case status?").content)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, ContextStore, createClient } from "ish-harness";
+import { Agent, Context } from "ish-harness";
 
-const client = createClient();
-const context = new ContextStore(client);
+const context = new Context();
 context.set("case_status", "under_review", { author: "host" });
-
 const agent = new Agent({
   name: "reviewer",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
+  model: "openai:gpt-4o-mini",
   instructions: "Summarize the active case status from context.",
   context,
 });
-
-try {
-  const result = await agent.run("What is the current case status?");
-  console.log(result.content);
-} finally {
-  agent.close();
-  context.close();
-  client.close();
-}
+console.log(agent.run("What is the current case status?").content);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use ish_harness::{Agent, ContextStore, OpenAIModel};
+use ish_harness::errors::Error;
+use ish_harness::types::ContextSetRequest;
+use ish_harness::{Agent, Context};
 use serde_json::json;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let context = ContextStore::new();
-    context.set("case_status", json!("under_review"), "host", "", None);
-
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.2,
-    );
-    let agent = Agent::builder(Arc::new(model))
+fn main() -> Result<(), Error> {
+    let context = Context::new();
+    context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("host"))?;
+    let agent = Agent::new()
         .name("reviewer")
+        .model("openai:gpt-4o-mini")
         .instructions("Summarize the active case status from context.")
-        .context(context)
-        .build()
-        .map_err(io::Error::other)?;
-
-    let result = agent
-        .run("What is the current case status?")
-        .await
-        .map_err(io::Error::other)?;
-    println!("{}", result.content);
+        .context(&context);
+    println!("{}", agent.run("What is the current case status?")?.content);
     Ok(())
 }
 ```
@@ -118,40 +89,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 func main() {
-	client, err := ish.NewClient()
+	context := &ish.Context{}
+	if _, err := context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "host"}); err != nil {
+		panic(err)
+	}
+	agent := ish.Agent{
+		Name:         new("reviewer"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Summarize the active case status from context."),
+		Context:      context,
+	}
+	result, err := agent.Run("What is the current case status?")
 	if err != nil {
 		panic(err)
 	}
-	defer client.Close()
-
-	store, err := ish.NewContextStore(client, "")
-	if err != nil {
-		panic(err)
-	}
-	defer store.Close()
-
-	if _, err := store.Set("case_status", "under_review"); err != nil {
-		panic(err)
-	}
-
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		AgentName:    "reviewer",
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Summarize the active case status from context."),
-		Context:      store,
-	})
-	res, err := agent.Run(context.Background(), "What is the current case status?")
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(res["content"])
+	fmt.Println(result.Content)
 }
 ```
 
@@ -161,45 +120,36 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var ish = new IshClient();
-using var context = new ContextStore(ish);
+var context = new Context();
 context.Set("case_status", "under_review", author: "host");
-
-var result = ish.Run(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "reviewer",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    SystemPrompt = "Summarize the active case status from context.",
-    UserPrompt = "What is the current case status?",
+    Name = "reviewer",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Summarize the active case status from context.",
     Context = context,
-});
-
-Console.WriteLine(result.GetProperty("content").GetString());
+};
+Console.WriteLine(agent.Run("What is the current case status?").Content);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.ContextStore;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.Agent;
+import io.github.ishharness.Context;
+import io.github.ishharness.types.ContextSetRequest;
 
-public class Main {
-  public static void main(String[] args) {
-    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var context = new ContextStore(ish)) {
-      context.set("case_status", "under_review");
-      var request = new IshClient.AgentRequest(
-              "gpt-4o-mini",
-              "Summarize the active case status from context.",
-              "What is the current case status?")
-          .provider("openai_chat")
-          .agentName("reviewer")
-          .context(context);
-
-      System.out.println(ish.runAgent(request).path("content").asText());
-    }
+public final class Overview {
+  public static void main(String[] args) throws Exception {
+    var context = new Context();
+    context.set("case_status", "under_review", new ContextSetRequest().withAuthor("host"));
+    var agent = new Agent()
+        .withName("reviewer")
+        .withModel("openai:gpt-4o-mini")
+        .withInstructions("Summarize the active case status from context.")
+        .withContext(context);
+    System.out.println(agent.run("What is the current case status?").getContent());
   }
 }
 ```
@@ -207,18 +157,33 @@ public class Main {
   </TabItem>
 </Tabs>
 
+## Two ways to run work
 
-- **`Agent`** lets a model choose tools as it works through a request.
-- **`DurableWorkflow`** runs steps and branches that your application defines.
+ISH is a runtime for building tool-using agents and durable workflows. It gives
+your application two ways to run work:
 
-Both can use the same Rust runtime and persistence engine. The six SDKs—Python,
-TypeScript, Rust, Go, C#, and Java—provide language-native APIs that dispatch
-shared operations to that runtime and bridge host callbacks, transports, and
-resource lifetimes.
+- **Agents** (`Agent` and its `run` method) let a model choose tools as it works through a request.
+- **Durable workflows** (`Workflow` in every SDK) run steps and branches
+  that your application defines.
+
+Both use the same Rust runtime and persistence engine. All six SDKs are
+generated from one description of the Rust core and have the same public API:
+plain values built from their members with no client to open, positional
+required members and named optional ones, bare results, a blocking and an async
+form where a call can wait, and Rust's own error in every failure.
+The Python, TypeScript, Go, C#, and Java SDKs call the core through one stable C
+ABI (4.0); the Rust SDK links it in process. Each SDK bridges host callbacks,
+transports, and resource lifetimes.
+
 Large tool results and shared working data can stay in runtime storage
-instead of being copied into every model request. The optional
-[Control Plane](./integrations/control-plane) provides an HTTP service for
-traces, metrics, and database inspection; agents do not need it to run.
+instead of being copied into every model request.
+
+The optional [Control Plane](./integrations/control-plane) is an HTTP service
+for traces, metrics, and database inspection; agents do not need it to run.
+Every SDK can start it inside your process with `ControlPlaneServer`, through
+`ish-core`'s default `server` feature. The
+optional standalone `ish-server` binary runs the same service as a separate
+process.
 
 The model still does the reasoning. ISH runs the tool loop, applies configured
 policies, stores state, and handles pauses and recovery around model calls.
@@ -240,15 +205,17 @@ Read the diagram from left to right: your application uses one SDK; both
 execution styles use shared Rust runtime operations and can use the same
 persistence. The SDK also supplies host-language callbacks and any native or
 HTTP/MCP transport adapters needed by the application.
-The Control Plane is an optional observer of stored data, not a required runtime
-service.
+
+The Control Plane is an optional observer of stored data, not a required
+runtime service. Run it in-process with `ControlPlaneServer` or as the
+standalone `ish-server` binary.
 
 ## Choose how to run work
 
 | Use | When | Who decides the next action? |
 | --- | --- | --- |
-| [`Agent`](./primitives/agents) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
-| [`DurableWorkflow`](./workflows) | The process has known steps, branches, approvals, or replay requirements | Your workflow definition |
+| [Agent](./primitives/agents) (`Agent.run`) | The request needs model reasoning and tool use | The model, based on the conversation and tool results |
+| [Durable workflow](./workflows) | The process has known steps, branches, approvals, or replay requirements | Your workflow definition |
 
 These are complementary: a workflow step can call an agent, and an agent can
 delegate to subagents. Use a workflow when the order and branching rules must be
@@ -281,9 +248,9 @@ or check the service before retrying.
 - **Integrations:** Connect model providers and protocols such as MCP, A2A, ACP,
   and AG-UI. See [Integrations](./integrations).
 
-The six SDKs share a behavioral conformance suite. See [Language SDKs](./getting-started/sdks)
-for installation, platform support, and details about how the shared runtime is
-bound into each language.
+The six SDKs share a behavioral conformance suite. See
+[Language SDKs](./getting-started/sdks) for installation, platform support, and
+details about how the shared runtime is bound into each language.
 
 ## State, in plain language
 
@@ -293,10 +260,10 @@ These terms describe separate kinds of information an agent may use:
   and tool calls/results for one session. A persistence store plus a stable
   session ID writes it to the database. See [Short-Term Dialogue](./memory/conversation-history).
 - **Working context** is short-term task state that tools or collaborating
-  agents can read and update. `ContextStore` keeps JSON values and documents;
+  agents can read and update. `Context` keeps JSON values and documents;
   persistence is opt-in. See [Context](./context).
 - **Long-term memory** is searchable information intended to be recalled in
-  later conversations. `MemoryStore` is in memory by default and can be saved
+  later conversations. `Memory` is in memory by default and can be saved
   to a database with persistence enabled. See [Memory](./memory).
 - **Persistence store** is the configured SQLite database file or a
   `StorageConnector` that writes records to a database or service your

@@ -11,82 +11,62 @@ import TabItem from '@theme/TabItem';
 
 Persistence keeps traces and supported run state after the SDK process exits.
 The default storage is SQLite, backed by one Rust engine and available through
-each language SDK. Use a `StorageConnector` when your application needs to
-store the same records in a database or service it already operates.
+each language SDK as the `Persistence` class. Use a custom storage connector
+(`Persistence.connect`) when your application needs to store the same records
+in a database or service it already operates.
 
+Build a `Persistence` value with a database path and pass it to an `Agent` as its
+`persistence` member. With a file path the write mode is `DiskSync`, so each
+write is committed before the call returns.
 
-<Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, SQLiteLogger
+from ish import Agent, Persistence
 
-
-async def main() -> None:
-    persistence = SQLiteLogger(db_path="./data/traces.db")
-    await persistence.initialize()
-
-    agent = Agent(
-        name="audited_assistant",
-        model="gpt-4o-mini",
-        persistence=persistence,
-    )
-    try:
-        result = await agent.run("Summarize today's deployment checklist.")
-        print(result.content)
-        await persistence.flush()
-    finally:
-        agent.close()
-        await persistence.close()
-
-
-asyncio.run(main())
+persistence = Persistence(path="./traces.db")
+agent = Agent(name="audited_assistant", model="openai:gpt-4o-mini", persistence=persistence)
+result = agent.run("Summarize today's deployment checklist.")
+persistence.flush()
+print(result.content)
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, PersistenceStore } from "ish-harness";
+import { Agent, Persistence } from "ish-harness";
 
-const client = new IshClient();
-const store = new PersistenceStore(client, {
-  path: "./data/traces.db",
-  mode: "DiskSync",
-});
+const persistence = new Persistence({ path: "./traces.db" });
+const agent = new Agent({ name: "audited_assistant", model: "openai:gpt-4o-mini", persistence });
+const result = agent.run("Summarize today's deployment checklist.");
+persistence.flush();
+console.log(result.content);
+```
 
-const agent = new Agent({
-  name: "audited_assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  persistence_handle: store.handle,
-});
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
-try {
-  const result = await agent.run("Summarize today's deployment checklist.");
-  console.log(result.content);
-  store.flush();
-} finally {
-  agent.close();
-  store.close();
-  client.close();
+```rust
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Persistence};
+
+fn main() -> Result<(), Error> {
+    let persistence = Persistence::new().path("./traces.db");
+    let agent = Agent::new()
+        .name("audited_assistant")
+        .model("openai:gpt-4o-mini")
+        .persistence(&persistence);
+    let result = agent.run("Summarize today's deployment checklist.")?;
+    persistence.flush()?;
+    println!("{}", result.content);
+    Ok(())
 }
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
-
-```rust
-use ish_harness::persistence::SqliteWalLogger;
-
-let logger = SqliteWalLogger::new("./data/traces.db")?;
-logger.start_trace("tr-001", "audited_assistant", "Summarize deployment checklist.", 1_735_000_000.0)?;
-logger.finish_trace("tr-001", 1_735_000_001.0, "completed")?;
-logger.flush()?;
-```
-
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
 package main
@@ -94,82 +74,59 @@ package main
 import (
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func main() {
-client, err := ish.NewClient()
-if err != nil {
-	panic(err)
-}
-defer client.Close()
-
-store, err := ish.NewPersistenceStore(client, "./data/traces.db", "DiskSync", nil, "")
-if err != nil {
-	panic(err)
-}
-defer store.Close()
-
-result, err := client.RunAgent(ish.AgentRunRequest{
-	AgentName:         "audited_assistant",
-	Model:             &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	PersistenceHandle: store.Handle,
-	UserPrompt:        ish.StringPtr("Summarize today's deployment checklist."),
-})
-if err != nil {
-	panic(err)
-}
-_ = store.Flush()
-fmt.Println(result)
+	persistence := &ish.Persistence{Path: "./traces.db"}
+	agent := ish.Agent{Name: new("audited_assistant"), Model: "openai:gpt-4o-mini", Persistence: persistence}
+	result := must(agent.Run("Summarize today's deployment checklist."))
+	must(persistence.Flush())
+	fmt.Println(result.Content)
 }
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var store = new PersistenceStore(client, path: "./data/traces.db", mode: "DiskSync");
-
-using var request = new AgentRunRequest
-{
-    AgentName = "audited_assistant",
-    Model = new AgentModel { Provider = "openai_chat", Name: "gpt-4o-mini" },
-    PersistenceHandle = store.Handle,
-    UserPrompt = "Summarize today's deployment checklist.",
-};
-
-var result = client.Run(request);
-store.Flush();
-Console.WriteLine(result);
+var persistence = new Persistence { Path = "./traces.db" };
+var agent = new Agent { Name = "audited_assistant", Model = "openai:gpt-4o-mini", Persistence = persistence };
+var result = agent.Run("Summarize today's deployment checklist.");
+persistence.Flush();
+Console.WriteLine(result.Content);
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.PersistenceStore;
-import java.nio.file.Path;
+import io.github.ishharness.*;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var store = new PersistenceStore(client, "./data/traces.db", "DiskSync", null, null);
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help review deployment checklists.",
-             "Summarize today's deployment checklist.")
-         .provider("openai_chat")
-         .agentName("audited_assistant")
-         .persistenceHandle(store.handle())) {
-    var result = client.runAgent(request);
-    store.flush();
-    System.out.println(result);
+public final class Main {
+    public static void main(String[] argv) throws Exception {
+        var persistence = new Persistence().withPath("./traces.db");
+        var agent = new Agent()
+            .withName("audited_assistant")
+            .withModel("openai:gpt-4o-mini")
+            .withPersistence(persistence);
+        var result = agent.run("Summarize today's deployment checklist.");
+        persistence.flush();
+        System.out.println(result.getContent());
+    }
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## Where saved data goes
@@ -185,7 +142,7 @@ shows the usual setup.
 flowchart LR
     SDK["Any SDK"] --> Store["Shared Rust persistence engine"]
     Store --> SQLite["SQLite database"]
-    Store --> Connector["Optional StorageConnector"]
+    Store --> Connector["Optional storage connector"]
     Store --> Traces["Traces and session history"]
     Store --> Workflows["Workflow steps and checkpoints"]
     Control["Optional Control Plane"] -. "reads stored telemetry" .-> SQLite
@@ -195,8 +152,9 @@ flowchart LR
 
 SQLite is useful for local development and single-host deployments because it
 does not require a separate database service. The Control Plane tools use the
-configured SQLite WAL database for trace data by default. You can select
-another path with the CLI `--db` option.
+configured SQLite WAL database for trace data by default. If you run the
+optional standalone `ish-server` binary, select another path with its `--db`
+option.
 
 ```bash
 ish-server logs --db ./data/traces.db
@@ -220,34 +178,34 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 | Evaluation runs | Case results and report summaries | Verify and compare evaluation results |
 | External action records | Request ID and action status | Check uncertain work before retrying an external action |
 
-Session messages are stored when the run supplies a `session_id` along with a persistence store; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history.
+Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history.
 
-`ContextStore` and `MemoryStore` are separate stores and remain in memory by
-default. To keep either after the process exits, create it with the same
-persistence store and a stable namespace. Context stores working values and
-documents; memory stores searchable facts organized by scope and key. A
-namespace keeps one user's, project's, or tenant's data separate from another's.
-Python `Context` can also hold regular Python objects, which stay in that
-process only. `AgentsMdMemory` continues to use repository files for
-instructions and recorded pitfalls.
+`Context` and `Memory` are separate stores and remain in memory by default. To
+keep either after the process exits, build it with the same `Persistence`
+value and a stable namespace. Context stores working values and documents;
+memory stores searchable facts organized by scope and key. A namespace keeps
+one user's, project's, or tenant's data separate from another's. `AgentsMd`
+continues to use repository files for instructions and recorded pitfalls.
 
-| Data | Constructor settings | Storage boundary |
+| Data | Settings | Storage boundary |
 | --- | --- | --- |
-| Dialogue history (short-term conversation) | Persistence handle plus `session_id` on each agent run | Keyed by session ID |
-| Working context (short-term task state) | Persistence store plus `namespace` on `ContextStore` | Keyed by namespace |
-| Long-term memory | Persistence store plus `namespace` on `MemoryStore` | Keyed by namespace and scope |
+| Dialogue history (short-term conversation) | `Agent(persistence=...)` plus `session_id` for the run | Keyed by session ID |
+| Working context (short-term task state) | `Context(persistence=..., namespace=...)` | Keyed by namespace |
+| Long-term memory | `Memory(persistence=..., namespace=...)` | Keyed by namespace and scope |
 
-The same persistence handle can back all three; they use distinct record collections and keys. Use a stable, application-controlled namespace and avoid putting secrets into searchable memory.
+The same `Persistence` value can back all three; they use distinct record collections and keys. Use a stable, application-controlled namespace and avoid putting secrets into searchable memory.
 
 For a database-file example for each store, see [Short-Term Dialogue](../memory/conversation-history), [Context](../context), and [Memory](../memory). For the SQLite path and durability modes, see [SQLite WAL](./sqlite-wal); for application-managed databases, see [Custom Storage Connectors](./enterprise-sql).
 
 ## Use another storage backend
 
-The Python `SQLPersistence` helper accepts SQLite DSNs. To use PostgreSQL, SQL Server, Redis, or another application-managed backend, implement a [custom storage connector](./enterprise-sql).
+The built-in backend is SQLite (`Persistence` in every SDK). To use PostgreSQL, SQL Server, Redis, or another
+application-managed backend, implement a
+[custom storage connector](./enterprise-sql) and open it with `Persistence.connect`.
 
 ## Related pages
 
 - [SQLite WAL](./sqlite-wal) — durability, buffering, and SQLite settings.
 - [State snapshots](./state-snapshots) — pause for approval, resume safely, and inspect saved agent progress after an interruption.
-- [Custom Storage Connectors](./enterprise-sql) — the five-operation connector contract, atomic revisions, and database adapter patterns.
-- [Durable workflows](../workflows/durable-replay) — workflow claim leases and `side_effect_intents` crash reconciliation.
+- [Custom Storage Connectors](./enterprise-sql) — the connector contract, atomic revisions, and database adapter patterns.
+- [Durable workflows](../workflows/durable-replay) — replaying completed steps and recording external actions with `SideEffect`.

@@ -10,57 +10,82 @@ import TabItem from '@theme/TabItem';
 
 # Messaging
 
-Messaging is a delivery channel agents can use to exchange context. Use EventBus to notify live subscribers or send an agent an inbox message; use a mailbox when work needs queueing, and choose SQLite-backed delivery when it must survive a process restart. Unlike [ContextStore](../context), messaging delivers events instead of exposing shared named values that agents can query or update. For example, update a shared deployment record in `ContextStore`, then publish an event telling the reviewer agent to re-check it.
+Messaging is a delivery channel agents can use to exchange context:
 
+- Use the **event bus** to notify live subscribers or send an agent an inbox
+  message.
+- Use a **mailbox** when work needs queueing.
+- Use a **durable mailbox** (a `Mailbox` with a `path`) when queued messages
+  must survive a process restart.
 
-<Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+Unlike [Context](../context), messaging delivers events instead of
+exposing shared named values that agents can query or update. For example,
+update a shared deployment record in `Context`, then publish an event
+telling the reviewer agent to re-check it.
+
+Every SDK has the same two classes. Each is built from its members like any
+other ISH object, with no setup call, and released with `close()`:
+
+| Class | Built as | Purpose |
+| --- | --- | --- |
+| `EventBus` | `EventBus()` | Publish, subscribe, poll, inbox, history |
+| `Mailbox` | `Mailbox()` | In-memory queue with size limits |
+| `Mailbox` | `Mailbox(path="./mailbox.db")` | SQLite-backed queue with claim leases |
+
+Required values are positional (`publish(topic, payload)`,
+`subscribe(pattern)`, `poll(subscription)`), optional ones are named
+arguments, and each call returns its result directly. `poll` and `inbox` are
+methods on `EventBus`.
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
 
 ```python
 from ish import EventBus
 
 bus = EventBus()
-sub = bus.subscribe("build.*")
-bus.publish_sync("build.api", {"status": "complete"}, source="builder")
-page = bus.poll(sub)
-print(page["messages"])
+subscription = bus.subscribe("build.*")
+bus.publish("build.api", {"status": "complete"}, source="builder")
+page = bus.poll(subscription)
+print(page.messages)
+bus.close()
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { EventBus, IshClient } from "ish-harness";
+import { EventBus } from "ish-harness";
 
-const client = new IshClient();
-const bus = new EventBus(client);
-
-const sub = bus.subscribe("build.*");
-bus.publish("build.api", { status: "complete" }, "builder");
-const page = bus.poll(sub);
+const bus = new EventBus();
+const subscription = bus.subscribe("build.*")!;
+bus.publish("build.api", { status: "complete" }, { source: "builder" });
+const page = bus.poll(subscription);
 console.log(page.messages);
-
 bus.close();
-client.close();
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
+use ish_harness::errors::Error;
+use ish_harness::types::EventsPublishRequest;
 use ish_harness::EventBus;
+use serde_json::json;
 
-let bus = EventBus::new();
-let mut rx = bus.subscribe("build.*");
-bus.publish_event("build.api", "builder", r#"{"status":"complete"}"#);
-
-if let Ok(msg) = rx.try_recv() {
-    println!("Received: {msg}");
+fn main() -> Result<(), Error> {
+    let bus = EventBus::new();
+    let subscription = bus.subscribe("build.*")?;
+    bus.publish_with("build.api", json!({"status": "complete"}), EventsPublishRequest::new().source("builder"))?;
+    let page = bus.poll(&subscription)?;
+    println!("{:?}", page.messages);
+    Ok(())
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
 package main
@@ -68,84 +93,59 @@ package main
 import (
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.NewClient()
+func must[T any](value T, err error) T {
 	if err != nil {
 		panic(err)
 	}
-	defer client.Close()
+	return value
+}
 
-	bus, err := ish.NewEventBus(client, nil, 0)
-	if err != nil {
-		panic(err)
-	}
+func main() {
+	bus := &ish.EventBus{}
 	defer bus.Close()
 
-	sub, err := bus.Subscribe(ish.StringPtr("build.*"))
-	if err != nil {
-		panic(err)
-	}
-	if _, err = bus.Publish("build.api", map[string]any{"status": "complete"}, ish.StringPtr("builder")); err != nil {
-		panic(err)
-	}
-	page, err := bus.Poll(sub, nil)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(page)
+	subscription := must(bus.Subscribe("build.*"))
+	must(bus.PublishWith("build.api", map[string]any{"status": "complete"}, types.EventsPublishRequest{Source: new("builder")}))
+	page := must(bus.Poll(subscription))
+	fmt.Println(page.Messages) // JSON payload strings
 }
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var bus = new EventBus(client);
-
-var sub = bus.Subscribe("build.*");
-using var payload = JsonDocument.Parse("{\"status\":\"complete\"}");
-bus.Publish("build.api", payload.RootElement, source: "builder");
-
-var page = bus.Poll(sub);
-Console.WriteLine(page);
+using var bus = new EventBus();
+var subscription = bus.Subscribe("build.*")!;
+bus.Publish("build.api", new { status = "complete" }, source: "builder");
+var page = bus.Poll(subscription);
+Console.WriteLine(string.Join(", ", page.Messages));
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.EventBus;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var bus = new EventBus(client)) {
-    String sub = bus.subscribe("build.*");
-    var payload = new ObjectMapper().createObjectNode().put("status", "complete");
-    bus.publish("build.api", payload, "builder");
-    var page = bus.poll(sub);
-    System.out.println(page);
+try (var bus = new EventBus()) {
+  var subscription = bus.subscribe("build.*");
+  bus.publish("build.api", Map.of("status", "complete"), new EventsPublishRequest().withSource("builder"));
+  var page = bus.poll(subscription);
+  System.out.println(page.getMessages());
 }
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
-
-| Need | Use | Default lifetime |
-| --- | --- | --- |
-| Notify subscribers or message an agent in the running process | `EventBus` | Process memory; subscribers can miss delivery while disconnected |
-| Queue messages with a size limit | `BoundedMailbox` | Process memory; applies the configured overflow policy |
-| Keep queued messages across restarts | `SqliteMailbox` / `DurableMailbox` | SQLite database when configured |
-
-EventBus delivers notifications and targeted inbox messages; it does not hold shared mutable state. Use [ContextStore](../context) for shared facts and documents. Choose the SQLite mailbox only for queued messages that need to survive restart.
 
 ## How event delivery works
 
@@ -154,7 +154,7 @@ flowchart LR
     Publisher["Publisher"] --> Bus["EventBus"]
     Bus --> Subscribers["Matching subscribers"]
     Bus --> Inbox["Event history and recipient inbox"]
-    Publisher --> Mailbox["Bounded or durable mailbox"]
+    Publisher --> Mailbox["Mailbox (in-memory or durable)"]
     Mailbox --> Consumer["Consumer claims and acknowledges"]
 ```
 
@@ -162,10 +162,17 @@ flowchart LR
 
 | Need | Choose | Delivery and recovery | Best for |
 | --- | --- | --- | --- |
-| Notify listeners in one process | `EventBus` | In-memory; subscribers can miss events while disconnected | Live updates and coordination |
-| Queue work with a size limit | `BoundedMailbox` | Applies the configured overflow policy | Backpressure in a running service |
-| Resume queued messages after restart | `SqliteMailbox` / `DurableMailbox` | Persists messages and claim state in SQLite | Durable background work |
+| Notify listeners in one process | Event bus | In-memory; subscribers can miss events while disconnected | Live updates and coordination |
+| Queue work with a size limit | `Mailbox()` | Applies the configured overflow policy | Backpressure in a running service |
+| Resume queued messages after restart | `Mailbox(path=...)` | Persists messages and claim state in SQLite | Durable background work |
 
-An event communicates that something happened or asks another agent to act. It is not a shared key-value document: use `ContextStore` for state that agents need to read and update. EventBus subscriptions and inboxes are process-local; `SqliteMailbox` persists queued messages and claim state across restarts.
+An event communicates that something happened or asks another agent to act.
+It is not a shared key-value document: use `Context` for state that agents
+need to read and update. Event bus subscriptions and inboxes are process-local;
+the durable mailbox persists queued messages and claim state across restarts.
+
+To let an agent publish events and read its inbox itself, pass the bus to the
+agent as its `event_bus` member (`Agent(event_bus=bus)`); Rust adds the event
+tools and prompt to the run.
 
 See [Messaging Details](./event-bus) for publishing, subscriptions, agent inboxes, bounded queues, and durable delivery.

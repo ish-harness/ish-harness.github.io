@@ -10,69 +10,103 @@ import TabItem from '@theme/TabItem';
 
 # Context API
 
-`ContextStore` is the shared state API for namespaced JSON values, searchable
-documents, and files confined to a configured directory. The SDKs expose
-shared Rust-backed operations for this portable context state. Their method
-names, signatures, return shapes, and host-object adapters differ, so this
-overview does not claim complete parity across SDKs. Python also keeps `Context`
-as an older name for `ContextStore`. Non-JSON host objects can be held by the
-host SDK, but those objects stay in that process and are not written to the
-database. See
-[Context storage](../context) for the database-backed constructor and
+`Context` is the shared state API for:
+
+- namespaced JSON values with optimistic concurrency;
+- searchable documents;
+- files confined to a configured directory.
+
+Every SDK is generated from the same description of the Rust operations, so
+`Context` has the same methods everywhere. Required values are positional
+(`set(key, value)`, `get(key)`), optional ones are named arguments
+(`author="coordinator"`; an object literal in TypeScript, the `With` form in
+Go, a request built with `with` setters in Java, the `_with` form in Rust), and
+each method returns its result directly. Each method also has an async form
+(`set` / `set_async`, `set` / `setAsync`, `Set` / `SetAsync`). The object is
+built from its members with `Context()` (`&ish.Context{}` in Go,
+`Context::new()` in Rust) and released with `close()`. To give an agent the
+store, pass it as the agent's `context` member; the agent uses it but never
+closes it.
+
+See [Context storage](../context) for the database-backed constructor and
 [SQLite WAL](../persistence/sqlite-wal) for the tables used when persistence is
 enabled.
 
+Each example writes `"case_status"` as `"under_review"`, attributed to
+`"coordinator"`, and reads it back:
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-from ish import ContextStore
+from ish import Context
 
-context = ContextStore()
-rev = context.set("case_status", "under_review", author="coordinator")
-print(rev, context.get("case_status"))
+context = Context()
+stored = context.set("case_status", "under_review", author="coordinator")
+entry = context.get("case_status")
+print(stored.revision, entry.value if entry else None)
+context.close()
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ContextStore, IshClient } from "ish-harness";
+import { Context } from "ish-harness";
 
-const client = new IshClient();
-const context = new ContextStore(client);
-context.set("case_status", "under_review", { author: "coordinator" });
-console.log(context.get("case_status")?.value);
+const context = new Context();
+const stored = context.set("case_status", "under_review", { author: "coordinator" });
+const entry = context.get("case_status");
+console.log(stored.revision, entry?.value);
+context.close();
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::ContextStore;
+use ish_harness::errors::Error;
+use ish_harness::types::ContextSetRequest;
+use ish_harness::Context;
 use serde_json::json;
 
-let context = ContextStore::new();
-context.set("case_status", json!("under_review"), "coordinator", "", None);
-let entry = context.get("case_status").expect("entry was just written");
-println!("{} (rev {})", entry.value, entry.revision);
+fn main() -> Result<(), Error> {
+    let context = Context::new();
+    let stored = context.set_with("case_status", json!("under_review"), ContextSetRequest::new().author("coordinator"))?;
+    let entry = context.get("case_status")?;
+    println!("{:?} {:?}", stored.revision, entry.map(|e| e.value));
+    Ok(())
+}
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.NewContextStore(client, "")
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+package main
 
-_, err = store.SetWithRevision("case_status", "under_review", nil, "coordinator", "", nil)
-entry, ok, err := store.Get("case_status")
-if ok {
-	fmt.Println(entry["value"])
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func main() {
+	store := &ish.Context{}
+	defer store.Close()
+
+	stored := must(store.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
+	if entry := must(store.Get("case_status")); entry != nil {
+		fmt.Println(stored.Revision, entry.Value)
+	}
 }
 ```
 
@@ -82,25 +116,23 @@ if ok {
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var context = new ContextStore(client);
-context.Set("case_status", "under_review", author: "coordinator");
+using var context = new Context();
+var stored = context.Set("case_status", "under_review", author: "coordinator");
 var entry = context.Get("case_status");
-Console.WriteLine(entry?.GetProperty("value").GetString());
+Console.WriteLine($"{stored.Revision} {entry?.Value}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.ContextStore;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var context = new ContextStore(client)) {
-  context.set("case_status", "under_review", "coordinator", "", null);
-  System.out.println(context.get("case_status").path("value").asText());
+try (var context = new Context()) {
+  var stored = context.set("case_status", "under_review", new ContextSetRequest().withAuthor("coordinator"));
+  var entry = context.get("case_status");
+  System.out.println(stored.getRevision() + " " + (entry != null ? entry.getValue() : null));
 }
 ```
 
@@ -109,63 +141,57 @@ try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
 
 ```mermaid
 flowchart LR
-    App["SDK application"] --> Core["Shared Rust ContextStore"]
+    App["SDK application"] --> Core["Shared Rust Context"]
     Core --> Values["JSON values and documents"]
+    Core --> Files["Rooted files"]
     Core --> Tools["Context tools"]
-    Host["Host-local objects"] -. "remain in host memory" .-> HostStore["Host object table"]
 ```
 
-Each example below writes `"case_status"` as `"under_review"`, attributed to
-`"coordinator"`, and reads it back.
-Python's `get(key)` returns the decoded value directly (metadata and `revision`
-are exposed via `list_entries()`), whereas TypeScript, Rust, Go, C#, and Java
-return the full `ContextEntry` record containing `value`, `revision`, `author`,
-`description`, and `timestamp`.
+`set` returns a `ContextSetResponse` with the new `revision`. `get` returns the
+`ContextEntry` (`value`, `revision`, `author`, `description`, `timestamp`,
+`key`) directly, or no entry (`None`, `undefined`, `nil`, `null`,
+`Option::None`) when the key is absent. This is the same in every SDK; only the
+casing of the names follows the language.
 
-
-
-For Java and Go, set `ISH_NATIVE_LIBRARY` to the native library path described
-in the [SDK overview](../getting-started/sdks) (or let Go discover
-`target/release/` automatically). C# and TypeScript resolve the native library
-according to their package configuration.
+The Python, TypeScript, Go, C#, and Java packages bundle the native library and
+load it on their own; the Rust crate runs the core in process. See the
+[SDK overview](../getting-started/sdks).
 
 ## Common operations
 
-The table summarizes shared `ish_context::ContextStore` operations exposed by
-the six SDKs. Method casing, signatures, and result types are language-specific:
+The table summarizes the shared `Context` methods exposed by the six SDKs.
+Method casing follows the language; the option and result types are the same
+everywhere:
 
-| Category | Operation | Shared Semantics in `ish_context::ContextStore` |
+| Category | Method | Shared semantics |
 | :--- | :--- | :--- |
-| **KV & OCC** | `set` / `Set` (`expected_rev`) | Stores JSON up to `10 MiB` (`10,485,760` bytes) and returns the new `u64` revision. Passing `expected_rev` enforces CAS (`0` requires insert-only; mismatch raises a revision conflict). |
-| **KV & OCC** | `get` / `Get` | Python returns the decoded JSON value (or default); TS, Rust, Go, C#, and Java return the `ContextEntry` (`value`, `revision`, `author`, `description`, `timestamp`). |
-| **KV & OCC** | `has`, `delete` / `delete_entry`, `list` / `list_entries`, `clear` | Check presence, delete (optionally guarded by `expected_rev`), enumerate metadata with 120-char `preview` strings, or reset entries. |
-| **Prompt Block** | `get_system_prompt_block` / `systemPromptBlock` | Renders keys, authors, revisions, and single-line 120-char previews so models browse on demand instead of ingesting full values. |
-| **Document Retrieval** | `document_inspect`, `document_search`, `document_compare`, `document_read`, `section`, `project` | Modality-aware structural outlines (`json`, `yaml`, `markdown`, `code`, `text`), cached `Bm25Index` (`k1=1.5, b=0.75`) passage search, and bounded 80-line slices (`MAX_OUTPUT_CHARS = 9,000`). |
-| **Slice & Patch** | `read_lines`, `read_bytes`, `grep`, `append`, `replace_lines`, `patch` | Line-range, byte-offset, regex match, append, line-splice, and structural JSON merge-patch / code-anchor mutations. |
-| **Rooted Artifacts** | `write_file`, `read_file`, `list_files` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
-| **Agent Tools** | `get_tools` / `agentTools` / `AgentTools` | Exposes the Rust-backed context tool descriptors (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) for an agent loop. |
+| **KV & OCC** | `set(key, value)` (`expected_rev`) | Stores JSON up to `10 MiB` (`10,485,760` bytes) and returns the new revision. Passing `expected_rev` enforces CAS (`0` requires insert-only; a mismatch fails with the `revision_conflict` error). |
+| **KV & OCC** | `get(key)` | Returns the `ContextEntry` (`value`, `revision`, `author`, `description`, `timestamp`), or no entry when the key is absent. |
+| **KV & OCC** | `has`, `delete`, `list`, `list_text`, `sections`, `clear` | Check presence, delete (optionally guarded by `expected_rev`), enumerate metadata with 120-char `preview` strings, or reset entries. |
+| **Prompt Block** | `prompt_text` | Renders keys, authors, revisions, and single-line 120-char previews so models browse on demand instead of ingesting full values. |
+| **Document Retrieval** | `inspect_document`, `search_document`, `compare_document`, `read_document`, `document_stats`, plus `section` and `project` | Modality-aware structural outlines (`json`, `yaml`, `markdown`, `code`, `text`), cached BM25 (`k1=1.5, b=0.75`) passage search, and bounded 80-line slices (`MAX_OUTPUT_CHARS = 9,000`). |
+| **Slice & Patch** | `read_lines`, `read_bytes`, `read_text`, `grep`, `append`, `replace_lines`, `patch` | Line-range, byte-offset, regex match, append, line-splice, and structural JSON merge-patch / code-anchor mutations. |
+| **Rooted Artifacts** | `write_file`, `read_file`, `check_storage_path`, `storage_directory` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
+| **Agent Tools** | `Agent(context=...)` | Passing the object as the agent's `context` member gives the run the Rust-backed context tools (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) and the context prompt block; Rust runs each tool call against the store. |
 
 ## Portability
 
-Use JSON-compatible payloads on `set` when state must cross FFI boundaries,
-pass between agent languages, persist to WAL snapshots, or be read by Rust-side
-model tools (`10 MiB` maximum serialized payload per key).
+Store JSON-compatible payloads with `set`. Values cross the C ABI, pass between
+agent languages, persist to WAL snapshots, and are read by Rust-side model
+tools. Each key holds at most `10 MiB` of serialized JSON. A value that is not
+JSON (or contains NaN or Infinity) fails with Rust's `invalid_argument` error.
 
-- **Process-Local Host Objects (All 5 Host SDKs)**: Python (`set_host_value` /
-  `get_host_value`), TypeScript and Java (`setHostValue` / `getHostValue`),
-  and Go and C# (`SetHostValue` / `GetHostValue`) also support storing arbitrary
-  in-process host objects (such as live database handles, sockets, or closures)
-  that never cross FFI into Rust and are kept separately from JSON keys. For
-  standalone opaque object references by handle ID, all five host SDKs provide
-  `HostObjectTable` (`DataTables.HostObjectTable` in Java; in Python
-  `ObjectTable` is an alias for `HostObjectTable`, whereas Rust, TypeScript,
-  Go, C#, and Java expose a separate Rust-backed byte `ObjectTable` with a
-  `64 MiB` FIFO cache).
-- **Content-Addressed Binary & Multi-Writer State**: Use
-  [`BlobTable`](../context/scratchpad-and-storage) for large or binary payloads
-  referenced by `$BLOB:<sha256>` handles (`64 MiB` byte-bounded FIFO cache)
-  and [`LwwScratchpad`](../context/scratchpad-and-storage) when independent
-  writers need `(timestamp, node_id)` CRDT convergence instead of strict OCC.
+There is no host-object side channel on `Context`: every value is JSON
+held by Rust. For other kinds of state, use the dedicated stores:
+
+- **Large or binary payloads.** [`BlobTable`](../context/scratchpad-and-storage)
+  stores content-addressed bytes referenced by `$BLOB:<sha256>` handles. It is
+  `BlobTable` in every SDK (`&ish.BlobTable{}` in Go).
+- **Opaque byte objects by reference.** The Rust-backed `ObjectTable` is
+  available in every SDK (`&ish.ObjectTable{}` in Go).
+- **Multi-writer state.** Use a last-writer-wins scratchpad when independent
+  writers need `(timestamp, node_id)` convergence instead of strict revision
+  checks: `Scratchpad` in every SDK (`&ish.Scratchpad{}` in Go).
 
 See [context architecture](../context), [Blackboard and progressive retrieval](../context/blackboard),
 [scratchpad and storage](../context/scratchpad-and-storage), and

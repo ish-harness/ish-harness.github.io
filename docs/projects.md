@@ -12,7 +12,7 @@ command-line application, documentation, examples, and saved benchmark work.
 ## Runtime and SDKs
 
 [`ish-harness`](https://github.com/ish-harness/ish-harness) contains the shared
-Rust runtime, native bindings, and SDKs for Rust, Python, TypeScript, Go, C#,
+Rust runtime, its stable C ABI, and SDKs for Rust, Python, TypeScript, Go, C#,
 and Java. Use it to build agents and durable workflows in your application.
 
 ## Coding-agent command line

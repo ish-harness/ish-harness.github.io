@@ -25,155 +25,171 @@ request may have succeeded before the process stopped, first look up its status
 or send the same request ID again if the service supports that. A retry setting
 does not guarantee that an external action happens only once.
 
+## Reuse a completed step across runs
+
+In each example below, the first invocation runs the step and saves its result
+to SQLite. The second invocation with the same workflow ID, step key, and input
+receives that result without running the step again.
+
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-
-from ish import SQLiteLogger, step, workflow
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+from ish import Workflow
 
 
-@step
-async def load_record(record_id: str) -> dict[str, str]:
+def load_record(arguments, cancellation):
     # This read is safe to repeat if the workflow retries it.
-    return {"id": record_id, "status": "ready"}
+    return {"id": arguments["record_id"], "status": "ready"}
 
 
-@workflow(name="record_pipeline", persistence=logger)
-async def record_pipeline(record_id: str) -> dict[str, str]:
-    return await load_record(record_id)
+def must_not_run(arguments, cancellation):
+    raise RuntimeError("Should not execute on replay")
 
 
-async def main() -> None:
-    await logger.initialize()
-    try:
-        first = await record_pipeline.run("rec-123", workflow_id="run-123")
-        replayed = await record_pipeline.run("rec-123", workflow_id="run-123")
-        print(first, replayed)
-    finally:
-        await logger.close()
-
-
-asyncio.run(main())
+workflow = Workflow("run-123", path="./data/workflow.db")
+first = workflow.run_step("load_record", "load-rec-123", load_record, input={"record_id": "rec-123"})
+# Same workflow ID, step key, and input: the saved result is returned.
+replayed = workflow.run_step("load_record", "load-rec-123", must_not_run, input={"record_id": "rec-123"})
+print(first.output, replayed.output)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, IshClient } from "ish-harness";
+import { Workflow } from "ish-harness";
 
-const client = new IshClient();
-const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-const options = { stepKey: "load-rec-123" };
-const input = { record_id: "rec-123" };
+// This read is safe to repeat if the workflow retries it.
+const loadRecord = (args: Record<string, unknown>) => ({ id: args.record_id, status: "ready" });
+const mustNotRun = () => {
+  throw new Error("Should not execute on replay");
+};
 
-const first = await wf.runHostStep(
-  "load_record",
-  input,
-  async () => ({ id: "rec-123", status: "ready" }),
-  options,
-);
-
+const workflow = new Workflow("run-123", { path: "./data/workflow.db" });
+const options = { input: { record_id: "rec-123" } };
+const first = workflow.runStep("load_record", "load-rec-123", loadRecord, options);
 // Same workflow ID, step key, and input returns the stored output without re-running.
-const replayed = await wf.runHostStep(
-  "load_record",
-  input,
-  async () => {
-    throw new Error("Should not execute on replay");
-  },
-  options,
-);
-console.log(first, replayed, wf.steps().length);
-
-wf.close();
-client.close();
+const replayed = workflow.runStep("load_record", "load-rec-123", mustNotRun, options);
+console.log(first.output, replayed.output);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
-The Rust API reference documents the lower-level replay helpers and their exact signatures.
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::WorkflowCallbackStepRunRequest;
+use ish_harness::{Cancellation, Workflow};
+use serde_json::{json, Map, Value};
 
-</TabItem>
+type Args = Map<String, Value>;
+
+// This read is safe to repeat if the workflow retries it.
+fn load_record(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"id": args["record_id"], "status": "ready"}))
+}
+
+fn must_not_run(_: Args, _: Cancellation) -> Result<Value, Error> {
+    unreachable!("Should not execute on replay")
+}
+
+fn main() -> Result<(), Error> {
+    let workflow = Workflow::new("run-123").path("./data/workflow.db");
+    let options = || WorkflowCallbackStepRunRequest::new().input(json!({"record_id": "rec-123"}));
+    let first = workflow.run_step_with("load_record", "load-rec-123", load_record, options())?;
+    // Same workflow ID, step key, and input returns the stored output without re-running.
+    let replayed = workflow.run_step_with("load_record", "load-rec-123", must_not_run, options())?;
+    println!("{:?} {:?}", first.output, replayed.output);
+    Ok(())
+}
+```
+
+  </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
-wf, err := ish.NewDurableWorkflow(client, "run-123", "./data/workflow.db")
-if err != nil {
-	panic(err)
-}
-defer wf.Close()
+package main
 
-input := map[string]any{"record_id": "rec-123"}
-opts := ish.HostDurableStepOptions{StepKey: "load-rec-123"}
+import (
+	"errors"
+	"fmt"
 
-first, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
-	return map[string]any{"id": "rec-123", "status": "ready"}, nil
-}, opts)
-if err != nil {
-	panic(err)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-replayed, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
-	return nil, fmt.Errorf("should not execute on replay")
-}, opts)
-if err != nil {
-	panic(err)
+// This read is safe to repeat if the workflow retries it.
+func loadRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"id": args["record_id"], "status": "ready"}, nil
 }
-fmt.Println(first, replayed)
+
+func mustNotRun(map[string]any, *ish.Cancellation) (any, error) {
+	return nil, errors.New("should not execute on replay")
+}
+
+func main() {
+	workflow := &ish.Workflow{WorkflowID: "run-123", Path: "./data/workflow.db"}
+	options := types.WorkflowCallbackStepRunRequest{Input: map[string]any{"record_id": "rec-123"}}
+	first := must(workflow.RunStepWith("load_record", "load-rec-123", loadRecord, options))
+	// Same workflow ID, step key, and input returns the stored output without re-running.
+	replayed := must(workflow.RunStepWith("load_record", "load-rec-123", mustNotRun, options))
+	fmt.Println(first.Output, replayed.Output)
+}
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"record_id":"rec-123"}""");
-var options = new HostDurableStepOptions(StepKey: "load-rec-123");
+// This read is safe to repeat if the workflow retries it.
+static object LoadRecord(JsonObject args, Cancellation c) => new { id = (string?)args["record_id"], status = "ready" };
+static object MustNotRun(JsonObject args, Cancellation c) => throw new InvalidOperationException("Should not execute on replay");
 
-var first = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
-{
-    using var outDoc = JsonDocument.Parse("""{"id":"rec-123","status":"ready"}""");
-    return Task.FromResult(outDoc.RootElement.Clone());
-}, options);
-
-var replayed = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
-    throw new InvalidOperationException("Should not execute on replay"), options);
-
-Console.WriteLine($"First={first.GetRawText()}, Replayed={replayed.GetRawText()}, Steps={wf.Steps().Count}");
+var workflow = new Workflow("run-123") { Path = "./data/workflow.db" };
+var first = workflow.RunStep("load_record", "load-rec-123", LoadRecord, input: new { record_id = "rec-123" });
+// Same workflow ID, step key, and input returns the stored output without re-running.
+var replayed = workflow.RunStep("load_record", "load-rec-123", MustNotRun, input: new { record_id = "rec-123" });
+Console.WriteLine($"{first.Output} {replayed.Output}");
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableWorkflow;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-var mapper = new ObjectMapper();
-var input = mapper.createObjectNode().put("record_id", "rec-123");
-var options = new DurableWorkflow.HostStepOptions("load-rec-123", false, 0, 0.5, 2.0);
+public final class Main {
+    // This read is safe to repeat if the workflow retries it.
+    static Object loadRecord(ObjectNode args, Cancellation c) {
+        return Map.of("id", args.get("record_id").asText(), "status", "ready");
+    }
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db")) {
-  var first = wf.runHostStepSync("load_record", input, value ->
-      mapper.createObjectNode().put("id", "rec-123").put("status", "ready"), options);
+    static Object mustNotRun(ObjectNode args, Cancellation c) {
+        throw new IllegalStateException("Should not execute on replay");
+    }
 
-  var replayed = wf.runHostStepSync("load_record", input, value -> {
-    throw new IllegalStateException("Should not execute on replay");
-  }, options);
-
-  System.out.println("Replayed: " + replayed + ", recorded steps: " + wf.steps().size());
+    public static void main(String[] argv) throws Exception {
+        var workflow = new Workflow("run-123").withPath("./data/workflow.db");
+        var options = new WorkflowCallbackStepRunRequest().withInput(Map.of("record_id", "rec-123"));
+        var first = workflow.runStep("load_record", "load-rec-123", (args, c) -> loadRecord(args, c), options);
+        // Same workflow ID, step key, and input returns the stored output without re-running.
+        var replayed = workflow.runStep("load_record", "load-rec-123", (args, c) -> mustNotRun(args, c), options);
+        System.out.println(first.getOutput() + " " + replayed.getOutput());
+    }
 }
 ```
 
@@ -196,139 +212,187 @@ flowchart LR
     Check -->|Still unclear| Review[Manual review]
 ```
 
-## Reuse a completed step across runs
-
-In each example below, the first invocation runs the step and saves its result
-to SQLite. The second invocation with the same workflow ID, step key, and input
-receives that result without running the step again.
-
-
-
 ## Record external actions before sending them
 
 The helper shown below saves a record of an intended external action before it
 sends the request. It can help your application check or retry the action after
 a restart, but the external service must still support a stable request ID or a
-status lookup to prevent duplicate work:
+status lookup to prevent duplicate work.
+
+The helper is the `SideEffect` class in every SDK. Build it from a
+`Persistence` value and call `execute` with the intent ID, the step ID, the tool
+name, the capability tier, and the function that performs the action. Rust
+derives the idempotency key for the intent. The optional `status_lookup`
+function looks up the status of an action whose outcome is unknown, and the
+`arguments` option holds the arguments of the action.
 
 <Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+  <TabItem value="python" label="Python" default>
 
 ```python
-from ish.integrations.persistence import SQLiteLogger
+from ish import Persistence, SideEffect
 
-logger = SQLiteLogger("./ish_state.db")
 
-result = await logger.execute_transactional_side_effect(
-    intent_id="intent-charge-1",
-    step_id="charge_customer",
-    idempotency_key="order-42-charge",
-    tool_name="stripe_charge",
-    arguments={"amount_cents": 2500},
-    capability_tier="StatusLookup",
-    execute_fn=lambda args: charge_api(args, idempotency_key="order-42-charge"),
-    status_fn=lambda key: lookup_charge_status(key),
-)
+def charge_api(arguments, cancellation):
+    # Make the charge safe to repeat, for example with a request ID the payment service supports.
+    return {"charge_id": "ch_42", "amount_cents": arguments["amount_cents"]}
+
+
+def lookup_charge_status(arguments, cancellation):
+    # Ask the payment service whether the charge exists; None means it does not.
+    return None
+
+
+persistence = Persistence(path="./ish_state.db")
+result = SideEffect(persistence).execute("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup",
+                                         charge_api, status_lookup=lookup_charge_status,
+                                         arguments={"amount_cents": 2500})
+print(result)
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, TransactionalSideEffectSupport } from "ish-harness";
+import { Persistence, SideEffect } from "ish-harness";
 
-const client = new IshClient();
-const persistence = await client.persistence.create({ dbPath: "./ish_state.db" });
-const tx = new TransactionalSideEffectSupport(client, persistence.persistenceHandle);
+// Make the charge safe to repeat, for example with a request ID the payment service supports.
+const chargeApi = (args: Record<string, unknown>) => ({ charge_id: "ch_42", amount_cents: args.amount_cents });
+// Ask the payment service whether the charge exists; null means it does not.
+const lookupChargeStatus = () => null;
 
-const result = await tx.execute(
-  {
-    intent_id: "intent-charge-1",
-    step_id: "charge_customer",
-    idempotency_key: "order-42-charge",
-    tool_name: "stripe_charge",
-    arguments: { amount_cents: 2500 },
-    capability_tier: "StatusLookup",
-  },
-  async (_tool, args, key) => chargeApi(args, key),
-  async (key) => lookupChargeStatus(key),
-);
+const persistence = new Persistence({ path: "./ish_state.db" });
+const result = new SideEffect(persistence).execute("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup",
+  chargeApi, { status_lookup: lookupChargeStatus, arguments: { amount_cents: 2500 } });
+console.log(result);
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
-The Rust API reference documents the lower-level replay helpers and their exact signatures.
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::{SideEffectCapabilityTier, TransactionalSideEffectRunRequest};
+use ish_harness::{Cancellation, Persistence, SideEffect};
+use serde_json::{json, Map, Value};
 
-</TabItem>
-<TabItem value="go" label="Go">
+type Args = Map<String, Value>;
 
-```go
-tx, err := ish.NewTransactionalSideEffectSupport(client, persistence.PersistenceHandle)
-if err != nil {
-    panic(err)
+// Make the charge safe to repeat, for example with a request ID the payment service supports.
+fn charge_api(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"charge_id": "ch_42", "amount_cents": args["amount_cents"]}))
 }
 
-result, err := tx.Execute(
-    ctx,
-    ish.TransactionalSideEffectRequest{
-        IntentID:       "intent-charge-1",
-        StepID:         "charge_customer",
-        IdempotencyKey: "order-42-charge",
-        ToolName:       "stripe_charge",
-        Arguments:      map[string]any{"amount_cents": 2500},
-        CapabilityTier: ish.SideEffectCapabilityTierStatusLookup,
-    },
-    func(ctx context.Context, _ string, args any, key string) (any, error) {
-        return chargeAPI(ctx, args, key)
-    },
-    func(ctx context.Context, key string) (any, error) {
-        return lookupChargeStatus(ctx, key) // returns nil, nil if not found
-    },
-)
+// Ask the payment service whether the charge exists; null means it does not.
+fn lookup_charge_status(_: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(Value::Null)
+}
+
+fn main() -> Result<(), Error> {
+    let persistence = Persistence::new().path("./ish_state.db");
+    let result = SideEffect::new(&persistence).execute_with("intent-charge-1", "charge_customer", "stripe_charge",
+        SideEffectCapabilityTier::STATUS_LOOKUP, charge_api,
+        TransactionalSideEffectRunRequest::new()
+            .status_lookup(lookup_charge_status)
+            .arguments(json!({"amount_cents": 2500})))?;
+    println!("{:?}", result);
+    Ok(())
+}
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+// Make the charge safe to repeat, for example with a request ID the payment service supports.
+func chargeAPI(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"charge_id": "ch_42", "amount_cents": args["amount_cents"]}, nil
+}
+
+// Ask the payment service whether the charge exists; nil means it does not.
+func lookupChargeStatus(map[string]any, *ish.Cancellation) (any, error) {
+	return nil, nil
+}
+
+func main() {
+	persistence := &ish.Persistence{Path: "./ish_state.db"}
+	effect := &ish.SideEffect{Persistence: persistence}
+	result := must(effect.ExecuteWith("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup", chargeAPI,
+		types.TransactionalSideEffectRunRequest{
+			StatusLookup: lookupChargeStatus,
+			Arguments:    map[string]any{"amount_cents": 2500},
+		}))
+	fmt.Println(result)
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
 using System.Text.Json.Nodes;
+using Ish.Harness;
 
-var tx = new TransactionalSideEffectSupport(client, persistence.PersistenceHandle);
+// Make the charge safe to repeat, for example with a request ID the payment service supports.
+static object ChargeApi(JsonObject args, Cancellation c) => new { charge_id = "ch_42", amount_cents = (int)args["amount_cents"]! };
+// Ask the payment service whether the charge exists; null means it does not.
+static object LookupChargeStatus(JsonObject args, Cancellation c) => null!;
 
-var result = await tx.ExecuteAsync(
-    new TransactionalSideEffectRequest(
-        IntentId: "intent-charge-1",
-        StepId: "charge_customer",
-        IdempotencyKey: "order-42-charge",
-        ToolName: "stripe_charge",
-        Arguments: new JsonObject { ["amount_cents"] = 2500 },
-        CapabilityTier: SideEffectCapabilityTier.StatusLookup),
-    async (tool, args, key, ct) => await ChargeApiAsync(args, key, ct),
-    async (key, ct) => await LookupChargeStatusAsync(key, ct));
+var persistence = new Persistence { Path = "./ish_state.db" };
+var result = new SideEffect(persistence).Execute("intent-charge-1", "charge_customer", "stripe_charge", "status_lookup",
+    ChargeApi, statusLookup: LookupChargeStatus, arguments: new { amount_cents = 2500 });
+Console.WriteLine(result);
 ```
 
-</TabItem>
-<TabItem value="java" label="Java">
+  </TabItem>
+  <TabItem value="java" label="Java">
 
 ```java
-var tx = new TransactionalSideEffectSupport(client, persistence.persistenceHandle());
-var args = mapper.createObjectNode().put("amount_cents", 2500);
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-var result = tx.execute(
-    new TransactionalSideEffectSupport.Request(
-        "intent-charge-1",
-        "charge_customer",
-        "order-42-charge",
-        "stripe_charge",
-        args,
-        TransactionalSideEffectSupport.CapabilityTier.StatusLookup),
-    (tool, payload, key) -> chargeApiAsync(payload, key),
-    key -> lookupChargeStatusAsync(key)
-).toCompletableFuture().join();
+public final class Main {
+    // Make the charge safe to repeat, for example with a request ID the payment service supports.
+    static Object chargeApi(ObjectNode args, Cancellation c) {
+        return Map.of("charge_id", "ch_42", "amount_cents", args.get("amount_cents").asInt());
+    }
+
+    // Ask the payment service whether the charge exists; null means it does not.
+    static Object lookupChargeStatus(ObjectNode args, Cancellation c) {
+        return null;
+    }
+
+    public static void main(String[] argv) throws Exception {
+        var persistence = new Persistence().withPath("./ish_state.db");
+        var result = new SideEffect(persistence).execute("intent-charge-1", "charge_customer", "stripe_charge",
+            SideEffectCapabilityTier.STATUS_LOOKUP, (args, c) -> chargeApi(args, c),
+            new TransactionalSideEffectRunRequest()
+                .withStatusLookup((args, c) -> lookupChargeStatus(args, c))
+                .withArguments(Map.of("amount_cents", 2500)));
+        System.out.println(result);
+    }
+}
 ```
 
-</TabItem>
+  </TabItem>
 </Tabs>
 
 ## What replay does and does not guarantee

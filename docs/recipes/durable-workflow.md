@@ -8,9 +8,11 @@ import TabItem from '@theme/TabItem';
 
 # Step 9: Durable Workflow & Crash Replay
 
-> **Step 9 of 10** — Wrap critical multi-step pipelines in `DurableWorkflow` so process crashes replay completed steps without duplicating side effects. Previous: [Step 8: EventBus Pub/Sub & Agent Messaging](./event-bus-messaging).
+> **Step 9 of 10** — Wrap critical multi-step pipelines in a durable workflow so process crashes replay completed steps without duplicating side effects. Previous: [Step 8: EventBus Pub/Sub & Agent Messaging](./event-bus-messaging).
 
-When a multi-step job calls external APIs or writes state, restarting from scratch can duplicate side effects. **`DurableWorkflow`** persists each completed step (`workflow_id` + `step_key` + input) to SQLite WAL so re-running after a crash replays saved outputs without re-executing completed steps.
+When a multi-step job calls external APIs or writes state, restarting from scratch can duplicate side effects. A durable workflow persists each completed step (`workflow_id` + step identity + input) to SQLite WAL. Re-running after a crash replays the saved outputs without re-executing completed steps.
+
+Every SDK describes the pipeline as a `Graph` whose nodes are plain functions and runs it with `Workflow.run_graph` (`runGraph`, `RunGraph`). A `Workflow` is built from its `workflow_id` and the database `path`. Running the same graph again with the same `workflow_id` on the same database replays every completed step, so its function does not run a second time. For a single saved step, use `Workflow.run_step` as shown in [Durable Replay](../workflows/durable-replay).
 
 ```mermaid
 flowchart LR
@@ -29,123 +31,116 @@ flowchart LR
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-import os
-from ish import SQLiteLogger, step, workflow
+from ish import Graph, Workflow
 
-os.makedirs("./data", exist_ok=True)
-logger = SQLiteLogger(db_path="./data/workflow.db")
+calls = 0
 
 
-@step
-async def load_record(record_id: str) -> dict[str, str]:
-    # Safe to persist; on replay with the same workflow_id and input,
-    # this body is skipped and the saved output is returned.
-    return {"id": record_id, "status": "ready"}
+def load_record(state, cancellation):
+    # Runs once per workflow_id; on replay the saved output is returned instead.
+    global calls
+    calls += 1
+    return {"record": {"id": state["record_id"], "status": "ready"}}
 
 
-@workflow(name="record_pipeline", persistence=logger)
-async def record_pipeline(record_id: str) -> dict[str, str]:
-    return await load_record(record_id)
+def publish_record(state, cancellation):
+    return {"published": True}
 
 
-async def main() -> None:
-    await logger.initialize()
-    try:
-        first = await record_pipeline.run("rec-123", workflow_id="run-123")
-        replayed = await record_pipeline.run("rec-123", workflow_id="run-123")
-        print("First run:", first)
-        print("Replayed run:", replayed)
-    finally:
-        await logger.close()
+graph = Graph(entry="load_record")
+graph.add_node("load_record", load_record)
+graph.add_node("publish_record", publish_record)
+graph.add_edge("load_record", "publish_record")
+graph.add_edge("publish_record", "END")
 
+states = []
+for _ in range(2):
+    # A restarted process opens the same database and workflow_id and replays saved steps.
+    workflow = Workflow("run-123", path="workflow.db")
+    states.append(workflow.run_graph(graph, {"record_id": "rec-123"}).state)
+    workflow.close()
 
-asyncio.run(main())
+print("First run:", states[0])
+print("Replayed run:", states[1])
+print("load_record executed", calls, "time(s)")
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import fs from "node:fs";
-import { DurableWorkflow, IshClient } from "ish-harness";
+import { Graph, Workflow } from "ish-harness";
 
-async function main(): Promise<void> {
-  fs.mkdirSync("./data", { recursive: true });
-  const client = new IshClient();
-  const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
+let calls = 0;
 
-  const options = { stepKey: "load-rec-123" };
-  const input = { record_id: "rec-123" };
+const loadRecord = (state: Record<string, unknown>) => {
+  // Runs once per workflow_id; on replay the saved output is returned instead.
+  calls += 1;
+  return { record: { id: state.record_id, status: "ready" } };
+};
+const publishRecord = () => ({ published: true });
 
-  try {
-    const first = await wf.runHostStep(
-      "load_record",
-      input,
-      async () => ({ id: "rec-123", status: "ready" }),
-      options,
-    );
+const graph = new Graph({ entry: "load_record" });
+graph.addNode("load_record", loadRecord);
+graph.addNode("publish_record", publishRecord);
+graph.addEdge("load_record", "publish_record");
+graph.addEdge("publish_record", "END");
 
-    // Same workflow ID, step key, and input returns the stored output without re-running.
-    const replayed = await wf.runHostStep(
-      "load_record",
-      input,
-      async () => {
-        throw new Error("Should not execute on replay");
-      },
-      options,
-    );
-
-    console.log("First:", first);
-    console.log("Replayed:", replayed);
-    console.log("Recorded steps:", wf.steps().length);
-  } finally {
-    wf.close();
-    client.close();
-  }
+const states: unknown[] = [];
+for (let run = 0; run < 2; run++) {
+  // A restarted process opens the same database and workflow_id and replays saved steps.
+  const workflow = new Workflow("run-123", { path: "workflow.db" });
+  states.push(workflow.runGraph(graph, { record_id: "rec-123" }).state);
+  workflow.close();
 }
 
-main().catch(console.error);
+console.log("First run:", states[0]);
+console.log("Replayed run:", states[1]);
+console.log("load_record executed", calls, "time(s)");
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::fs;
-use ish_harness::persistence::SqliteWalLogger;
-use ish_harness::workflows::{run_durable_step, DurableStepOptions};
-use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    fs::create_dir_all("./data")?;
-    let logger = SqliteWalLogger::new("./data/workflow.db")?;
-    let opts = DurableStepOptions::default().with_step_key("load-rec-123");
-    let input = json!({ "record_id": "rec-123" });
+use ish_harness::errors::Error;
+use ish_harness::{Cancellation, Graph, Workflow};
+use serde_json::{json, Map, Value};
 
-    let first = run_durable_step(
-        &logger,
-        "run-123",
-        "load_record",
-        &input,
-        &opts,
-        |_| async { Ok(json!({ "id": "rec-123", "status": "ready" })) },
-    )
-    .await?;
+type Args = Map<String, Value>;
 
-    let replayed = run_durable_step(
-        &logger,
-        "run-123",
-        "load_record",
-        &input,
-        &opts,
-        |_| async { Err("Should not execute on replay".into()) },
-    )
-    .await?;
+static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-    println!("First: {first}");
-    println!("Replayed: {replayed}");
+fn load_record(state: Args, _: Cancellation) -> Result<Value, Error> {
+    // Runs once per workflow_id; on replay the saved output is returned instead.
+    CALLS.fetch_add(1, Ordering::SeqCst);
+    Ok(json!({"record": {"id": state["record_id"], "status": "ready"}}))
+}
+
+fn publish_record(_: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"published": true}))
+}
+
+fn main() -> Result<(), Error> {
+    let graph = Graph::new().entry("load_record");
+    graph.add_node("load_record", load_record)?;
+    graph.add_node("publish_record", publish_record)?;
+    graph.add_edge("load_record", "publish_record")?;
+    graph.add_edge("publish_record", "END")?;
+
+    let mut states = Vec::new();
+    for _ in 0..2 {
+        // A restarted process opens the same database and workflow_id and replays saved steps.
+        let workflow = Workflow::new("run-123").path("workflow.db");
+        states.push(workflow.run_graph(&graph, json!({"record_id": "rec-123"}))?.state);
+        workflow.close()?;
+    }
+
+    println!("First run: {:?}", states[0]);
+    println!("Replayed run: {:?}", states[1]);
+    println!("load_record executed {} time(s)", CALLS.load(Ordering::SeqCst));
     Ok(())
 }
 ```
@@ -157,48 +152,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 package main
 
 import (
-	"context"
 	"fmt"
-	"log"
-	"os"
+	"sync/atomic"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+var calls atomic.Int64
+
+func loadRecord(state map[string]any, _ *ish.Cancellation) (any, error) {
+	// Runs once per workflow_id; on replay the saved output is returned instead.
+	calls.Add(1)
+	return map[string]any{"record": map[string]any{"id": state["record_id"], "status": "ready"}}, nil
+}
+
+func publishRecord(map[string]any, *ish.Cancellation) (any, error) {
+	return map[string]any{"published": true}, nil
+}
+
 func main() {
-	_ = os.MkdirAll("./data", 0o755)
-	client, err := ish.NewClient()
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer client.Close()
+	graph := &ish.Graph{Entry: new("load_record")}
+	must(graph.AddNode("load_record", loadRecord))
+	must(graph.AddNode("publish_record", publishRecord))
+	must(graph.AddEdge("load_record", "publish_record"))
+	must(graph.AddEdge("publish_record", "END"))
 
-	wf, err := ish.NewDurableWorkflow(client, "run-123", "./data/workflow.db")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer wf.Close()
-
-	ctx := context.Background()
-	input := map[string]any{"record_id": "rec-123"}
-	opts := ish.HostDurableStepOptions{StepKey: "load-rec-123"}
-
-	first, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
-		return map[string]any{"id": "rec-123", "status": "ready"}, nil
-	}, opts)
-	if err != nil {
-		log.Fatal(err)
+	var states []any
+	for range 2 {
+		// A restarted process opens the same database and workflow_id and replays saved steps.
+		workflow := &ish.Workflow{WorkflowID: "run-123", Path: "workflow.db"}
+		states = append(states, must(workflow.RunGraph(graph, map[string]any{"record_id": "rec-123"})).State)
+		workflow.Close()
 	}
 
-	replayed, err := wf.RunHostStep(ctx, "load_record", input, func(_ context.Context, _ any) (any, error) {
-		return nil, fmt.Errorf("should not execute on replay")
-	}, opts)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	fmt.Println("First:", first)
-	fmt.Println("Replayed:", replayed)
+	fmt.Println("First run:", states[0])
+	fmt.Println("Replayed run:", states[1])
+	fmt.Println("load_record executed", calls.Load(), "time(s)")
 }
 ```
 
@@ -206,61 +202,67 @@ func main() {
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
-using System.IO;
-using System.Text.Json;
-using System.Threading.Tasks;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-Directory.CreateDirectory("./data");
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"record_id":"rec-123"}""");
-var options = new HostDurableStepOptions(StepKey: "load-rec-123");
+var calls = 0;
 
-var first = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
+var graph = new Graph { Entry = "load_record" };
+graph.AddNode("load_record", (JsonObject state, Cancellation c) =>
 {
-    using var outDoc = JsonDocument.Parse("""{"id":"rec-123","status":"ready"}""");
-    return Task.FromResult(outDoc.RootElement.Clone());
-}, options);
+    // Runs once per workflow_id; on replay the saved output is returned instead.
+    calls++;
+    return new { record = new { id = (string?)state["record_id"], status = "ready" } };
+});
+graph.AddNode("publish_record", (JsonObject state, Cancellation c) => new { published = true });
+graph.AddEdge("load_record", "publish_record");
+graph.AddEdge("publish_record", "END");
 
-var replayed = await wf.RunHostStepAsync("load_record", inputDoc.RootElement, (_, _) =>
-    throw new InvalidOperationException("Should not execute on replay"), options);
+var states = new List<object?>();
+for (var run = 0; run < 2; run++)
+{
+    // A restarted process opens the same database and workflow_id and replays saved steps.
+    var workflow = new Workflow("run-123") { Path = "workflow.db" };
+    states.Add(workflow.RunGraph(graph, new { record_id = "rec-123" }).State);
+    workflow.Close();
+}
 
-Console.WriteLine($"First={first.GetRawText()}, Replayed={replayed.GetRawText()}, Steps={wf.Steps().Count}");
+Console.WriteLine($"First run: {states[0]}");
+Console.WriteLine($"Replayed run: {states[1]}");
+Console.WriteLine($"load_record executed {calls} time(s)");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableWorkflow;
-import io.github.ishharness.IshClient;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
-public class DurableWorkflowRecipe {
-  public static void main(String[] args) throws Exception {
-    Files.createDirectories(Path.of("./data"));
-    var mapper = new ObjectMapper();
-    var input = mapper.createObjectNode().put("record_id", "rec-123");
-    var options = new DurableWorkflow.HostStepOptions("load-rec-123", false, 0, 0.5, 2.0);
+var calls = new AtomicInteger();
+var graph = new Graph().withEntry("load_record");
+graph.addNode("load_record", (state, c) -> {
+  // Runs once per workflow_id; on replay the saved output is returned instead.
+  calls.incrementAndGet();
+  return Map.of("record", Map.of("id", state.get("record_id").asText(), "status", "ready"));
+});
+graph.addNode("publish_record", (state, c) -> Map.of("published", true));
+graph.addEdge("load_record", "publish_record");
+graph.addEdge("publish_record", "END");
 
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-         var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db")) {
-      var first = wf.runHostStepSync("load_record", input, value ->
-          mapper.createObjectNode().put("id", "rec-123").put("status", "ready"), options);
-
-      var replayed = wf.runHostStepSync("load_record", input, value -> {
-        throw new IllegalStateException("Should not execute on replay");
-      }, options);
-
-      System.out.println("First: " + first);
-      System.out.println("Replayed: " + replayed + ", recorded steps: " + wf.steps().size());
-    }
-  }
+var states = new ArrayList<Object>();
+for (int run = 0; run < 2; run++) {
+  // A restarted process opens the same database and workflow_id and replays saved steps.
+  var workflow = new Workflow("run-123").withPath("workflow.db");
+  states.add(workflow.runGraph(graph, Map.of("record_id", "rec-123")).getState());
+  workflow.close();
 }
+
+System.out.println("First run: " + states.get(0));
+System.out.println("Replayed run: " + states.get(1));
+System.out.println("load_record executed " + calls.get() + " time(s)");
 ```
 
 </TabItem>

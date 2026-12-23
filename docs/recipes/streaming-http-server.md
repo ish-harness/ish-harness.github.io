@@ -10,229 +10,387 @@ import TabItem from '@theme/TabItem';
 
 > **Step 10 of 10** — Finally, expose your hardened agent behind bearer-token auth, bind validation, and HTTP/SSE endpoints. Previous: [Step 9: Durable Workflow & Crash Replay](./durable-workflow).
 
-Expose an agent over HTTP with **Rust-validated bind addresses, bearer-token auth, body-size limits, and SSE streaming** using each SDK's native HTTP server adapter (`HTTPServer` / `AgentHttpServer` / `ish-server`).
+Expose an agent over HTTP with **Rust-validated bind addresses, bearer-token auth, body-size limits, and SSE streaming** using `HttpServer`, a value built from the plain-function tools that serve its routes and the bind settings (`host`, `port`, `auth_token`, and so on).
+
+:::note[How it runs]
+Rust owns the socket, the bind validation, authentication, routing, body limits, and SSE framing. Your code only serves the tools: `run` answers `POST /run`, and `stream` opens a producer for `GET /stream` that Rust drains with `stream_next` (one event per call, `{"events": [event], "done": false}`, then `done: true`) and releases with `stream_close`. Every call carries the HTTP request's `request_id`, which keys the open producer. The `stream_next` and `stream_close` tools are named by the producer contract: Rust finds them by name.
+:::
 
 ```mermaid
 flowchart LR
-    Client["HTTP / SSE Client"] -->|"POST /run or /stream + Bearer Token"| Server["AgentHttpServer / HTTPServer"]
+    Client["HTTP / SSE Client"] -->|"POST /run or GET /stream + Bearer Token"| Server["HttpServer"]
     Server -->|"Validate Bind, Auth & Route"| Policy["Rust HTTP Policy"]
-    Server -->|"Run / Stream"| Agent["Agent (ish-core)"]
+    Server -->|"run / stream tools"| Agent["Agent (ish-core)"]
 ```
 
 ---
 
 ## Complete Example (All 6 Languages)
 
+Each program serves until the process is stopped. Call it with the token: `curl -H "Authorization: Bearer dev-token" -X POST localhost:8000/run -d '{"prompt":"hello"}'` for a run, and `curl -N -H "Authorization: Bearer dev-token" "localhost:8000/stream?prompt=hello"` for the event stream.
+
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```python
-import asyncio
-from ish import Agent, OpenAICompatibleModel
-from ish.integrations.server import HTTPServer
+import time
+
+from ish import Agent, HttpServer, Tool
+
+agent = Agent(
+    name="api_agent",
+    model="openai:gpt-4o-mini",
+    instructions="Serve agent requests over HTTP clearly and concisely.",
+)
+streams = {}
 
 
-async def main() -> None:
-    agent = Agent(
-        name="api_agent",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
-        instructions="Serve agent requests over HTTP clearly and concisely.",
-    )
-    server = HTTPServer(
-        agent=agent,
-        host="127.0.0.1",
-        port=8000,
-        auth_token="dev-token",
-    )
-    try:
-        print("HTTP server listening on http://127.0.0.1:8000")
-        await server.serve_forever()
-    finally:
-        agent.close()
+def run(arguments, cancellation):
+    result = agent.run(arguments["prompt"])
+    return {"content": result.content, "trace_id": result.trace_id}
 
 
-asyncio.run(main())
+def open_stream(arguments, cancellation):
+    streams[arguments["request_id"]] = agent.stream(arguments["prompt"])
+
+
+def next_event(arguments, cancellation):
+    event = streams[arguments["request_id"]].next()  # each event becomes one SSE frame on GET /stream
+    return {"events": [] if event is None else [event], "done": event is None}
+
+
+def close_stream(arguments, cancellation):
+    streams.pop(arguments["request_id"]).close()
+
+
+tools = [
+    Tool("run", "Answer POST /run.", "prompt: string, request_id: string", run),
+    Tool("stream", "Open the producer for GET /stream.", "prompt: string, request_id: string", open_stream),
+    Tool("stream_next", "Next event of an open stream.", "request_id: string", next_event),
+    Tool("stream_close", "Release an open stream.", "request_id: string", close_stream),
+]
+
+# Rust validates the bind address, auth, routes, body limits and SSE framing.
+server = HttpServer(
+    tools,
+    host="127.0.0.1",
+    port=8000,
+    auth_token="dev-token",
+)
+started = server.start()
+print("HTTP server listening at", started.url)
+time.sleep(3600)  # serve until the process is stopped
+server.stop()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```typescript
-import { Agent, AgentHttpServer, HttpServerPolicy, IshClient } from "ish-harness";
+import { Agent, AgentStream, HttpServer, Tool } from "ish-harness";
 
-async function main(): Promise<void> {
-  const client = new IshClient();
-  const policy = new HttpServerPolicy(client);
-  policy.validateBind("127.0.0.1", true);
+const agent = new Agent({
+  name: "api_agent",
+  model: "openai:gpt-4o-mini",
+  instructions: "Serve agent requests over HTTP clearly and concisely.",
+});
+const streams = new Map<string, AgentStream>();
+type Call = Record<string, unknown>;
 
-  const agent = new Agent({
-    name: "api_agent",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    instructions: "Serve agent requests over HTTP clearly and concisely.",
-  });
+const tools = [
+  new Tool("run", "Answer POST /run.", "prompt: string, request_id: string", (args: Call) => {
+    const result = agent.run(String(args.prompt));
+    return { content: result.content, trace_id: result.trace_id };
+  }),
+  new Tool("stream", "Open the producer for GET /stream.", "prompt: string, request_id: string", (args: Call) => {
+    streams.set(String(args.request_id), agent.stream(String(args.prompt)));
+    return null;
+  }),
+  // Each event becomes one SSE frame on GET /stream.
+  new Tool("stream_next", "Next event of an open stream.", "request_id: string", (args: Call) => {
+    const event = streams.get(String(args.request_id))?.next();
+    return { events: event == null ? [] : [event], done: event == null };
+  }),
+  new Tool("stream_close", "Release an open stream.", "request_id: string", (args: Call) => {
+    streams.get(String(args.request_id))?.close();
+    streams.delete(String(args.request_id));
+    return null;
+  }),
+];
 
-  const server = new AgentHttpServer(
-    client,
-    {
-      name: "api_agent",
-      run: (prompt) => agent.run(prompt),
-    },
-    { host: "127.0.0.1", port: 8000, authToken: "dev-token" },
-  );
-
-  await server.listen();
-  console.log("HTTP server listening on http://127.0.0.1:8000");
-}
-
-main().catch(console.error);
+// Rust validates the bind address, auth, routes, body limits and SSE framing.
+const server = new HttpServer(tools, { host: "127.0.0.1", port: 8000, auth_token: "dev-token" });
+const started = server.start();
+console.log("HTTP server listening at", started.url);
+await new Promise(() => {}); // serve until the process is stopped
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```rust
-use ish_harness::data_plane::protocols::{
-    plan_http_route, validate_http_request, validate_http_server_bind,
-};
-use ish_server::spawn_studio_server;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Validate bind & route policies in Rust before starting a custom server:
-    validate_http_server_bind("127.0.0.1", true)?;
-    let _route = plan_http_route("POST", "/run");
-    let _ = validate_http_request;
+use ish_harness::errors::Error;
+use ish_harness::{Agent, AgentStream, Cancellation, HttpServer, Tool};
+use serde_json::{json, Map, Value};
 
-    // Or spawn the built-in Axum Control Plane HTTP/SSE server:
-    let handle = spawn_studio_server("127.0.0.1", 8080, "./data/traces/traces.db", ".")?;
-    println!("HTTP server listening on http://127.0.0.1:{}", handle.port());
-    Ok(())
+type Args = Map<String, Value>;
+
+fn agent() -> Agent {
+    Agent::new()
+        .name("api_agent")
+        .model("openai:gpt-4o-mini")
+        .instructions("Serve agent requests over HTTP clearly and concisely.")
+}
+
+fn arg(args: &Args, key: &str) -> String {
+    args[key].as_str().unwrap_or_default().to_string()
+}
+
+fn main() -> Result<(), Error> {
+    let streams: Arc<Mutex<HashMap<String, AgentStream>>> = Arc::default();
+
+    let run = Tool::new("run", "Answer POST /run.", "prompt: string, request_id: string", |args: Args, _: Cancellation| {
+        let result = agent().run(arg(&args, "prompt"))?;
+        Ok(json!({"content": result.content, "trace_id": result.trace_id}))
+    });
+
+    let open_streams = streams.clone();
+    let open_stream = Tool::new("stream", "Open the producer for GET /stream.", "prompt: string, request_id: string",
+        move |args: Args, _: Cancellation| {
+            let stream = agent().stream(arg(&args, "prompt"))?;
+            open_streams.lock().unwrap().insert(arg(&args, "request_id"), stream);
+            Ok(Value::Null)
+        });
+
+    // Each event becomes one SSE frame on GET /stream.
+    let next_streams = streams.clone();
+    let next_event = Tool::new("stream_next", "Next event of an open stream.", "request_id: string",
+        move |args: Args, _: Cancellation| {
+            let event = match next_streams.lock().unwrap().get(&arg(&args, "request_id")) {
+                Some(stream) => stream.next()?,
+                None => None,
+            };
+            Ok(json!({"events": event.iter().collect::<Vec<_>>(), "done": event.is_none()}))
+        });
+
+    let close_streams = streams.clone();
+    let close_stream = Tool::new("stream_close", "Release an open stream.", "request_id: string",
+        move |args: Args, _: Cancellation| {
+            if let Some(stream) = close_streams.lock().unwrap().remove(&arg(&args, "request_id")) {
+                stream.close()?;
+            }
+            Ok(Value::Null)
+        });
+
+    // Rust validates the bind address, auth, routes, body limits and SSE framing.
+    let server = HttpServer::new([&run, &open_stream, &next_event, &close_stream])
+        .host("127.0.0.1")
+        .port(8000)
+        .auth_token("dev-token");
+    let started = server.start()?;
+    println!("HTTP server listening at {:?}", started.url);
+    loop {
+        std::thread::park(); // serve until the process is stopped
+    }
 }
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```go
 package main
 
 import (
-	"context"
 	"fmt"
-	"log"
-	"time"
+	"sync"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-type adapter struct {
-	agent *ish.Agent
-}
-
-func (a adapter) Run(ctx context.Context, prompt string) (any, error) {
-	return a.agent.Run(ctx, prompt)
-}
-
-func (a adapter) Stream(ctx context.Context, prompt string, onEvent ish.StreamEventHandler) (map[string]any, error) {
-	return a.agent.Stream(ctx, prompt, onEvent)
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
 func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		log.Fatal(err)
+	agent := ish.Agent{
+		Name:         new("api_agent"),
+		Model:        "openai:gpt-4o-mini",
+		Instructions: new("Serve agent requests over HTTP clearly and concisely."),
 	}
-	defer client.Close()
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		SystemPrompt: ish.StringPtr("Serve agent requests over HTTP clearly and concisely."),
-	})
+	var mu sync.Mutex
+	streams := map[string]*ish.AgentStream{}
 
-	server, err := ish.NewAgentHttpServer(
-		client,
-		adapter{agent: agent},
-		"127.0.0.1",
-		8000,
-		ish.StringPtr("dev-token"),
-		1<<20,
-		15*time.Second,
-	)
-	if err != nil {
-		log.Fatal(err)
+	run := ish.Tool{Name: "run", Description: "Answer POST /run.", Parameters: "prompt: string, request_id: string",
+		Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+			result, err := agent.Run(fmt.Sprint(args["prompt"]))
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"content": result.Content, "trace_id": result.TraceID}, nil
+		}}
+	openStream := ish.Tool{Name: "stream", Description: "Open the producer for GET /stream.", Parameters: "prompt: string, request_id: string",
+		Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+			stream, err := agent.Stream(fmt.Sprint(args["prompt"]))
+			if err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			streams[fmt.Sprint(args["request_id"])] = stream
+			mu.Unlock()
+			return nil, nil
+		}}
+	// Each event becomes one SSE frame on GET /stream.
+	nextEvent := ish.Tool{Name: "stream_next", Description: "Next event of an open stream.", Parameters: "request_id: string",
+		Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+			mu.Lock()
+			stream := streams[fmt.Sprint(args["request_id"])]
+			mu.Unlock()
+			event, err := stream.Next()
+			if err != nil {
+				return nil, err
+			}
+			if event == nil {
+				return map[string]any{"events": []any{}, "done": true}, nil
+			}
+			return map[string]any{"events": []any{event}, "done": false}, nil
+		}}
+	closeStream := ish.Tool{Name: "stream_close", Description: "Release an open stream.", Parameters: "request_id: string",
+		Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+			mu.Lock()
+			stream := streams[fmt.Sprint(args["request_id"])]
+			delete(streams, fmt.Sprint(args["request_id"]))
+			mu.Unlock()
+			if stream == nil {
+				return nil, nil
+			}
+			return nil, stream.Close()
+		}}
+
+	// Rust validates the bind address, auth, routes, body limits and SSE framing.
+	server := &ish.HttpServer{
+		Tools:     []ish.Tool{run, openStream, nextEvent, closeStream},
+		Host:      "127.0.0.1",
+		Port:      new(8000),
+		AuthToken: "dev-token",
 	}
-	server.Start()
 	defer server.Close()
 
-	fmt.Printf("HTTP server listening at http://%s\n", server.Addr())
+	started := must(server.Start())
+	fmt.Println("HTTP server listening at", *started.URL)
+	select {} // serve until the process is stopped
 }
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```csharp
-using System;
-using System.Text.Json.Nodes;
-using System.Threading.Tasks;
-using Ish.Harness; // AgentHttpServer is in the optional Ish.Harness.AspNetCore package
+using System.Collections.Concurrent;
+using Ish.Harness;
 
-using var client = new IshClient();
-
-var adapter = new HttpAgentAdapter
+var agent = new Agent
 {
     Name = "api_agent",
-    RunAsync = (prompt, ct) =>
-    {
-        var result = client.Run(new AgentRunRequest
-        {
-            Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-            SystemPrompt = "Serve agent requests over HTTP clearly and concisely.",
-            UserPrompt = prompt
-        }, ct);
-        return ValueTask.FromResult(JsonNode.Parse(result.GetRawText()));
-    }
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Serve agent requests over HTTP clearly and concisely.",
 };
+var streams = new ConcurrentDictionary<string, AgentStream>();
 
-await using var server = new AgentHttpServer(
-    client,
-    adapter,
-    host: "127.0.0.1",
-    port: 8000,
-    authToken: "dev-token");
-await server.StartAsync();
-Console.WriteLine("HTTP server listening on http://127.0.0.1:8000");
+var run = new Tool("run", "Answer POST /run.", "prompt: string, request_id: string", (args, c) =>
+{
+    var result = agent.Run((string)args["prompt"]!);
+    return new { content = result.Content, trace_id = result.TraceId };
+});
+var openStream = new Tool("stream", "Open the producer for GET /stream.", "prompt: string, request_id: string", (args, c) =>
+{
+    streams[(string)args["request_id"]!] = agent.Stream((string)args["prompt"]!);
+    return null!;
+});
+// Each event becomes one SSE frame on GET /stream.
+var nextEvent = new Tool("stream_next", "Next event of an open stream.", "request_id: string", (args, c) =>
+{
+    var next = streams[(string)args["request_id"]!].Next();
+    return new { events = next is null ? new StreamEvent[0] : new[] { next }, done = next is null };
+});
+var closeStream = new Tool("stream_close", "Release an open stream.", "request_id: string", (args, c) =>
+{
+    if (streams.TryRemove((string)args["request_id"]!, out var stream))
+    {
+        stream.Close();
+    }
+    return null!;
+});
+
+// Rust validates the bind address, auth, routes, body limits and SSE framing.
+using var server = new HttpServer([run, openStream, nextEvent, closeStream], host: "127.0.0.1", port: 8000, authToken: "dev-token");
+var started = server.Start();
+Console.WriteLine($"HTTP server listening at {started.Url}");
+Thread.Sleep(Timeout.Infinite); // serve until the process is stopped
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
+{/* ish:no-run: a long-running server that never returns until the process is stopped */}
 ```java
-import io.github.ishharness.AgentHttpServer;
-import io.github.ishharness.HttpAgentAdapter;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
-public class StreamingHttpServerRecipe {
-  public static void main(String[] args) throws Exception {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      var adapter =
-          new HttpAgentAdapter(
-              "api_agent",
-              prompt ->
-                  client.runAgent(
-                      new IshClient.AgentRequest(
-                              "gpt-4o-mini",
-                              "Serve agent requests over HTTP clearly and concisely.",
-                              prompt)
-                          .provider("openai_chat")));
+var agent = new Agent()
+    .withName("api_agent")
+    .withModel("openai:gpt-4o-mini")
+    .withInstructions("Serve agent requests over HTTP clearly and concisely.");
+var streams = new ConcurrentHashMap<String, AgentStream>();
 
-      try (var server = new AgentHttpServer(client, adapter, "127.0.0.1", 8000, "dev-token")) {
-        server.start();
-        System.out.println("HTTP server listening on port " + server.port());
-      }
-    }
+var run = new Tool("run", "Answer POST /run.", "prompt: string, request_id: string", (args, c) -> {
+  var result = agent.run(args.get("prompt").asText());
+  var reply = new HashMap<String, Object>();
+  reply.put("content", result.getContent());
+  reply.put("trace_id", result.getTraceId());
+  return reply;
+});
+var openStream = new Tool("stream", "Open the producer for GET /stream.", "prompt: string, request_id: string", (args, c) -> {
+  streams.put(args.get("request_id").asText(), agent.stream(args.get("prompt").asText()));
+  return null;
+});
+// Each event becomes one SSE frame on GET /stream.
+var nextEvent = new Tool("stream_next", "Next event of an open stream.", "request_id: string", (args, c) -> {
+  var next = streams.get(args.get("request_id").asText()).next();
+  return Map.of("events", next.isPresent() ? List.of(next.get()) : List.of(), "done", next.isEmpty());
+});
+var closeStream = new Tool("stream_close", "Release an open stream.", "request_id: string", (args, c) -> {
+  var stream = streams.remove(args.get("request_id").asText());
+  if (stream != null) {
+    stream.close();
   }
-}
+  return null;
+});
+
+// Rust validates the bind address, auth, routes, body limits and SSE framing.
+var server = new HttpServer(List.of(run, openStream, nextEvent, closeStream))
+    .withHost("127.0.0.1")
+    .withPort(8000L)
+    .withAuthToken("dev-token");
+var started = server.start();
+System.out.println("HTTP server listening at " + started.getUrl());
+Thread.currentThread().join(); // serve until the process is stopped
 ```
 
 </TabItem>

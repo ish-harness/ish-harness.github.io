@@ -10,49 +10,68 @@ import TabItem from '@theme/TabItem';
 
 # Permission Policies
 
-The SDKs expose path permissions (`PermissionsManager`), data access and
-redaction policies (`DataPlanePolicy`), hostname allowlist decision helpers
-(`SecurityClient.checkDomain` in TypeScript, Go, C#, and Java; the Rust
-`check_network_domain` function), and credential tokenization (`SecretMasker`).
+The SDKs expose four policy helpers:
+
+- **Path permissions** with `Permissions`.
+- **Data access and redaction policies** with `DataPolicy`.
+- **Hostname allowlist decisions** with the static `Security.check_domain`
+  method (`Security.checkDomain` in TypeScript and Java, `Security.CheckDomain`
+  in Go and C#).
+- **Credential tokenization** with `SecretMasker` in every SDK, which issues
+  `[SECRET:...]` references.
+
 These APIs do not automatically intercept arbitrary network or filesystem calls
-inside custom application code. Python does not currently expose a
-`NetworkPolicy` class.
+inside custom application code.
 
+## Path permissions (`Permissions`)
 
-<Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+`Permissions` is built from a `default_mode` and an ordered list of
+`PermissionRule` items (`paths`, `operations`, `mode`).
+`check(path, operation=...)` answers whether an operation on a path is allowed
+and why; `check_file_tool(tool_name, path)` and
+`check_tool_call(tool_name, input_payload)` return the decision for a named
+file tool or a proposed tool call, and `describe()` returns the configured
+rules. See [Deterministic guardrails](../interceptors/guardrails#filesystem-permission-decisions)
+for a complete example in all six SDKs.
+
+## Data-plane policy (`DataPolicy`)
+
+`DataPolicy` restricts `$DATA:` / `$SOURCE_DATA:` cross-tool transfers and
+can mask secrets or PII in handled payloads. `check(source_tool, target_tool)`
+returns the decision for one transfer; `sanitize(payload)`, `describe()` and
+`payload_length(payload)` cover the rest of the policy:
+
+<Tabs groupId="language" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import Agent, DataPlanePolicy, RegisterAccessRule
+from ish import Agent, DataPolicy
 
-policy = DataPlanePolicy(
+policy = DataPolicy(
     rules=[
-        RegisterAccessRule(
-            agent_pattern="public_*",
-            source_tool_pattern="*",
-            target_tool_pattern="private_*",
-            mode="deny",
-        )
+        {
+            "agent_pattern": "public_*",
+            "source_tool_pattern": "*",
+            "target_tool_pattern": "private_*",
+            "mode": "deny",
+        }
     ],
     default_mode="allow",
     mask_secrets=True,
 )
+print("Decision:", policy.check("read_logs", "private_sink", agent_name="public_worker"))
 
-agent = Agent(
-    name="reviewer",
-    model="gpt-4o-mini",
-    data_plane_policy=policy,
-)
+agent = Agent(name="reviewer", model="openai:gpt-4o-mini", data_policy=policy)
+print(agent.run("Review the latest logs.").content)
 ```
 
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, DataPlanePolicy, IshClient } from "ish-harness";
+import { Agent, DataPolicy } from "ish-harness";
 
-const client = new IshClient();
-const policy = new DataPlanePolicy(client, {
+const policy = new DataPolicy({
   rules: [
     {
       agent_pattern: "public_*",
@@ -61,254 +80,300 @@ const policy = new DataPlanePolicy(client, {
       mode: "deny",
     },
   ],
-  defaultMode: "allow",
-  maskSecrets: true,
+  default_mode: "allow",
+  mask_secrets: true,
 });
+console.log("Decision:", policy.check("read_logs", "private_sink", { agent_name: "public_worker" }));
 
-const agent = new Agent({
-  name: "reviewer",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  data_policy_handle: policy.handle,
-});
+const agent = new Agent({ name: "reviewer", model: "openai:gpt-4o-mini", data_policy: policy });
+console.log(agent.run("Review the latest logs.").content);
 ```
 
-  </TabItem>
-  <TabItem value="rust" label="Rust">
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{DataPlanePolicy, RegisterAccessRule};
+use ish_harness::errors::Error;
+use ish_harness::types::{DataPolicyEngineCheckRequest, RegisterAccessRule};
+use ish_harness::{Agent, DataPolicy};
 
-let policy = DataPlanePolicy::with_sanitization(
-    vec![RegisterAccessRule {
-        agent_pattern: "public_*".to_string(),
-        source_tool_pattern: "*".to_string(),
-        target_tool_pattern: Some("private_*".to_string()),
-        mode: "deny".to_string(),
-    }],
-    "allow",
-    true,  // mask_secrets
-    false, // mask_pii
-    vec![],
-);
+fn main() -> Result<(), Error> {
+    let policy = DataPolicy::new()
+        .rules([RegisterAccessRule::new()
+            .agent_pattern("public_*")
+            .source_tool_pattern("*")
+            .target_tool_pattern("private_*")
+            .mode("deny")])
+        .default_mode("allow")
+        .mask_secrets(true);
+    let decision = policy.check_with(
+        "read_logs",
+        "private_sink",
+        DataPolicyEngineCheckRequest::new().agent_name("public_worker"),
+    )?;
+    println!("Decision: {decision:?}");
+
+    let agent = Agent::new().name("reviewer").model("openai:gpt-4o-mini").data_policy(&policy);
+    println!("{}", agent.run("Review the latest logs.")?.content);
+    Ok(())
+}
 ```
 
-  </TabItem>
-  <TabItem value="go" label="Go">
+</TabItem>
+<TabItem value="go" label="Go">
 
 ```go
-policy, err := ish.NewDataPlanePolicy(
-	client,
-	[]ish.RegisterAccessRule{
-		{
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func main() {
+	policy := &ish.DataPolicy{
+		Rules: []types.RegisterAccessRule{{
 			AgentPattern:      "public_*",
 			SourceToolPattern: "*",
-			TargetToolPattern: "private_*",
+			TargetToolPattern: new("private_*"),
 			Mode:              "deny",
-		},
-	},
-	"allow",
-	true,  // maskSecrets
-	false, // maskPII
-	nil,
-	nil,
-)
-if err != nil {
-	panic(err)
-}
-defer policy.Close()
+		}},
+		DefaultMode: new("allow"),
+		MaskSecrets: true,
+	}
+	decision := must(policy.CheckWith("read_logs", "private_sink",
+		types.DataPolicyEngineCheckRequest{AgentName: new("public_worker")}))
+	fmt.Println("Decision:", decision)
 
-allowed, err := policy.Check("public_worker", "read_logs", "private_sink", "")
-fmt.Println("Allowed:", allowed)
+	agent := ish.Agent{Name: new("reviewer"), Model: "openai:gpt-4o-mini", DataPolicy: policy}
+	fmt.Println(must(agent.Run("Review the latest logs.")).Content)
+}
 ```
 
-  </TabItem>
-  <TabItem value="csharp" label="C#">
+</TabItem>
+<TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
+using Ish.Harness.Types;
 
-using var client = new IshClient();
-using var policy = new DataPlanePolicy(
-    client,
-    rules:
+var policy = new DataPolicy
+{
+    Rules =
     [
-        new RegisterAccessRule(
-            AgentPattern: "public_*",
-            SourceToolPattern: "*",
-            TargetToolPattern: "private_*",
-            Mode: "deny"),
+        new RegisterAccessRule
+        {
+            AgentPattern = "public_*",
+            SourceToolPattern = "*",
+            TargetToolPattern = "private_*",
+            Mode = "deny",
+        },
     ],
-    defaultMode: "allow",
-    maskSecrets: true);
+    DefaultMode = "allow",
+    MaskSecrets = true,
+};
+Console.WriteLine($"Decision: {policy.Check("read_logs", "private_sink", agentName: "public_worker")}");
 
-bool allowed = policy.Check("public_worker", "read_logs", "private_sink");
-Console.WriteLine($"Allowed: {allowed}");
+var agent = new Agent { Name = "reviewer", Model = "openai:gpt-4o-mini", DataPolicy = policy };
+Console.WriteLine(agent.Run("Review the latest logs.").Content);
 ```
 
-  </TabItem>
-  <TabItem value="java" label="Java">
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.DataPlanePolicy;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-try (var policy = new DataPlanePolicy(
-    client,
-    List.of(new DataPlanePolicy.Rule("public_*", "*", "private_*", "deny")),
-    "allow",
-    true,
-    false,
-    List.of(),
-    null)) {
-  boolean allowed = policy.check("public_worker", "read_logs", "private_sink");
-  System.out.println("Allowed: " + allowed);
+public final class DataPolicyExample {
+    public static void main(String[] argv) throws Exception {
+        var policy = new DataPolicy()
+            .withRules(List.of(new RegisterAccessRule()
+                .withAgentPattern("public_*")
+                .withSourceToolPattern("*")
+                .withTargetToolPattern("private_*")
+                .withMode("deny")))
+            .withDefaultMode("allow")
+            .withMaskSecrets(true);
+        var decision = policy.check("read_logs", "private_sink",
+            new DataPolicyEngineCheckRequest().withAgentName("public_worker"));
+        System.out.println("Decision: " + decision);
+
+        var agent = new Agent().withName("reviewer").withModel("openai:gpt-4o-mini").withDataPolicy(policy);
+        System.out.println(agent.run("Review the latest logs.").getContent());
+    }
 }
 ```
 
-  </TabItem>
+</TabItem>
 </Tabs>
-
-## Data-plane policy (`DataPlanePolicy`)
-
-`DataPlanePolicy` restricts `$DATA:` / `$SOURCE_DATA:` cross-tool transfers and
-can mask secrets or PII in handled payloads:
-
-
 
 Review rule precedence and defaults for your use case. A policy that defaults
 to `allow` needs explicit `deny` rules for restricted paths.
 
-## Network checks, secret masking
+To enforce a policy during an agent run, set it as the agent's `data_policy`
+member: `data_policy` in Python, TypeScript, and Rust, `DataPolicy` in Go and
+C#, and `withDataPolicy(...)` in Java. The agent takes the object itself; there
+is no handle to pass.
 
-Use the hostname check helper to evaluate an HTTP(S) URL or hostname against
-host patterns, and use `SecretMasker` to issue capability-bound `[SECRET:...]`
-references:
+## Network checks and secret masking
+
+Use the hostname check to evaluate an HTTP(S) URL or hostname against host
+patterns. Use the secret masker to issue capability-bound `[SECRET:...]`
+references.
 
 :::warning[This check does not filter network traffic]
-`checkDomain` / `check_network_domain` returns a decision for the parsed
-hostname. It ignores the URL port and does not make a request, resolve DNS, or
-enforce the decision on later requests. Your application must check the result
-before connecting. The helper is not a substitute for an egress firewall or the
-separate SSRF protections in `web.fetch_page`. That Rust-managed fetch path
-resolves and pins destination addresses and validates each redirect, rejecting
-non-public and reserved-use address ranges by default. Direct operation callers
-can explicitly set `allow_private_hosts`; the model-facing tool does not expose
-that option. It bypasses environment-configured proxies to preserve the pinned
-destination address, but accepts any valid destination port. It does not enforce
-an application hostname/port allowlist or constrain arbitrary process traffic.
+The domain check returns a decision for the parsed hostname. It ignores the URL
+port and does not make a request, resolve DNS, or enforce the decision on later
+requests. Your application must check the result before connecting.
+
+The helper is not a substitute for an egress firewall or the separate SSRF
+protections in `Web.fetch_page`. That Rust-managed fetch path:
+
+- resolves and pins destination addresses and validates each redirect;
+- rejects non-public and reserved-use address ranges by default (direct
+  callers of `Web.fetch_page` can set `allow_private_hosts`; the model-facing
+  tool does not expose that option);
+- bypasses environment-configured proxies to preserve the pinned destination
+  address, but accepts any valid destination port.
+
+It does not enforce an application hostname/port allowlist or constrain
+arbitrary process traffic.
 :::
 
-Patterns are case-insensitive hostname patterns. A `*.example.com` pattern
-matches both `example.com` and its subdomains; `*` and `?` use simple glob
-matching within the hostname. A URL's port does not affect the decision;
-allowlist hosts separately if the application needs port restrictions.
-Malformed URLs and URLs containing user information are rejected.
+Patterns are case-insensitive hostname patterns:
 
-<Tabs groupId="language">
-  <TabItem value="python" label="Python" default>
+- A `*.example.com` pattern matches both `example.com` and its subdomains.
+- `*` and `?` use simple glob matching within the hostname.
+- A URL's port does not affect the decision. Allowlist hosts separately if the
+  application needs port restrictions.
+- Malformed URLs and URLs containing user information are rejected.
+
+<Tabs groupId="language" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python
-from ish import SecretMasker
+from ish import SecretMasker, Security
+
+allowed = Security.check_domain("https://api.example.com/v1/status", ["api.example.com"])
 
 masker = SecretMasker()
-token = masker.register("example-secret", provenance="application")
-masked_text = masker.mask("credential: example-secret")
-print(token, masked_text)
+reference = masker.register("example-secret")
+masked = masker.mask("credential: example-secret")
+print(allowed, reference, masked)
 ```
 
-Python currently has no typed network-domain helper; `abi_invoke("security.check_domain", ...)`
-can call the shared Rust operation directly. Neither that generic call nor the
-typed helpers in other SDKs filters outbound traffic.
-
-  </TabItem>
-  <TabItem value="typescript" label="TypeScript">
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, SecretMasker, SecurityClient } from "ish-harness";
+import { SecretMasker, Security } from "ish-harness";
 
-const client = new IshClient();
-const security = new SecurityClient(client);
-console.log(security.checkDomain("https://api.example.com/v1/status", ["api.example.com"], false));
+const allowed = Security.checkDomain("https://api.example.com/v1/status", ["api.example.com"]);
 
-const masker = new SecretMasker(client);
-const token = masker.register("example-secret", "application");
-const maskedText = masker.mask("credential: example-secret", "application");
-console.log(token, maskedText);
+const masker = new SecretMasker();
+const reference = masker.register("example-secret");
+const masked = masker.mask("credential: example-secret");
+console.log(allowed, reference, masked);
 ```
 
-  </TabItem>
-  <TabItem value="rust" label="Rust">
+</TabItem>
+<TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{check_network_domain, SecretMasker};
+use ish_harness::errors::Error;
+use ish_harness::{SecretMasker, Security};
 
-let allowed = check_network_domain(
-    "https://api.example.com/v1/status",
-    &["api.example.com".to_string()],
-    false,
-);
+fn main() -> Result<(), Error> {
+    let allowed = Security::check_domain("https://api.example.com/v1/status", ["api.example.com"])?;
 
-let masker = SecretMasker::default();
-let token = masker.register_with_provenance("example-secret", "application");
-let (masked_text, _) = masker.mask_text_with_provenance("credential: example-secret", "application");
-println!("{allowed} {token} {masked_text}");
+    let masker = SecretMasker::new();
+    let reference = masker.register("example-secret")?;
+    let masked = masker.mask("credential: example-secret")?;
+    println!("{allowed} {reference} {masked}");
+    Ok(())
+}
 ```
 
-  </TabItem>
-  <TabItem value="go" label="Go">
+</TabItem>
+<TabItem value="go" label="Go">
 
 ```go
-security := ish.NewSecurityClient(client)
-allowed, err := security.CheckDomain("https://api.example.com/v1/status", []string{"api.example.com"}, false)
+package main
 
-masker, err := ish.NewSecretMasker(client, nil, "", "", 0)
-defer masker.Close()
+import (
+	"fmt"
 
-token, err := masker.Register("example-secret", "application")
-maskedText, err := masker.Mask("credential: example-secret", "application")
-fmt.Println(allowed, token, maskedText)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func main() {
+	allowed := must(ish.Security.CheckDomain("https://api.example.com/v1/status", []string{"api.example.com"}))
+
+	masker := &ish.SecretMasker{}
+	reference := must(masker.Register("example-secret"))
+	masked := must(masker.Mask("credential: example-secret"))
+	fmt.Println(allowed, reference, masked)
+}
 ```
 
-  </TabItem>
-  <TabItem value="csharp" label="C#">
+</TabItem>
+<TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-var security = new SecurityClient(client);
-bool allowed = security.CheckDomain("https://api.example.com/v1/status", ["api.example.com"], defaultAllow: false);
+var allowed = Security.CheckDomain("https://api.example.com/v1/status", ["api.example.com"]);
 
-using var masker = new SecretMasker(client);
-string token = masker.Register("example-secret", provenance: "application");
-string maskedText = masker.Mask("credential: example-secret", provenance: "application");
-Console.WriteLine($"{allowed} {token} {maskedText}");
+var masker = new SecretMasker();
+var reference = masker.Register("example-secret");
+var masked = masker.Mask("credential: example-secret");
+Console.WriteLine($"{allowed} {reference} {masked}");
 ```
 
-  </TabItem>
-  <TabItem value="java" label="Java">
+</TabItem>
+<TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.SecretMasker;
-import io.github.ishharness.SecurityClient;
+import io.github.ishharness.*;
 import java.util.List;
 
-var security = new SecurityClient(client);
-boolean allowed = security.checkDomain(
-    "https://api.example.com/v1/status",
-    List.of("api.example.com"),
-    false);
+public final class DomainAndMasking {
+    public static void main(String[] argv) throws Exception {
+        var allowed = Security.checkDomain("https://api.example.com/v1/status", List.of("api.example.com"));
 
-try (var masker = new SecretMasker(client)) {
-  String token = masker.register("example-secret", "application");
-  String maskedText = masker.mask("credential: example-secret", "application");
-  System.out.println(allowed + " " + token + " " + maskedText);
+        var masker = new SecretMasker();
+        var reference = masker.register("example-secret");
+        var masked = masker.mask("credential: example-secret");
+        System.out.println(allowed + " " + reference + " " + masked);
+    }
 }
 ```
 
-  </TabItem>
+</TabItem>
 </Tabs>
 
-See [Deterministic guardrails](../interceptors/guardrails) for `PermissionsManager`
-filesystem rules across all six SDKs and each SDK README for error types and
+`Security.check_domain` returns the decision as a boolean. It does not filter
+outbound traffic. `SecretMasker.register` returns the `[SECRET:...]` reference
+and `mask` returns the masked text.
+
+See [Deterministic guardrails](../interceptors/guardrails) for `Permissions`
+filesystem rules across all six SDKs, and each SDK README for error types and
 secret restoration parameters.

@@ -11,83 +11,138 @@ import TabItem from '@theme/TabItem';
 
 A skill is a folder with a `SKILL.md` file and optional reference material or scripts. ISH follows the [Agent Skills specification](https://agentskills.io/) so the same skill layout can be used across SDKs.
 
-<Tabs groupId="language">
+The example below loads a skill folder, registers one more skill from code,
+searches the catalog, builds the catalog prompt (`prompt_text`), and
+activates one skill. None of these calls needs a model provider. A search path that does not exist is not
+an error: `add_search_path` reports it in `diagnostics` and loads nothing.
+
+<Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import SkillRegistry
+from ish import Skills
 
-catalog = SkillRegistry()
+catalog = Skills()
 result = catalog.add_search_path("./skills")
 print("Loaded:", result.loaded)
 print("Diagnostics:", result.diagnostics)
 
+# A skill can also be registered from code, without a folder.
+catalog.register(
+    "pdf-financial-extractor",
+    "# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+    description="Extract balance sheets from quarterly PDFs. Use when handling financial reports.",
+)
+
 matches = catalog.search("financial", limit=5)
-prompt = catalog.get_catalog_prompt(max_items=10)
-activation = catalog.activate_current("pdf-financial-extractor", max_active=5)
+prompt = catalog.prompt_text(max_items=10)
+activation = catalog.activate("pdf-financial-extractor", max_active=5)
+print(matches.skills, activation.active_skills)
+print(prompt)
+catalog.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, SkillCatalog } from "ish-harness";
+import { Skills } from "ish-harness";
 
-const client = new IshClient();
-const catalog = new SkillCatalog(client);
-
+const catalog = new Skills();
 const result = catalog.addSearchPath("./skills");
-console.log("Loaded:", result.loaded, "Diagnostics:", result.diagnostics);
+console.log("Loaded:", result.loaded);
+console.log("Diagnostics:", result.diagnostics);
 
-const matches = catalog.search("financial", 5);
-const prompt = catalog.catalogPrompt(10);
-const activation = catalog.activateCurrent("pdf-financial-extractor", 5);
+// A skill can also be registered from code, without a folder.
+catalog.register(
+  "pdf-financial-extractor",
+  "# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+  { description: "Extract balance sheets from quarterly PDFs. Use when handling financial reports." },
+);
 
+const matches = catalog.search("financial", { limit: 5 });
+const prompt = catalog.promptText({ max_items: 10 });
+const activation = catalog.activate("pdf-financial-extractor", { max_active: 5 });
+console.log(matches.skills, activation.active_skills);
+console.log(prompt);
 catalog.close();
-client.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::SkillCatalog;
+use ish_harness::errors::Error;
+use ish_harness::types::{SkillsActivateRequest, SkillsPromptRequest, SkillsRegisterRequest, SkillsSearchRequest};
+use ish_harness::Skills;
 
-let catalog = SkillCatalog::new();
-let (loaded, diagnostics) = catalog.add_search_path("./skills");
-println!("Loaded: {:?}, diagnostics: {:?}", loaded, diagnostics);
+fn main() -> Result<(), Error> {
+    let catalog = Skills::new();
+    let result = catalog.add_search_path("./skills")?;
+    println!("Loaded: {:?}", result.loaded);
+    println!("Diagnostics: {:?}", result.diagnostics);
 
-let matches = catalog.search("financial", 5);
-let prompt = catalog.get_catalog_prompt(Some(10));
-let activation = catalog.activate("pdf-financial-extractor", Some(5));
+    // A skill can also be registered from code, without a folder.
+    catalog.register_with(
+        "pdf-financial-extractor",
+        "# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+        SkillsRegisterRequest::new().description("Extract balance sheets from quarterly PDFs. Use when handling financial reports."),
+    )?;
+
+    let matches = catalog.search_with("financial", SkillsSearchRequest::new().limit(5))?;
+    let prompt = catalog.prompt_text_with(SkillsPromptRequest::new().max_items(10))?;
+    let activation = catalog.activate_with("pdf-financial-extractor", SkillsActivateRequest::new().max_active(5))?;
+    println!("{:?} {:?}", matches.skills, activation.active_skills);
+    println!("{prompt}");
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.NewClient("")
-if err != nil {
-	panic(err)
-}
-defer client.Close()
+package main
 
-catalog, err := ish.NewSkillCatalog(client)
-if err != nil {
-	panic(err)
-}
-defer catalog.Close()
+import (
+	"fmt"
 
-res, err := catalog.AddSearchPath("./skills")
-if err != nil {
-	panic(err)
-}
-fmt.Println("Loaded:", res.Loaded, "Diagnostics:", res.Diagnostics)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
 
-matches, err := catalog.Search("financial", 5)
-prompt, err := catalog.GetCatalogPrompt(ish.IntPtr(10), "")
-activation, err := catalog.ActivateCurrent("pdf-financial-extractor", ish.IntPtr(5))
-_, _, _ = matches, prompt, activation
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	catalog := &ish.Skills{}
+	defer catalog.Close()
+
+	result := must(catalog.AddSearchPath("./skills"))
+	fmt.Println("Loaded:", result.Loaded)
+	fmt.Println("Diagnostics:", result.Diagnostics)
+
+	// A skill can also be registered from code, without a folder.
+	check(catalog.RegisterWith("pdf-financial-extractor",
+		"# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+		types.SkillsRegisterRequest{Description: "Extract balance sheets from quarterly PDFs. Use when handling financial reports."}))
+
+	matches := must(catalog.SearchWith("financial", types.SkillsSearchRequest{Limit: new(5)}))
+	prompt := must(catalog.PromptTextWith(types.SkillsPromptRequest{MaxItems: new(10)}))
+	activation := must(catalog.ActivateWith("pdf-financial-extractor", types.SkillsActivateRequest{MaxActive: new(5)}))
+	fmt.Println(matches.Skills, activation.ActiveSkills)
+	fmt.Println(prompt)
+}
 ```
 
 </TabItem>
@@ -96,39 +151,52 @@ _, _, _ = matches, prompt, activation
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var catalog = new SkillCatalog(client);
-
+using var catalog = new Skills();
 var result = catalog.AddSearchPath("./skills");
-Console.WriteLine($"Loaded: {result.Loaded.Count}, Diagnostics: {result.Diagnostics.Count}");
+Console.WriteLine($"Loaded: {result.Loaded.Count}");
+Console.WriteLine($"Diagnostics: {result.Diagnostics.Count}");
+
+// A skill can also be registered from code, without a folder.
+catalog.Register(
+    "pdf-financial-extractor",
+    "# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+    description: "Extract balance sheets from quarterly PDFs. Use when handling financial reports.");
 
 var matches = catalog.Search("financial", limit: 5);
-var prompt = catalog.GetCatalogPrompt(maxItems: 10);
-var activation = catalog.ActivateCurrent("pdf-financial-extractor", maxActive: 5);
+var prompt = catalog.PromptText(maxItems: 10);
+var activation = catalog.Activate("pdf-financial-extractor", maxActive: 5);
+Console.WriteLine($"{string.Join(", ", matches.Skills)} {string.Join(", ", activation.ActiveSkills)}");
+Console.WriteLine(prompt);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.SkillCatalog;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var catalog = new SkillCatalog(client)) {
-    var result = catalog.addSearchPath("./skills");
-    System.out.println("Loaded: " + result.loaded() + ", Diagnostics: " + result.diagnostics());
+try (var catalog = new Skills()) {
+  var result = catalog.addSearchPath("./skills");
+  System.out.println("Loaded: " + result.getLoaded());
+  System.out.println("Diagnostics: " + result.getDiagnostics());
 
-    var matches = catalog.search("financial", 5);
-    var prompt = catalog.catalogPrompt(10, null);
-    var activation = catalog.activateCurrent("pdf-financial-extractor", 5);
+  // A skill can also be registered from code, without a folder.
+  catalog.register(
+      "pdf-financial-extractor",
+      "# PDF Financial Extractor\n\nVerify the PDF has selectable text, then extract the tables.",
+      new SkillsRegisterRequest().withDescription("Extract balance sheets from quarterly PDFs. Use when handling financial reports."));
+
+  var matches = catalog.search("financial", new SkillsSearchRequest().withLimit(5));
+  var prompt = catalog.promptText(new SkillsPromptRequest().withMaxItems(10));
+  var activation = catalog.activate("pdf-financial-extractor", new SkillsActivateRequest().withMaxActive(5));
+  System.out.println(matches.getSkills() + " " + activation.getActiveSkills());
+  System.out.println(prompt);
 }
 ```
 
 </TabItem>
 </Tabs>
-
 
 ---
 
@@ -165,10 +233,10 @@ flowchart LR
 
 ### How the shared loader scans skill folders
 
-`SkillCatalog` preserves registration order in `SkillCatalogInner.order` and returns `(loaded_names, diagnostics)`:
+`Skills` preserves registration order and `add_search_path(path)` returns a `SkillLoadResult` with the `loaded` names and the `diagnostics` (each a path and a message):
 
-1. **Deterministic ordering**: When scanning a parent directory, subdirectories containing `SKILL.md` are sorted lexicographically by subdirectory name so `get_catalog_prompt` and `search` results remain deterministic across filesystems.
-2. **Fault-tolerant YAML parsing**: `parse_skill_markdown` looks for an opening `---` line and a matching closing `---` line, deserializing the YAML header with `serde_yaml`. If the closing delimiter is missing or YAML deserialization fails, the parser leaves `metadata` empty and treats the full raw text as the body instead of crashing discovery.
+1. **Deterministic ordering**: When scanning a parent directory, subdirectories containing `SKILL.md` are sorted lexicographically by subdirectory name so `prompt_text` and `search` results remain deterministic across filesystems.
+2. **Fault-tolerant YAML parsing**: the parser (also available as `Skills.parse_markdown(content)`) looks for an opening `---` line and a matching closing `---` line, deserializing the YAML header with `serde_yaml`. If the closing delimiter is missing or YAML deserialization fails, the parser leaves `metadata` empty and treats the full raw text as the body instead of crashing discovery.
 3. **Name & description fallbacks**:
    - If `name` is missing or whitespace-only after trimming, it defaults to the parent folder's directory name.
    - If `description` is missing or whitespace-only, it defaults to `"Skill <dir_name>"`.
@@ -245,28 +313,27 @@ Follow these steps when extracting financial statements:
 
 When the model calls `read_skill(name, file_path)`:
 
-- `read_skill_reference` checks `[file_path, "references/" + file_path, "scripts/" + file_path]` relative to the skill directory.
+- The reference reader (also available as `Skills.read_reference(skill_dir, skill_name, relative_path)`) checks `[file_path, "references/" + file_path, "scripts/" + file_path]` relative to the skill directory.
 - Every candidate is validated through both lexical path normalization (`normalize_under`, popping `..` components without escaping `skill_dir`) and filesystem canonicalization (`fs::canonicalize` when the target exists, blocking symlink escapes).
-- Traversal outside the skill directory returns `PermissionError` (`"Access denied: '<rel>' outside skill directory."`); valid relative paths that do not exist return `FileNotFoundError`.
+- Traversal outside the skill directory fails with Rust's permission-denied error (`Access denied: '<rel>' outside skill directory.`); valid relative paths that do not exist fail with Rust's not-found error. Both come back with the same code and message in every SDK.
 
-Reading a script returns its text; it does not run it. To run one, the agent needs an execution tool and the script must be present under that tool's workspace root. For example, when `scripts/parse_tables.py` is inside `./workspace`, an application can explicitly run `python scripts/parse_tables.py --input report.pdf` through its sandbox process API.
+Reading a script returns its text; it does not run it. To run one, the agent needs an execution tool and the script must be present under that tool's workspace root. For example, when `scripts/parse_tables.py` is inside `./workspace`, an application can explicitly run `python scripts/parse_tables.py --input report.pdf` with `execute` on a `Sandbox` rooted there.
 
 Choose the execution boundary deliberately:
 
 - The standard workspace `execute` agent tool runs a command with the workspace as its working directory and applies process limits. It does **not** isolate filesystem or network access. Treat it as a convenience for trusted code, not as a security boundary.
-- `KernelSandbox` in Python and `executeKernelProcess` / `execute_kernel_process` in the other SDKs use the shared Rust process implementation with an OS sandbox backend when one is available. Network is disabled by default; explicitly enable it only when needed. The current backend restricts writes but permits host filesystem reads, so use a container or VM with a minimal filesystem for untrusted scripts. The API fails closed when no backend is available; it does not silently fall back to ordinary shell execution.
+- A `Sandbox` built with its `kernel_isolation` member set to true runs `execute` (`Execute` in Go and C#) through the shared Rust process implementation with an OS sandbox backend when one is available. Network is disabled by default; explicitly enable it only when needed. The current backend restricts writes but permits host filesystem reads, so use a container or VM with a minimal filesystem for untrusted scripts. The API fails closed when no backend is available; it does not silently fall back to ordinary shell execution.
 - WASI is another Rust-backed option for WebAssembly modules, with capability profiles and an instruction fuel limit. It is not a general runner for arbitrary Python, Bash, or JavaScript scripts.
 
-The SDK classes are language wrappers around these Rust operations. The same boundary applies regardless of the SDK. See [Sandbox execution](../integrations/sandboxes) for per-language examples and platform details. For untrusted skill scripts, expose a tool that calls the kernel-isolated process API; do not route them through the standard workspace `execute` tool.
+The SDK classes are generated wrappers around these Rust operations. The same boundary applies regardless of the SDK. See [Sandbox execution](../integrations/sandboxes) for per-language examples and platform details. For untrusted skill scripts, expose a tool that runs them on a kernel-isolated `Sandbox`; do not route them through the standard workspace `execute` tool of an ordinary sandbox.
 
 Skills have the same file-based format in every SDK. Discovery, listing, reading, and activation do not import or execute files in the skill directory; `tools.py` is not a special skill file. Applications may explicitly expose a tool that runs a script, and should choose an execution boundary appropriate to the trust level.
 
-Files under `scripts/` remain ordinary skill resources. Discovery, listing, reading, and activation do not execute them. The skill instructions may tell the agent when a script is useful, but the application decides whether to expose an execution tool. If it does, use the kernel-isolated process API for untrusted scripts and ensure the skill directory is available inside the sandbox workspace.
+Files under `scripts/` remain ordinary skill resources. Discovery, listing, reading, and activation do not execute them. The skill instructions may tell the agent when a script is useful, but the application decides whether to expose an execution tool. If it does, use a kernel-isolated `Sandbox` for untrusted scripts and ensure the skill directory is available inside the sandbox workspace.
 
 ---
 
 ## Skill loading
 
-Once your `SKILL.md` directories are in place, load them with `SkillCatalog` (`SkillRegistry` in Python) to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly.
-
+Once your `SKILL.md` directories are in place, load them with `Skills` to inspect diagnostics, search entries, generate catalog prompts, or activate a skill directly. The example at the top of this page shows each call.
 

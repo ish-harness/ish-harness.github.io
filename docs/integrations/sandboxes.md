@@ -9,43 +9,50 @@ import TabItem from '@theme/TabItem';
 
 # Sandboxes
 
-Choose the execution boundary that matches the work: workspace file tools for
-reading and editing project files, an OS sandbox for shell commands, or WASI for
-untrusted WebAssembly modules. `PermissionsManager` separately controls which
-paths and operations are allowed.
+Choose the execution boundary that matches the work:
 
-The per-language `LocalSandbox`, `KernelSandbox`, and `Sandbox` classes are
-wrappers over shared Rust filesystem and process operations. They expose familiar
-constructors and result types; they do not implement separate sandbox engines.
+- **Workspace file tools** for reading and editing project files.
+- **An OS sandbox** (kernel isolation) for shell commands.
+- **WASI** for untrusted WebAssembly modules.
 
-Shell commands start with a reduced environment. ISH does not directly inherit
-arbitrary parent-process variables. It preserves ordinary process lookup,
-locale, and temporary-directory settings. MCP stdio children receive that same
-reduced inherited environment plus variables explicitly configured for the MCP
-server. A shell command that needs a non-secret variable can set it in the
-command (for example, `MODE=check tool`) or use an application-owned tool. The
-SDK does not expose a separate secure environment-injection parameter for shell
-commands. This reduces direct environment exposure, but it is not a complete
-secret boundary because a host shell can inspect other host resources. Do not
-run untrusted model-generated commands on a credentialed host; use a container
-or VM with minimal mounts for that case.
+`Permissions` separately controls which paths and operations are allowed.
 
-Kernel-isolated commands have network access disabled by default. Pass
-`network: true` / `network=True` only when the task needs outbound access. This
-is a process-level toggle: opting in permits general outbound access. It does
-not apply a domain allowlist, and `checkDomain` / `check_network_domain` does
-not filter the command's traffic. Go and Java methods require an explicit
-network boolean; pass `false` to keep network access disabled.
+The generated `Sandbox` class owns a Rust sandbox handle. Every SDK builds it the same way, from its members (`Sandbox(root_dir="./workspace")` in Python), and calls the same Rust filesystem and process operations. Required members are positional, optional ones are named options, and a single-value result comes back bare: `read_file` returns the text. The SDKs do not implement separate sandbox engines.
 
-For page retrieval, the Rust `web.fetch_page` operation is a separate managed
-HTTP path. It resolves and pins each destination, rejects non-public addresses
-and reserved-use ranges by default, disables automatic redirects, and validates
-each redirect before following it. It bypasses environment-configured proxies
-so the validated address is the address the client connects to. It accepts any
-valid destination port; it does not enforce an application domain or port
-allowlist. Direct operation callers can explicitly set `allow_private_hosts`;
-the agent-facing tool does not expose that option. This protects against
-common server-side request forgery paths; it does not govern shell commands.
+```mermaid
+flowchart LR
+    Agent -->|"Tool Call"| Guard["Permissions"]
+    Guard -->|"Allow"| FS["Sandbox"]
+    Agent -->|"Shell Command"| Kernel["Kernel isolation"]
+    Agent -->|"Untrusted Module"| Wasm["WASI runtime"]
+```
+
+## Isolation options
+
+- **`Sandbox`**: Canonicalizes paths against the root directory to block `..` traversal. It exposes read, write, edit, delete, list, glob, grep, and bounded process methods. The process-sandbox mode defaults to 15 CPU seconds and 512 MiB unless overridden.
+- **Kernel isolation**: Runs commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host. It **fails closed** (refuses execution) if no kernel isolation backend is detected. In every SDK it is a `Sandbox` created with its `kernel_isolation` member set to true, whose `execute` method then runs each command under the backend. `Sandbox.kernel_isolation_backend()` names the backend the host provides, if any.
+- **WASI execution**: Runs WASI Preview 1 modules (WAT text or compiled `.wasm` bytes, passed as the language's byte type) inside Wasmtime with capability profiles (`Sandbox.assess_profile` / `assessProfile`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
+- **`Permissions`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
+
+## Process environment and network access
+
+Shell commands start with a reduced environment. ISH does not directly inherit arbitrary parent-process variables; it preserves ordinary process lookup, locale, and temporary-directory settings. MCP stdio children receive that same reduced environment plus variables explicitly configured for the MCP server.
+
+A shell command that needs a non-secret variable can set it in the command (for example, `MODE=check tool`) or use an application-owned tool. The SDK does not expose a separate secure environment-injection parameter for shell commands.
+
+This reduces direct environment exposure, but it is not a complete secret boundary: a host shell can inspect other host resources. Do not run untrusted model-generated commands on a credentialed host; use a container or VM with minimal mounts for that case.
+
+Kernel-isolated commands have network access disabled by default. Create the sandbox with its `network` member set to true (Python `network=True`, TypeScript `network: true`, Rust `.network(true)`, Go `Network: true`, C# `Network = true`, Java `.withNetwork(true)`) only when the task needs outbound access. This is a process-level toggle: opting in permits general outbound access. It does not apply a domain allowlist, and `Security.check_domain` does not filter the command's traffic.
+
+For page retrieval, `Web.fetch_page` (the `web.fetch_page` operation, also the agent's page tool when it is created with `web` set to true) is a separate managed HTTP path:
+
+- It resolves and pins each destination and rejects non-public addresses and reserved-use ranges by default.
+- It disables automatic redirects and validates each redirect before following it.
+- It bypasses environment-configured proxies, so the validated address is the address the client connects to.
+- It accepts any valid destination port; it does not enforce an application domain or port allowlist.
+- Direct `Web.fetch_page` callers can explicitly set the `allow_private_hosts` option; the agent-facing tool does not expose that option.
+
+This protects against common server-side request forgery paths; it does not govern shell commands.
 
 :::warning[Enforce egress outside the process]
 If untrusted code needs network access restricted to approved services, run it
@@ -64,170 +71,167 @@ Do not use it to run untrusted code when host files may contain secrets. Use a
 container or VM with a minimal mounted filesystem for that boundary.
 :::
 
+## 1. Kernel isolation and WASI execution
+
+Evaluate sandbox capability profiles, run commands under OS kernel isolation, or run WASI modules with deterministic fuel budgets.
+
+A capability profile lists `read_roots`, `write_roots`, `network`, `limits`, and `required_isolation`; its roots must be absolute paths. The host capabilities list the `isolation_level` it provides and which restrictions it can enforce (`read_roots`, `write_roots`, `deny_network`, and the time, memory, and output limits). The assessment rejects a profile that asks for a restriction the capabilities cannot enforce. `assess_profile` takes the profile and the capabilities as its two positional arguments.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import KernelSandbox, assess_sandbox_profile, run_wasi_module
+from pathlib import Path
 
-async def main() -> None:
-    assessment = assess_sandbox_profile(
-        profile={"read_roots": ["./workspace"], "write_roots": [], "required_isolation": "runtime"},
-        capabilities={"os_sandbox_available": True, "wasm_available": True},
-    )
-    print("Assessment:", assessment)
+from ish import Sandbox
 
-    sandbox = KernelSandbox(root_dir="./workspace", network=False)
-    output = await sandbox.execute("ls -la", timeout=5.0)
-    print(output)
+workspace = Path("./workspace").resolve()  # profile roots must be absolute paths
+workspace.mkdir(parents=True, exist_ok=True)
+sandbox = Sandbox(root_dir=str(workspace), kernel_isolation=True)
 
-    # Execute a compiled WASI Preview 1 module (WAT or .wasm bytes). When no
-    # profile is supplied, Rust requires runtime isolation by default:
-    wat_module = b'(module (func (export "_start")))'
-    wasi = run_wasi_module(wat_module, fuel_limit=100_000)
-    print("WASI exit code:", wasi["exit_code"])
+assessment = sandbox.assess_profile(
+    {"read_roots": [str(workspace)], "write_roots": [], "required_isolation": "runtime"},
+    {"isolation_level": "runtime", "read_roots": True, "write_roots": True, "deny_network": True},
+)
+print("Assessment:", assessment.accepted, assessment.isolation_level)
 
-asyncio.run(main())
+# The sandbox was created with kernel_isolation, so execute runs under the OS backend.
+print(sandbox.execute("ls -la"))
+
+# Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+wasi = sandbox.run_wasi_module(b'(module (func (export "_start")))', fuel_limit=100_000)
+print("WASI exit code:", wasi.exit_code)
+sandbox.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, Sandbox } from "ish-harness";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { Sandbox } from "ish-harness";
 
-const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
+const workspace = resolve("./workspace"); // profile roots must be absolute paths
+mkdirSync(workspace, { recursive: true });
+const sandbox = new Sandbox({ root_dir: workspace, kernel_isolation: true });
 
-try {
-  const assessment = sandbox.assessProfile(
-    { read_roots: ["./workspace"], write_roots: [], required_isolation: "runtime" },
-    { os_sandbox_available: true, wasm_available: true },
-  );
-  console.log("Assessment:", assessment);
+const assessment = sandbox.assessProfile(
+  { read_roots: [workspace], write_roots: [], required_isolation: "runtime" },
+  { isolation_level: "runtime", read_roots: true, write_roots: true, deny_network: true },
+);
+console.log("Assessment:", assessment.accepted, assessment.isolation_level);
 
-  const proc = sandbox.executeKernelProcess("ls -la", {
-    timeoutMs: 5000,
-    network: false,
-  });
-  console.log(proc.stdout);
+// The sandbox was created with kernel_isolation, so execute runs under the OS backend.
+console.log(sandbox.execute("ls -la"));
 
-  const wat = Buffer.from('(module (func (export "_start")))');
-  const wasi = sandbox.runWasiModule(wat, { fuelLimit: 100_000 });
-  console.log("WASI exit code:", wasi.exit_code);
-} finally {
-  sandbox.close();
-  client.close();
-}
+// Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+const wat = new TextEncoder().encode('(module (func (export "_start")))');
+const wasi = sandbox.runWasiModule(wat, { fuel_limit: 100_000 });
+console.log("WASI exit code:", wasi.exit_code);
+sandbox.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, sync::Arc};
-use ish_harness::{Agent, OpenAIModel};
-use ish_harness::sandbox::LocalSandbox;
+use std::fs;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let sandbox = LocalSandbox::new("./workspace");
-    let model = OpenAIModel::new(
-        "gpt-4o-mini".into(),
-        "https://api.openai.com/v1".into(),
-        env::var("OPENAI_API_KEY")?,
-        0.0,
-    );
-    let agent = Agent::builder(Arc::new(model))
-        .name("coder")
-        .instructions("Use the workspace tools to inspect the requested files.")
-        .sandbox(&sandbox)
-        .build()?;
-    let result = agent.run("Read notes/todo.txt and summarize it.").await?;
-    println!("{}", result.content);
-    Ok(())
-}
+use ish_harness::types::SandboxWasmExecuteRequest;
+use ish_harness::Sandbox;
+use serde_json::json;
+
+fs::create_dir_all("./workspace")?;
+let workspace = fs::canonicalize("./workspace")?.to_string_lossy().into_owned(); // profile roots must be absolute paths
+let sandbox = Sandbox::new().root_dir(&workspace).kernel_isolation(true);
+
+let assessment = sandbox.assess_profile(
+    json!({ "read_roots": [workspace], "write_roots": [], "required_isolation": "runtime" }),
+    json!({ "isolation_level": "runtime", "read_roots": true, "write_roots": true, "deny_network": true }),
+)?;
+println!("Assessment: {:?} {:?}", assessment.accepted, assessment.isolation_level);
+
+// The sandbox was created with kernel_isolation, so execute runs under the OS backend.
+println!("{}", sandbox.execute("ls -la")?);
+
+// Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+let wasi = sandbox.run_wasi_module_with(
+    b"(module (func (export \"_start\")))",
+    SandboxWasmExecuteRequest::new().fuel_limit(100_000),
+)?;
+println!("WASI exit code: {:?}", wasi.exit_code);
+sandbox.close()?;
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
 import (
 	"fmt"
-	"time"
+	"os"
+	"path/filepath"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	sandbox, err := ish.NewSandbox(client, "./workspace")
-	if err != nil {
-		panic(err)
-	}
-	defer sandbox.Close()
-
-	assessment, err := sandbox.AssessProfile(
-		map[string]any{"read_roots": []string{"./workspace"}, "write_roots": []string{}, "required_isolation": "runtime"},
-		map[string]any{"os_sandbox_available": true, "wasm_available": true},
-	)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println("Assessment:", assessment)
-
-	execRes, err := sandbox.ExecuteKernelProcess(
-		"ls -la",
-		5*time.Second,
-		ish.Uint64Ptr(15),
-		ish.Uint64Ptr(512*1024*1024),
-		false,
-		false,
-	)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(execRes.Stdout)
-
-	wasi, err := sandbox.RunWasiModule([]byte(`(module (func (export "_start")))`), nil, nil, nil, nil, ish.Uint64Ptr(100_000))
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println("WASI exit code:", wasi.ExitCode)
+if err := os.MkdirAll("./workspace", 0o755); err != nil {
+	panic(err)
 }
+workspace, err := filepath.Abs("./workspace") // profile roots must be absolute paths
+if err != nil {
+	panic(err)
+}
+sandbox := &ish.Sandbox{RootDir: new(workspace), KernelIsolation: true}
+defer sandbox.Close()
+
+assessment, err := sandbox.AssessProfile(
+	map[string]any{"read_roots": []string{workspace}, "write_roots": []string{}, "required_isolation": "runtime"},
+	map[string]any{"isolation_level": "runtime", "read_roots": true, "write_roots": true, "deny_network": true},
+)
+if err != nil {
+	panic(err)
+}
+fmt.Println("Assessment:", assessment.Accepted, assessment.IsolationLevel)
+
+// The sandbox was created with KernelIsolation, so Execute runs under the OS backend.
+listing, err := sandbox.Execute("ls -la")
+if err != nil {
+	panic(err)
+}
+fmt.Println(listing)
+
+// Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+wat := []byte(`(module (func (export "_start")))`)
+wasi, err := sandbox.RunWasiModuleWith(wat, types.SandboxWasmExecuteRequest{FuelLimit: new(100_000)})
+if err != nil {
+	panic(err)
+}
+fmt.Println("WASI exit code:", wasi.ExitCode)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
-using System.Text;
-using System.Text.Json;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var sandbox = new Sandbox(client, "./workspace");
+Directory.CreateDirectory("./workspace");
+var workspace = Path.GetFullPath("./workspace"); // profile roots must be absolute paths
+using var sandbox = new Sandbox { RootDir = workspace, KernelIsolation = true };
 
-var profile = JsonDocument.Parse("""{"read_roots":["./workspace"],"write_roots":[],"required_isolation":"runtime"}""").RootElement;
-var caps = JsonDocument.Parse("""{"os_sandbox_available":true,"wasm_available":true}""").RootElement;
-Console.WriteLine("Assessment: " + sandbox.AssessProfile(profile, caps));
+var assessment = sandbox.AssessProfile(
+    new { read_roots = new[] { workspace }, write_roots = Array.Empty<string>(), required_isolation = "runtime" },
+    new { isolation_level = "runtime", read_roots = true, write_roots = true, deny_network = true });
+Console.WriteLine($"Assessment: {assessment.Accepted} {assessment.IsolationLevel}");
 
-var exec = sandbox.ExecuteKernelProcess("ls -la", TimeSpan.FromSeconds(5), network: false);
-Console.WriteLine(exec.Stdout);
+// The sandbox was created with KernelIsolation, so Execute runs under the OS backend.
+Console.WriteLine(sandbox.Execute("ls -la"));
 
-var wasmBytes = Encoding.UTF8.GetBytes("(module (func (export \"_start\")))");
-var wasi = sandbox.RunWasiModule(wasmBytes, fuelLimit: 100_000);
+// Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+var wasi = sandbox.RunWasiModule("(module (func (export \"_start\")))"u8.ToArray(), fuelLimit: 100_000);
 Console.WriteLine($"WASI exit code: {wasi.ExitCode}");
 ```
 
@@ -235,391 +239,343 @@ Console.WriteLine($"WASI exit code: {wasi.ExitCode}");
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.Sandbox;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
-public class KernelAndWasiExample {
-  public static void main(String[] args) throws Exception {
-    var mapper = new ObjectMapper();
-    var profile = mapper.readTree("{\"read_roots\":[\"./workspace\"],\"write_roots\":[],\"required_isolation\":\"runtime\"}");
-    var caps = mapper.readTree("{\"os_sandbox_available\":true,\"wasm_available\":true}");
+Path directory = Files.createDirectories(Path.of("./workspace").toAbsolutePath().normalize());
+String workspace = directory.toString(); // profile roots must be absolute paths
+try (var sandbox = new Sandbox().withRootDir(workspace).withKernelIsolation(true)) {
+  var assessment = sandbox.assessProfile(
+      Map.of("read_roots", List.of(workspace), "write_roots", List.of(), "required_isolation", "runtime"),
+      Map.of("isolation_level", "runtime", "read_roots", true, "write_roots", true, "deny_network", true));
+  System.out.println("Assessment: " + assessment.getAccepted() + " " + assessment.getIsolationLevel());
 
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-        var sandbox = new Sandbox(client, "./workspace")) {
-      System.out.println("Assessment: " + sandbox.assessProfile(profile, caps));
+  // The sandbox was created with kernel isolation, so execute runs under the OS backend.
+  System.out.println(sandbox.execute("ls -la"));
 
-      var exec = sandbox.executeKernelProcess("ls -la", 5000L, 15L, 512L * 1024 * 1024, false);
-      System.out.println(exec.stdout());
-
-      byte[] wat = "(module (func (export \"_start\")))".getBytes(StandardCharsets.UTF_8);
-      var wasi = sandbox.runWasiModule(wat, null, null, null, null, 100_000L);
-      System.out.println("WASI exit code: " + wasi.exitCode());
-    }
-  }
+  // Run a WASI Preview 1 module (WAT text or compiled .wasm bytes).
+  byte[] wat = "(module (func (export \"_start\")))".getBytes(StandardCharsets.UTF_8);
+  var wasi = sandbox.runWasiModule(wat, new SandboxWasmExecuteRequest().withFuelLimit(100_000L));
+  System.out.println("WASI exit code: " + wasi.getExitCode());
 }
 ```
 
 </TabItem>
 </Tabs>
 
-```mermaid
-flowchart LR
-    Agent -->|"Tool Call"| Guard["PermissionsManager"]
-    Guard -->|"Allow"| FS["LocalSandbox / Sandbox"]
-    Agent -->|"Shell Command"| Kernel["Kernel isolation"]
-    Agent -->|"Untrusted Module"| Wasm["WASI runtime"]
-```
+A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation, and so does the `execute` tool of an agent that has the sandbox as its `sandbox` member. That command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
 
-## Hardware isolation
+## 2. Workspace sandbox (`Sandbox`)
 
-- **`LocalSandbox` / `Sandbox`**: Canonicalizes paths against `root_dir` to block `..` traversal and exposes read, write, edit, delete, list, glob, grep, and bounded process helpers (`ProcessLimits` defaults to 15 CPU seconds and 512 MiB unless overridden).
-- **Kernel Isolation (`KernelSandbox` / `executeKernelProcess`)**: Executes commands inside macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`) when available on the host, and **fails closed** (refuses execution) if no kernel isolation backend is detected.
-- **WASI Execution (`runWasiModule` / `execute_wasm`)**: Runs WASI Preview 1 modules inside Wasmtime with capability profiles (`assessProfile` / `assess_sandbox_profile`) and deterministic `fuel_limit` instruction budgets. If the caller omits a profile, Rust defaults `required_isolation` to `runtime`; SDKs do not inject this policy themselves.
-- **`PermissionsManager`**: Enforces glob-based `allow` / `deny` rules across filesystem operations (`read`, `write`, `delete`, `list`) and file tools before execution.
+Use `Sandbox` to keep file reads, writes, edits, globs, and searches pinned inside a workspace directory. In every SDK, an agent built with the sandbox as its `sandbox` member gets the shared Rust file tools bound to that sandbox, and Rust runs each tool's operation against it. There is no tool list to fetch or pass: the object is the member.
 
-## 1. Kernel isolation, WASI execution
-
-Evaluate sandbox capability profiles, run commands under OS kernel isolation, or run WASI modules with deterministic fuel budgets:
-
-An isolated process API call does not automatically add an isolated shell tool to
-an agent. If a skill needs to run a bundled script, the application must expose a
-tool that invokes `KernelSandbox.execute` or `executeKernelProcess` and ensure the
-skill files are inside the sandbox root. `Sandbox.agentTools()` exposes the
-standard workspace tool catalog; its `execute` command is workspace-rooted but
-does not provide an OS isolation boundary.
-
-
-
-## 2. Local Workspace Sandbox (`LocalSandbox` / `Sandbox`)
-
-Use `LocalSandbox` (Python/Rust) or `Sandbox` (TypeScript/Go/C#/Java) to keep file reads, writes, edits, globs, and searches pinned inside a workspace directory and expose the shared filesystem tool catalog to agents. Python's `filesystem_tools` and the four host SDKs' `Sandbox.agentTools()` adapters use the same Rust-defined descriptors and sandbox operations. Rust can mount native tool backends with `AgentBuilder::sandbox`; `AgentBuilder::sandbox_with_eval` also mounts the restricted deterministic expression evaluator:
+Every call also has an async form: Python `write_file_async`, TypeScript `writeFileAsync`, Rust `write_file_async`, Go `WriteFileAsync` (awaited with `Wait()`), C# `WriteFileAsync`, and Java `writeFileAsync`. How each SDK spells and awaits the async form is part of the [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences).
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, LocalSandbox, OpenAICompatibleModel, filesystem_tools
+from ish import Agent, Sandbox
 
-async def main() -> None:
-    sandbox = LocalSandbox(root_dir="./workspace")
-    await sandbox.write_file("notes/todo.txt", "Add tests for sandbox.\n")
-    content = await sandbox.read_file("notes/todo.txt", offset=1, limit=50)
-    print(content)
+sandbox = Sandbox(root_dir="./workspace")
+sandbox.write_file("notes/todo.txt", "Add tests for sandbox.\n")
+sandbox.edit_file("notes/todo.txt", "Add tests", replacement="Write integration tests")
+print(sandbox.read_file("notes/todo.txt", offset=1, limit=50))
 
-    agent = Agent(
-        name="coder",
-        model=OpenAICompatibleModel(model="gpt-4o-mini"),
-        tools=filesystem_tools(root_dir="./workspace"),
-    )
-    result = await agent.run("Read notes/todo.txt and summarize it.")
-    print(result.content)
-
-asyncio.run(main())
+# The agent gets the sandbox's file tools; Rust runs each tool's operation.
+agent = Agent(
+    name="coder",
+    model="openai:gpt-4o-mini",
+    instructions="Use the workspace tools to inspect the requested files.",
+    sandbox=sandbox,
+    max_turns=4,
+)
+print(agent.run("Read notes/todo.txt and summarize it.").content)
+sandbox.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, Sandbox } from "ish-harness";
+import { Agent, Sandbox } from "ish-harness";
 
-const client = new IshClient();
-const sandbox = new Sandbox(client, "./workspace");
+const sandbox = new Sandbox({ root_dir: "./workspace" });
+sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
+sandbox.editFile("notes/todo.txt", "Add tests", { replacement: "Write integration tests" });
+console.log(sandbox.readFile("notes/todo.txt", { offset: 1, limit: 50 }));
 
-try {
-  sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
-  console.log(sandbox.readFile("notes/todo.txt", 1, 50));
-
-  const agent = new Agent({
-    name: "coder",
-    model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    tools: sandbox.agentTools(),
-    max_turns: 4,
-  });
-  const result = await agent.run("Read notes/todo.txt and summarize it.");
-  console.log(result.content);
-} finally {
-  sandbox.close();
-  client.close();
-}
+// The agent gets the sandbox's file tools; Rust runs each tool's operation.
+const agent = new Agent({
+  name: "coder",
+  model: "openai:gpt-4o-mini",
+  instructions: "Use the workspace tools to inspect the requested files.",
+  sandbox,
+  max_turns: 4,
+});
+console.log(agent.run("Read notes/todo.txt and summarize it.").content);
+sandbox.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::sandbox::LocalSandbox;
+use ish_harness::types::{SandboxEditFileRequest, SandboxReadFileRequest};
+use ish_harness::{Agent, Sandbox};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let sandbox = LocalSandbox::new("./workspace");
-    sandbox.write_file("notes/todo.txt", "Add tests for sandbox.\n")?;
-    sandbox.edit_file("notes/todo.txt", "Add tests", "Write integration tests")?;
-    let content = sandbox.read_file("notes/todo.txt", 1, 50)?;
-    println!("{content}");
-    Ok(())
-}
+let sandbox = Sandbox::new().root_dir("./workspace");
+sandbox.write_file("notes/todo.txt", "Add tests for sandbox.\n")?;
+sandbox.edit_file_with("notes/todo.txt", "Add tests", SandboxEditFileRequest::new().replacement("Write integration tests"))?;
+println!("{}", sandbox.read_file_with("notes/todo.txt", SandboxReadFileRequest::new().offset(1).limit(50))?);
+
+// The agent gets the sandbox's file tools; Rust runs each tool's operation.
+let agent = Agent::new()
+    .name("coder")
+    .model("openai:gpt-4o-mini")
+    .instructions("Use the workspace tools to inspect the requested files.")
+    .sandbox(&sandbox)
+    .max_turns(4);
+println!("{}", agent.run("Read notes/todo.txt and summarize it.")?.content);
+sandbox.close()?;
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
 import (
-	"context"
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+defer sandbox.Close()
 
-	sandbox, err := ish.NewSandbox(client, "./workspace")
-	if err != nil {
-		panic(err)
-	}
-	defer sandbox.Close()
-
-	_, _ = sandbox.WriteFile("notes/todo.txt", "Add tests for sandbox.\n")
-	text, _ := sandbox.ReadFile("notes/todo.txt", ish.IntPtr(1), ish.IntPtr(50))
-	fmt.Println(text)
-
-	tools, _ := sandbox.AgentTools()
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
-		Model:    &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-		Tools:    tools,
-		MaxTurns: ish.IntPtr(4),
-	})
-	res, err := agent.Run(context.Background(), "Read notes/todo.txt and summarize it.")
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(res["content"])
+if _, err := sandbox.WriteFile("notes/todo.txt", "Add tests for sandbox.\n"); err != nil {
+	panic(err)
 }
+if _, err := sandbox.EditFileWith("notes/todo.txt", "Add tests", types.SandboxEditFileRequest{Replacement: "Write integration tests"}); err != nil {
+	panic(err)
+}
+text, err := sandbox.ReadFileWith("notes/todo.txt", types.SandboxReadFileRequest{Offset: new(1), Limit: new(50)})
+if err != nil {
+	panic(err)
+}
+fmt.Println(text)
+
+// The agent gets the sandbox's file tools; Rust runs each tool's operation.
+agent := ish.Agent{
+	Name:         new("coder"),
+	Model:        "openai:gpt-4o-mini",
+	Instructions: new("Use the workspace tools to inspect the requested files."),
+	Sandbox:      sandbox,
+	MaxTurns:     new(4),
+}
+result, err := agent.Run("Read notes/todo.txt and summarize it.")
+if err != nil {
+	panic(err)
+}
+fmt.Println(result.Content)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var sandbox = new Sandbox(client, "./workspace");
-
+using var sandbox = new Sandbox { RootDir = "./workspace" };
 sandbox.WriteFile("notes/todo.txt", "Add tests for sandbox.\n");
-Console.WriteLine(sandbox.ReadFile("notes/todo.txt", 1, 50));
+sandbox.EditFile("notes/todo.txt", "Add tests", replacement: "Write integration tests");
+Console.WriteLine(sandbox.ReadFile("notes/todo.txt", offset: 1, limit: 50));
 
-var result = client.Run(new AgentRunRequest
+// The agent gets the sandbox's file tools; Rust runs each tool's operation.
+var agent = new Agent
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Read notes/todo.txt and summarize it.",
-    Tools = sandbox.AgentTools(),
-    MaxTurns = 4
-});
-Console.WriteLine(result.GetProperty("content").GetString());
+    Name = "coder",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Use the workspace tools to inspect the requested files.",
+    Sandbox = sandbox,
+    MaxTurns = 4,
+};
+Console.WriteLine(agent.Run("Read notes/todo.txt and summarize it.").Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.Sandbox;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 
-public class WorkspaceSandboxExample {
-  public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-        var sandbox = new Sandbox(client, "./workspace")) {
-      sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
-      System.out.println(sandbox.readFile("notes/todo.txt", 1, 50));
+try (var sandbox = new Sandbox().withRootDir("./workspace")) {
+  sandbox.writeFile("notes/todo.txt", "Add tests for sandbox.\n");
+  sandbox.editFile("notes/todo.txt", "Add tests", new SandboxEditFileRequest().withReplacement("Write integration tests"));
+  System.out.println(sandbox.readFile("notes/todo.txt", new SandboxReadFileRequest().withOffset(1L).withLimit(50L)));
 
-      var request =
-          new IshClient.AgentRequest("gpt-4o-mini", "Use workspace tools.", "Read notes/todo.txt and summarize it.")
-              .provider("openai_chat")
-              .maxTurns(4);
-      for (JsonNode tool : sandbox.agentTools()) {
-        request.operationTool(tool);
-      }
-      JsonNode result = client.runAgent(request);
-      System.out.println(result.path("content").asText());
-    }
-  }
+  // The agent gets the sandbox's file tools; Rust runs each tool's operation.
+  var agent = new Agent()
+      .withName("coder")
+      .withModel("openai:gpt-4o-mini")
+      .withInstructions("Use the workspace tools to inspect the requested files.")
+      .withSandbox(sandbox)
+      .withMaxTurns(4);
+  System.out.println(agent.run("Read notes/todo.txt and summarize it.").getContent());
 }
 ```
 
 </TabItem>
 </Tabs>
 
-## 3. Declarative Permission Rules (`PermissionsManager`)
+The tool catalog is `read_file`, `write_file`, `edit_file`, `delete`, `ls`, `glob`, `grep`, and `execute`.
 
-Guard sensitive paths with glob-based allow/deny rules (`PermissionRule` / `PermissionsManager.Rule`):
+## 3. Declarative Permission Rules (`Permissions`)
+
+Guard sensitive paths with glob-based allow/deny rules. In every SDK, `Permissions` is built from its `rules` (a list of permission rules, written as literals) and `default_mode`. `check(path)` returns the decision and the rule that made it for an operation on a path (`operation` is a named option and defaults to `read`); `check_file_tool(tool_name, path)` returns the decision for a file tool name and a path.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
 
 ```python
-from ish import PermissionRule, PermissionsManager
+from ish import Permissions
 
-permissions = PermissionsManager(
+permissions = Permissions(
     rules=[
-        PermissionRule(paths=["secrets/**", "*.env"], operations=["read", "write"], mode="deny"),
-        PermissionRule(paths=["src/**"], operations=["read"], mode="allow"),
+        {"paths": ["secrets/**", "*.env"], "operations": ["read", "write"], "mode": "deny"},
+        {"paths": ["src/**"], "operations": ["read"], "mode": "allow"},
     ],
     default_mode="allow",
 )
 
-print("Read secrets/prod.env allowed:", permissions.check("read", "secrets/prod.env"))
-print("Tool check:", permissions.explain_tool("read_file", "secrets/prod.env"))
+decision = permissions.check("secrets/prod.env", operation="read")
+print("Read secrets/prod.env allowed:", decision.allowed)
+print("Reason:", decision.reason)
+print("Tool check:", permissions.check_file_tool("read_file", "secrets/prod.env"))
+permissions.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { IshClient, PermissionsManager } from "ish-harness";
+import { Permissions } from "ish-harness";
 
-const client = new IshClient();
-const permissions = new PermissionsManager(
-  client,
-  [
+const permissions = new Permissions({
+  rules: [
     { paths: ["secrets/**", "*.env"], operations: ["read", "write"], mode: "deny" },
     { paths: ["src/**"], operations: ["read"], mode: "allow" },
   ],
-  "allow",
-);
+  default_mode: "allow",
+});
 
-try {
-  console.log("Allowed:", permissions.check("read", "secrets/prod.env"));
-  console.log("Explain:", permissions.explain("read", "secrets/prod.env"));
-} finally {
-  permissions.close();
-  client.close();
-}
+const decision = permissions.check("secrets/prod.env", { operation: "read" });
+console.log("Read secrets/prod.env allowed:", decision.allowed);
+console.log("Reason:", decision.reason);
+console.log("Tool check:", permissions.checkFileTool("read_file", "secrets/prod.env"));
+permissions.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::{PermissionRule, PermissionsManager};
+use ish_harness::types::{PermissionRule, PermissionsCheckRequest};
+use ish_harness::Permissions;
 
-fn main() {
-    let permissions = PermissionsManager::new(
-        vec![
-            PermissionRule {
-                paths: vec!["secrets/**".into(), "*.env".into()],
-                operations: vec!["read".into(), "write".into()],
-                mode: "deny".into(),
-            },
-            PermissionRule {
-                paths: vec!["src/**".into()],
-                operations: vec!["read".into()],
-                mode: "allow".into(),
-            },
-        ],
-        "allow",
-    );
+let permissions = Permissions::new()
+    .rules([
+        PermissionRule::new().paths(["secrets/**", "*.env"]).operations(["read", "write"]).mode("deny"),
+        PermissionRule::new().paths(["src/**"]).operations(["read"]).mode("allow"),
+    ])
+    .default_mode("allow");
 
-    println!("Allowed: {}", permissions.check("read", "secrets/prod.env"));
-    println!("Decision: {:?}", permissions.explain("read", "secrets/prod.env"));
-}
+let decision = permissions.check_with("secrets/prod.env", PermissionsCheckRequest::new().operation("read"))?;
+println!("Read secrets/prod.env allowed: {:?}", decision.allowed);
+println!("Reason: {:?}", decision.reason);
+println!("Tool check: {:?}", permissions.check_file_tool("read_file", "secrets/prod.env")?);
+permissions.close()?;
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-package main
-
 import (
 	"fmt"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	permissions, err := ish.NewPermissionsManager(
-		client,
-		[]ish.PermissionRule{
-			{Paths: []string{"secrets/**", "*.env"}, Operations: []string{"read", "write"}, Mode: "deny"},
-			{Paths: []string{"src/**"}, Operations: []string{"read"}, Mode: "allow"},
-		},
-		"allow",
-	)
-	if err != nil {
-		panic(err)
-	}
-	defer permissions.Close()
-
-	allowed, _ := permissions.Check("read", "secrets/prod.env")
-	fmt.Println("Allowed:", allowed)
+permissions := &ish.Permissions{
+	Rules: []types.PermissionRule{
+		{Paths: new([]string{"secrets/**", "*.env"}), Operations: new([]string{"read", "write"}), Mode: new("deny")},
+		{Paths: new([]string{"src/**"}), Operations: new([]string{"read"}), Mode: new("allow")},
+	},
+	DefaultMode: new("allow"),
 }
+defer permissions.Close()
+
+decision, err := permissions.CheckWith("secrets/prod.env", types.PermissionsCheckRequest{Operation: new("read")})
+if err != nil {
+	panic(err)
+}
+fmt.Println("Read secrets/prod.env allowed:", decision.Allowed)
+fmt.Println("Reason:", decision.Reason)
+tool, err := permissions.CheckFileTool("read_file", "secrets/prod.env")
+if err != nil {
+	panic(err)
+}
+fmt.Println("Tool check:", tool)
 ```
 
 </TabItem>
 <TabItem value="csharp" label="C#">
 
 ```csharp
-using System;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var permissions = new PermissionsManager(
-    client,
+using var permissions = new Permissions
+{
+    Rules =
     [
-        new PermissionRule(["secrets/**", "*.env"], ["read", "write"], "deny"),
-        new PermissionRule(["src/**"], ["read"], "allow")
+        new() { Paths = ["secrets/**", "*.env"], Operations = ["read", "write"], Mode = "deny" },
+        new() { Paths = ["src/**"], Operations = ["read"], Mode = "allow" },
     ],
-    defaultMode: "allow");
+    DefaultMode = "allow",
+};
 
-Console.WriteLine("Allowed: " + permissions.Check("read", "secrets/prod.env"));
-Console.WriteLine("Explain: " + permissions.Explain("read", "secrets/prod.env"));
+var decision = permissions.Check("secrets/prod.env", operation: "read");
+Console.WriteLine($"Read secrets/prod.env allowed: {decision.Allowed}");
+Console.WriteLine($"Reason: {decision.Reason}");
+Console.WriteLine($"Tool check: {permissions.CheckFileTool("read_file", "secrets/prod.env")}");
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.PermissionsManager;
-import java.nio.file.Path;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
 import java.util.List;
 
-public class PermissionsExample {
-  public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-        var permissions =
-            new PermissionsManager(
-                client,
-                List.of(
-                    new PermissionsManager.Rule(
-                        List.of("secrets/**", "*.env"), List.of("read", "write"), "deny"),
-                    new PermissionsManager.Rule(List.of("src/**"), List.of("read"), "allow")),
-                "allow")) {
-      System.out.println("Allowed: " + permissions.check("read", "secrets/prod.env"));
-      System.out.println("Explain: " + permissions.explain("read", "secrets/prod.env"));
-    }
-  }
+try (var permissions = new Permissions()
+    .withRules(List.of(
+        new PermissionRule().withPaths(List.of("secrets/**", "*.env")).withOperations(List.of("read", "write")).withMode("deny"),
+        new PermissionRule().withPaths(List.of("src/**")).withOperations(List.of("read")).withMode("allow")))
+    .withDefaultMode("allow")) {
+  var decision = permissions.check("secrets/prod.env", new PermissionsCheckRequest().withOperation("read"));
+  System.out.println("Read secrets/prod.env allowed: " + decision.getAllowed());
+  System.out.println("Reason: " + decision.getReason());
+  System.out.println("Tool check: " + permissions.checkFileTool("read_file", "secrets/prod.env"));
 }
 ```
 
@@ -628,5 +584,4 @@ public class PermissionsExample {
 
 ## Shared deterministic expression evaluation
 
-`eval_code` is backed by Rust's `sandbox.eval_expression` operation and is exposed across SDKs. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.
-
+`CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as a tool. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.

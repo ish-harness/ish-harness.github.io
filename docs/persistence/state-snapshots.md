@@ -9,159 +9,397 @@ import TabItem from '@theme/TabItem';
 
 # Approval snapshots
 
-When a tool needs human approval, the agent pauses and saves enough state to resume after a decision. The application can approve or reject the request, then continue the agent from the saved checkpoint. The Python SDK exposes `ApprovalRequired` and `agent.resume(...)`; TypeScript, Go, C#, Java, and Rust expose the same resume capability through their persistence APIs.
+When a tool needs human approval, the agent pauses and saves enough state to
+resume after a decision. The application approves or rejects the request, then
+continues from the saved snapshot.
 
-The examples below start from an already-created pending snapshot named
-`snap_01`; they show the decision and continuation step, not the initial agent
-setup. Resume against the same persistence store and provide compatible
-callbacks and workspace state.
+The flow has two halves:
 
+1. **Pause.** A tool marked `requires_approval` stops the run and saves a
+   snapshot. The call fails with `ApprovalRequiredError` (in the `errors`
+   namespace), whose details carry the `snapshot_id`.
+2. **Resume.** An `ApprovalSession` claims the snapshot, records the decision,
+   inspects it, and marks the attempt finished. Your application continues the
+   agent from the returned plan and history.
 
-<Tabs groupId="language">
-<TabItem value="python" label="Python" default>
+## Pause for approval
+
+Give the agent a `Persistence` value so the snapshot outlives the process. The
+tool below needs approval, so the run stops before it executes and the error
+names the snapshot to review:
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import ApprovalRequired
+from ish import Agent, Persistence, Tool, errors
 
 
-async def main() -> None:
-    try:
-        result = await agent.run("Remove the temporary report.")
-    except ApprovalRequired as signal:
-        print(f"Review the pending action for snapshot {signal.snapshot_id}")
-        result = await agent.resume(
-            snapshot_id=signal.snapshot_id,
-            approved=False,
-            feedback="Keep the report and explain why it is no longer needed.",
-        )
-    print(result.content)
+def remove_report(arguments, cancellation):
+    return f"Removed {arguments['path']}."
 
 
-asyncio.run(main())
+tool = Tool("remove_report", "Remove a temporary report after human approval.", "path: string", remove_report,
+            requires_approval=True)
+persistence = Persistence(path="./traces.db")
+agent = Agent(name="cleaner", model="openai:gpt-4o-mini", tools=[tool], persistence=persistence)
+try:
+    print(agent.run("Remove the temporary report.").content)
+except errors.ApprovalRequiredError as error:
+    print(f"Review the pending action for snapshot {error.details.snapshot_id}")
 ```
 
-</TabItem>
-<TabItem value="typescript" label="TypeScript">
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { ApprovalResumeSupport, IshClient, PersistenceStore } from "ish-harness";
+import { Agent, Persistence, Tool, errors } from "ish-harness";
 
-const client = new IshClient();
-const store = new PersistenceStore(client, {
-  path: "./data/traces.db",
-  mode: "DiskSync",
-});
-const approval = new ApprovalResumeSupport(client, store.handle);
-
-const resumed = await approval.resume("snap_01", {
-  approved: false,
-  feedback: "Keep the report and explain why it is no longer needed.",
-  continueRun: async ({ history, environmentWarning }) => ({
-    history,
-    warning: environmentWarning,
-  }),
-});
-console.log(resumed);
-
-store.close();
-client.close();
+const removeReport = (args: Record<string, unknown>) => `Removed ${args.path}.`;
+const tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string", removeReport,
+  { requires_approval: true });
+const persistence = new Persistence({ path: "./traces.db" });
+const agent = new Agent({ name: "cleaner", model: "openai:gpt-4o-mini", tools: [tool], persistence });
+try {
+  console.log(agent.run("Remove the temporary report.").content);
+} catch (error) {
+  if (!(error instanceof errors.ApprovalRequiredError)) throw error;
+  console.log(`Review the pending action for snapshot ${error.details.snapshot_id}`);
+}
 ```
 
-</TabItem>
-<TabItem value="rust" label="Rust">
+  </TabItem>
+  <TabItem value="rust" label="Rust">
 
 ```rust
-use ish_harness::engine::approval_resume::ApprovalResumeSession;
-use ish_harness::persistence::SqliteWalLogger;
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Cancellation, Persistence, Tool};
+use serde_json::{Map, Value};
 
-let logger = SqliteWalLogger::new("./data/traces.db")?;
-let inspection = ApprovalResumeSession::inspect(&logger, "snap_01", true, "warn", ".")?;
+type Args = Map<String, Value>;
 
-if !inspection.blocked {
-    let mut session = ApprovalResumeSession::begin(
-        logger,
-        "snap_01",
-        Some(inspection.revision),
-        false,
-        Some("Keep the report and explain why it is no longer needed."),
-    )?;
-    session.finish()?;
+fn remove_report(args: Args, _: Cancellation) -> Result<String, Error> {
+    Ok(format!("Removed {}.", args["path"]))
+}
+
+fn main() -> Result<(), Error> {
+    let tool = Tool::new("remove_report", "Remove a temporary report after human approval.", "path: string", remove_report)
+        .requires_approval(true);
+    let persistence = Persistence::new().path("./traces.db");
+    let agent = Agent::new()
+        .name("cleaner")
+        .model("openai:gpt-4o-mini")
+        .tools([&tool])
+        .persistence(&persistence);
+    match agent.run("Remove the temporary report.") {
+        Ok(result) => println!("{}", result.content),
+        Err(Error::ApprovalRequired(error)) => {
+            println!("Review the pending action for snapshot {:?}", error.details.snapshot_id)
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 ```
 
-</TabItem>
-<TabItem value="go" label="Go">
+  </TabItem>
+  <TabItem value="go" label="Go">
 
 ```go
-store, err := ish.NewPersistenceStore(client, "./data/traces.db", "DiskSync", nil, "")
-if err != nil {
-	panic(err)
-}
-defer store.Close()
+package main
 
-approval, err := ish.NewApprovalResumeSupport(client, store.Handle)
-if err != nil {
-	panic(err)
-}
+import (
+	"errors"
+	"fmt"
 
-resumed, err := approval.Resume(
-	ctx,
-	"snap_01",
-	func(ctx context.Context, rc ish.ApprovalResumeContext) (any, error) {
-		return rc.Plan, nil
-	},
-	nil,   // executeAction callback if approved
-	nil,   // expectedRevision (use inspected revision)
-	false, // approved
-	"Keep the report and explain why it is no longer needed.",
-	true,  // verifyEnvironment
-	"warn",
-	".",
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 )
-fmt.Println(resumed, err)
+
+func removeReport(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Removed %v.", args["path"]), nil
+}
+
+func main() {
+	tool := ish.Tool{Name: "remove_report", Description: "Remove a temporary report after human approval.",
+		Parameters: "path: string", Function: removeReport, RequiresApproval: true}
+	persistence := &ish.Persistence{Path: "./traces.db"}
+	agent := ish.Agent{Name: new("cleaner"), Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}, Persistence: persistence}
+	result, err := agent.Run("Remove the temporary report.")
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+		fmt.Println("Review the pending action for snapshot", approval.Details.SnapshotID)
+	} else if err != nil {
+		panic(err)
+	} else {
+		fmt.Println(result.Content)
+	}
+}
 ```
 
-</TabItem>
-<TabItem value="csharp" label="C#">
+  </TabItem>
+  <TabItem value="csharp" label="C#">
+
+```csharp
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+
+static object RemoveReport(JsonObject args, Cancellation c) => $"Removed {args["path"]}.";
+
+var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string", RemoveReport,
+    requiresApproval: true);
+var persistence = new Persistence { Path = "./traces.db" };
+var agent = new Agent { Name = "cleaner", Model = "openai:gpt-4o-mini", Tools = [tool], Persistence = persistence };
+try
+{
+    Console.WriteLine(agent.Run("Remove the temporary report.").Content);
+}
+catch (ApprovalRequiredError error)
+{
+    Console.WriteLine($"Review the pending action for snapshot {error.Details?.SnapshotId}");
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.*;
+import io.github.ishharness.errors.ApprovalRequiredError;
+import java.util.List;
+
+public final class Main {
+    static Object removeReport(ObjectNode args, Cancellation c) {
+        return "Removed " + args.get("path").asText() + ".";
+    }
+
+    public static void main(String[] argv) throws Exception {
+        var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string",
+            (args, c) -> removeReport(args, c)).withRequiresApproval(true);
+        var persistence = new Persistence().withPath("./traces.db");
+        var agent = new Agent()
+            .withName("cleaner")
+            .withModel("openai:gpt-4o-mini")
+            .withTools(List.of(tool))
+            .withPersistence(persistence);
+        try {
+            System.out.println(agent.run("Remove the temporary report.").getContent());
+        } catch (ApprovalRequiredError error) {
+            System.out.println("Review the pending action for snapshot " + error.getDetails().getSnapshotId());
+        }
+    }
+}
+```
+
+  </TabItem>
+</Tabs>
+
+## Resume from a snapshot
+
+The examples below save a pending snapshot named `snap_01` first so that they
+run on their own, then show the decision and continuation step. In an
+application the snapshot comes from the paused run above; use a `Persistence`
+value on the same database file that paused the run. Resume against that store
+and provide compatible tools and workspace state.
+
+`ApprovalSession(persistence, snapshot_id)` is built from the store, the
+snapshot ID, and the decision (`approved`, and optional `feedback`). On its
+first call Rust claims the snapshot and records the decision; Rust holds the
+revision and claim token. The session then exposes:
+
+- `inspect`: load the snapshot and check the workspace for changes. Its
+  options are `verify_environment`, `on_drift`, and `base_dir`.
+- `state`: the claimed snapshot, the plan to continue from, and the revision.
+- `resume_history` and `save_progress`: build the history to resume with from
+  the action results, and record the continued history.
+- `finish` and `settle`: mark the attempt `completed` or `uncertain`, or settle
+  it with an outcome.
+
+ISH does not re-run the approved tool for you; your application continues the
+agent from the returned state.
+
+<Tabs groupId="language" queryString>
+  <TabItem value="python" label="Python" default>
+
+```python
+from ish import ApprovalSession, Persistence
+
+persistence = Persistence()
+persistence.save_snapshot("snap_01", {
+    "snapshot_id": "snap_01",
+    "status": "pending_approval",
+    "history": [{"role": "user", "content": "Remove the temporary report."}],
+    "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}],
+})
+
+session = ApprovalSession(persistence, "snap_01", approved=True)
+inspection = session.inspect()
+if not inspection.blocked:
+    state = session.state()
+    # Continue the agent from state.plan; record progress with session.save_progress(...).
+    print(state.plan)
+    session.finish(status="completed")
+```
+
+  </TabItem>
+  <TabItem value="typescript" label="TypeScript">
+
+```typescript
+import { ApprovalSession, Persistence } from "ish-harness";
+
+const persistence = new Persistence();
+persistence.saveSnapshot("snap_01", {
+  snapshot_id: "snap_01",
+  status: "pending_approval",
+  history: [{ role: "user", content: "Remove the temporary report." }],
+  pending_actions: [{ id: "call_1", name: "remove_report", arguments: { path: "report.txt" } }],
+});
+
+const session = new ApprovalSession(persistence, "snap_01", { approved: true });
+const inspection = session.inspect();
+if (!inspection.blocked) {
+  const state = session.state();
+  // Continue the agent from state.plan; record progress with session.saveProgress(...).
+  console.log(state.plan);
+  session.finish({ status: "completed" });
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust">
+
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::{ApprovalResumeSessionFinishRequest, ResumeFinishStatus};
+use ish_harness::{ApprovalSession, Persistence};
+use serde_json::json;
+
+fn main() -> Result<(), Error> {
+    let persistence = Persistence::new();
+    persistence.save_snapshot("snap_01", json!({
+        "snapshot_id": "snap_01",
+        "status": "pending_approval",
+        "history": [{"role": "user", "content": "Remove the temporary report."}],
+        "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}]
+    }))?;
+
+    let session = ApprovalSession::new(&persistence, "snap_01").approved(true);
+    let inspection = session.inspect()?;
+    if !inspection.blocked {
+        let state = session.state()?;
+        // Continue the agent from state.plan; record progress with session.save_progress(...).
+        println!("{:?}", state.plan);
+        session.finish_with(ApprovalResumeSessionFinishRequest::new().status(ResumeFinishStatus::COMPLETED))?;
+    }
+    Ok(())
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	persistence := &ish.Persistence{}
+	check(persistence.SaveSnapshot("snap_01", map[string]any{
+		"snapshot_id":     "snap_01",
+		"status":          "pending_approval",
+		"history":         []any{map[string]any{"role": "user", "content": "Remove the temporary report."}},
+		"pending_actions": []any{map[string]any{"id": "call_1", "name": "remove_report", "arguments": map[string]any{"path": "report.txt"}}},
+	}))
+
+	session := &ish.ApprovalSession{Persistence: persistence, SnapshotID: "snap_01", Approved: new(true)}
+	inspection := must(session.Inspect())
+	if !inspection.Blocked {
+		state := must(session.State())
+		// Continue the agent from state.Plan; record progress with session.SaveProgress(...).
+		fmt.Println(state.Plan)
+		must(session.FinishWith(types.ApprovalResumeSessionFinishRequest{Status: new(types.ResumeFinishStatusCompleted)}))
+	}
+}
+```
+
+  </TabItem>
+  <TabItem value="csharp" label="C#">
 
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var store = new PersistenceStore(client, path: "./data/traces.db", mode: "DiskSync");
-var approval = new ApprovalResumeSupport(client, store.Handle);
+var persistence = new Persistence();
+persistence.SaveSnapshot("snap_01", new
+{
+    snapshot_id = "snap_01",
+    status = "pending_approval",
+    history = new[] { new { role = "user", content = "Remove the temporary report." } },
+    pending_actions = new[] { new { id = "call_1", name = "remove_report", arguments = new { path = "report.txt" } } },
+});
 
-var resumed = approval.Resume(
-    snapshotId: "snap_01",
-    continueRun: rc => rc.Plan.ToJsonString(),
-    approved: false,
-    feedback: "Keep the report and explain why it is no longer needed.");
-
-Console.WriteLine(resumed);
-```
-
-</TabItem>
-<TabItem value="java" label="Java">
-
-```java
-import io.github.ishharness.ApprovalResumeSupport;
-import io.github.ishharness.PersistenceStore;
-
-try (var store = new PersistenceStore(client, "./data/traces.db", "DiskSync", null, null)) {
-    var approval = new ApprovalResumeSupport(client, store.handle());
-    String outcome = approval.resume(
-        "snap_01",
-        null,
-        false,
-        "Keep the report and explain why it is no longer needed.",
-        null,
-        rc -> rc.plan().toString());
-    System.out.println(outcome);
+var session = new ApprovalSession(persistence, "snap_01") { Approved = true };
+var inspection = session.Inspect();
+if (!inspection.Blocked)
+{
+    var state = session.State();
+    // Continue the agent from state.Plan; record progress with session.SaveProgress(...).
+    Console.WriteLine(state.Plan);
+    session.Finish(status: "completed");
 }
 ```
 
-</TabItem>
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.List;
+import java.util.Map;
+
+public final class Main {
+    public static void main(String[] argv) throws Exception {
+        var persistence = new Persistence();
+        persistence.saveSnapshot("snap_01", Map.of(
+            "snapshot_id", "snap_01",
+            "status", "pending_approval",
+            "history", List.of(Map.of("role", "user", "content", "Remove the temporary report.")),
+            "pending_actions", List.of(Map.of("id", "call_1", "name", "remove_report",
+                "arguments", Map.of("path", "report.txt")))));
+
+        var session = new ApprovalSession(persistence, "snap_01").withApproved(true);
+        var inspection = session.inspect();
+        if (!inspection.getBlocked()) {
+            var state = session.state();
+            // Continue the agent from state.getPlan(); record progress with session.saveProgress(...).
+            System.out.println(state.getPlan());
+            session.finish(new ApprovalResumeSessionFinishRequest().withStatus(ResumeFinishStatus.COMPLETED));
+        }
+    }
+}
+```
+
+  </TabItem>
 </Tabs>
 
 ## Resume approvals safely
@@ -185,15 +423,16 @@ flowchart LR
 
 ### If the workspace changed (`on_drift`)
 
-Before resuming, ISH compares a limited set of workspace files with the copies
-recorded when the run paused. It skips common generated and hidden directories.
+Before resuming, `inspect` compares a limited set of workspace files with the
+copies recorded when the run paused (set `verify_environment` to false to skip
+the check, and `base_dir` to name the workspace root). It skips common generated and hidden directories.
 
 - At most `100` files are checked by default.
 - Hidden files and common build, dependency, and cache directories are skipped.
 - A changed or deleted tracked file counts as a workspace change.
 
 | `on_drift` setting | Behavior when a file changed |
-| --- | --- | --- |
+| --- | --- |
 | `"raise"` | Stop and return an error. |
 | `"warn"` | Continue and include a warning for the application. |
 | `"ignore"` | Continue without reporting the change. |
@@ -216,11 +455,10 @@ the application should inspect the checkpoint before deciding whether to retry.
 ISH cannot tell whether an unrelated external service completed an action
 unless that service provides a way to check its status.
 
-Approval snapshot persistence depends on the configured persistence store
+Approval snapshot persistence depends on the configured `Persistence` value
 and its lifetime. Use a SQLite database file or a custom storage connector if
-the application needs to retain resume
-state beyond the current process. Resume relies on local application
-callbacks and workspace state; do not assume that a snapshot can be moved to
+the application needs to retain resume state beyond the current process. Resume relies on local application
+functions and workspace state; do not assume that a snapshot can be moved to
 another machine or that it captures arbitrary external side effects.
 
 For durable workflow snapshots, see [workflow replay](../workflows/durable-replay).

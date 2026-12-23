@@ -12,6 +12,7 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "getting-started/quickstart", label: "Quickstart" },
         { type: "doc", id: "getting-started/sdks", label: "Choose an SDK" },
         { type: "doc", id: "getting-started/rust", label: "Rust Guide" },
+        { type: "doc", id: "migration", label: "Migrating from 0.1.x" },
       ],
     },
     {

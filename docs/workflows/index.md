@@ -9,115 +9,106 @@ import TabItem from '@theme/TabItem';
 
 # Durable workflows
 
-Use `DurableWorkflow` when your application knows the steps that should run and
-needs to recover their progress after interruption. Python and Rust also expose
-the name `Workflow`. The same workflow supports a single step, a sequence,
-parallel branches, joins, bounded `map` work, conditional routes, loops,
-approval gates, and compensation.
+Use a durable workflow when your application knows the steps that should run
+and needs to recover their progress after interruption. One workflow can hold a
+single step, a sequence, parallel branches, joins, bounded `map` work,
+conditional routes, loops, approval gates, and compensation.
 
+Every SDK uses the same class, `Workflow`. Build it from the workflow ID and
+the persistence settings that say where progress is saved (`path`, `mode`, and
+the other `Persistence` members); the workflow opens that store on its first
+call.
+
+The example below runs one durable step and saves its result in SQLite. A step
+function is a plain function, like a tool: it receives the step input and a
+cancellation token and returns a JSON value.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-
-from ish import SQLiteLogger, step, workflow
-
-logger = SQLiteLogger(db_path="./data/workflow.db")
+from ish import Workflow
 
 
-@step
-async def fetch_record(record_id: str) -> dict[str, str]:
-    return {"id": record_id, "status": "ready"}
+def fetch_record(arguments, cancellation):
+    return {"id": arguments["id"], "status": "ready"}
 
 
-@workflow(name="record_pipeline", persistence=logger)
-async def record_pipeline(record_id: str) -> dict[str, str]:
-    return await fetch_record(record_id)
-
-
-async def main() -> None:
-    await logger.initialize()
-    try:
-        # Reuse this ID when resuming this same business job.
-        result = await record_pipeline.run("rec-123", workflow_id="run-123")
-        print(result)
-    finally:
-        await logger.close()
-
-
-asyncio.run(main())
+# Reuse this workflow ID when resuming this same business job.
+workflow = Workflow("run-123", path="./data/workflow.db")
+result = workflow.run_step("fetch_record", "fetch-rec-123", fetch_record, input={"id": "rec-123"})
+print(result.output)
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { DurableWorkflow, IshClient } from "ish-harness";
+import { Workflow } from "ish-harness";
 
-const client = new IshClient();
-const wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
+const fetchRecord = (args: Record<string, unknown>) => ({ id: args.id, status: "ready" });
 
-const result = await wf.runHostStep(
-  "fetch_record",
-  { id: "rec-123" },
-  async (input) => {
-    const data = input as { id: string };
-    return { id: data.id, status: "ready" };
-  },
-);
-console.log(result);
-
-wf.close();
-client.close();
+// Reuse this workflow ID when resuming this same business job.
+const workflow = new Workflow("run-123", { path: "./data/workflow.db" });
+const result = workflow.runStep("fetch_record", "fetch-rec-123", fetchRecord, { input: { id: "rec-123" } });
+console.log(result.output);
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
-The Rust API uses typed workflow methods. See the [workflow API reference](../api-reference/primitives) for its names and signatures.
+```rust
+use ish_harness::errors::Error;
+use ish_harness::types::WorkflowCallbackStepRunRequest;
+use ish_harness::{Cancellation, Workflow};
+use serde_json::{json, Map, Value};
 
-</TabItem>
+type Args = Map<String, Value>;
+
+fn fetch_record(args: Args, _: Cancellation) -> Result<Value, Error> {
+    Ok(json!({"id": args["id"], "status": "ready"}))
+}
+
+fn main() -> Result<(), Error> {
+    // Reuse this workflow ID when resuming this same business job.
+    let workflow = Workflow::new("run-123").path("./data/workflow.db");
+    let result = workflow.run_step_with("fetch_record", "fetch-rec-123", fetch_record,
+        WorkflowCallbackStepRunRequest::new().input(json!({"id": "rec-123"})))?;
+    println!("{:?}", result.output);
+    Ok(())
+}
+```
+
+  </TabItem>
   <TabItem value="go" label="Go">
 
 ```go
 package main
 
 import (
-	"context"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func fetchRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"id": args["id"], "status": "ready"}, nil
+}
+
 func main() {
-	client, err := ish.NewClient()
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
-
-	wf, err := ish.NewDurableWorkflow(client, "run-123", "./data/workflow.db")
-	if err != nil {
-		panic(err)
-	}
-	defer wf.Close()
-
-	out, err := wf.RunHostStep(
-		context.Background(),
-		"fetch_record",
-		map[string]any{"id": "rec-123"},
-		func(_ context.Context, input any) (any, error) {
-			m := input.(map[string]any)
-			return map[string]any{"id": m["id"], "status": "ready"}, nil
-		},
-		ish.HostDurableStepOptions{},
-	)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(out)
+	// Reuse this workflow ID when resuming this same business job.
+	workflow := &ish.Workflow{WorkflowID: "run-123", Path: "./data/workflow.db"}
+	result := must(workflow.RunStepWith("fetch_record", "fetch-rec-123", fetchRecord,
+		types.WorkflowCallbackStepRunRequest{Input: map[string]any{"id": "rec-123"}}))
+	fmt.Println(result.Output)
 }
 ```
 
@@ -125,56 +116,47 @@ func main() {
   <TabItem value="csharp" label="C#">
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var client = new IshClient();
-using var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db");
-using var inputDoc = JsonDocument.Parse("""{"id":"rec-123"}""");
+static object FetchRecord(JsonObject args, Cancellation c) => new { id = (string?)args["id"], status = "ready" };
 
-var result = await wf.RunHostStepAsync(
-    "fetch_record",
-    inputDoc.RootElement,
-    (input, _) =>
-    {
-        var id = input.GetProperty("id").GetString();
-        using var outDoc = JsonDocument.Parse(JsonSerializer.Serialize(new { id, status = "ready" }));
-        return Task.FromResult(outDoc.RootElement.Clone());
-    });
-Console.WriteLine(result.GetRawText());
+// Reuse this workflow ID when resuming this same business job.
+var workflow = new Workflow("run-123") { Path = "./data/workflow.db" };
+var result = workflow.RunStep("fetch_record", "fetch-rec-123", FetchRecord, input: new { id = "rec-123" });
+Console.WriteLine(result.Output);
 ```
 
   </TabItem>
   <TabItem value="java" label="Java">
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.ishharness.DurableWorkflow;
-import io.github.ishharness.IshClient;
-import java.nio.file.Path;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.*;
+import io.github.ishharness.types.*;
+import java.util.Map;
 
-var mapper = new ObjectMapper();
-var input = mapper.createObjectNode().put("id", "rec-123");
+public final class Main {
+    static Object fetchRecord(ObjectNode args, Cancellation c) {
+        return Map.of("id", args.get("id").asText(), "status", "ready");
+    }
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var wf = new DurableWorkflow(client, "run-123", "./data/workflow.db")) {
-  var result = wf.runHostStepSync(
-      "fetch_record",
-      input,
-      value -> mapper.createObjectNode()
-          .put("id", value.path("id").asText())
-          .put("status", "ready"),
-      new DurableWorkflow.HostStepOptions());
-  System.out.println(result);
+    public static void main(String[] argv) throws Exception {
+        // Reuse this workflow ID when resuming this same business job.
+        var workflow = new Workflow("run-123").withPath("./data/workflow.db");
+        var result = workflow.runStep("fetch_record", "fetch-rec-123", (args, c) -> fetchRecord(args, c),
+            new WorkflowCallbackStepRunRequest().withInput(Map.of("id", "rec-123")));
+        System.out.println(result.getOutput());
+    }
 }
 ```
 
   </TabItem>
 </Tabs>
 
-Use an [`Agent`](../primitives/agents) when a model should choose the next tool
+Use an [agent run](../primitives/agents) (`agent.run`) when a model should choose the next tool
 from the conversation and results. Use a workflow when your code should choose
-the next step. A workflow step may call an agent when a stage needs model
+the next step. A workflow step may run an agent when a stage needs model
 reasoning.
 
 ## What happens when a workflow runs
@@ -183,7 +165,7 @@ reasoning.
 flowchart TB
     Define["Declare steps and routes"] --> Check{"Is the step already complete?"}
     Check -->|"Yes"| Replay["Reuse its saved result"]
-    Check -->|"No"| Execute["Run the step callback"]
+    Check -->|"No"| Execute["Run the step function"]
     Execute --> Save["Save the result"]
     Replay --> Next["Continue to the next step"]
     Save --> Next
@@ -222,15 +204,22 @@ an unrelated service's work in that database update.
 | A sequence with cached results and retries | Multiple durable steps | [Workflow steps](./steps) and [replay](./durable-replay) |
 | A set of known branches that can run concurrently | Fan-out and a join | [Fan-out, conditionals, and loops](./control-flow) |
 | A process that must pause for review | An approval gate | [Approval snapshots](../persistence/state-snapshots) |
-| A sequence of external changes that needs cleanup on failure | Compensation handlers | [Fan-out, conditionals, and loops](./control-flow) |
+| A sequence of external changes that needs cleanup on failure | Compensation steps | [Fan-out, conditionals, and loops](./control-flow) |
 
 Retries may run a step function more than once. Saving workflow progress cannot
 make a separate service's action happen only once. Use an operation that safely
 accepts repeated requests, or send the same idempotency key on every retry.
 
-Python exposes `@workflow` and `@step` as conveniences over the durable runtime.
-The other SDKs expose `DurableWorkflow` methods such as `runHostStep` and
-`runStep`. All use the same Rust workflow and persistence engine.
+In every SDK, `Workflow` owns the workflow ID and its persistence store. Run one
+saved step with `run_step` (`runStep` in TypeScript and Java, `RunStep` in Go and
+C#), passing the step name, a stable step key and the function; or describe a
+whole graph with `Graph` and run it with `run_graph`. Both use the same Rust
+workflow and persistence engine. Required values are positional, optional ones
+(`input`, `retries`, `requires_approval`, a `cancellation`, and so on) are named
+options, and each call returns its result directly.
+
+A function in the `workflows` member of an `Agent` is different: it is a `Tool`
+that the agent can call. It does not create a durable workflow.
 
 ## Guides
 

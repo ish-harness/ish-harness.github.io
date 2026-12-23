@@ -15,8 +15,8 @@ Choosing an **AI agent harness** or orchestration framework comes down to where 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Runtime** | Rust (`ish-core`) + C ABI | Python / TypeScript | Python / Go / Java / TS | Python | Python / .NET | Python / TypeScript |
 | **Language Parity** | Rust, Python, TS, Go, C#, Java (shared Rust core) | Python, TypeScript | Separate language implementations | Python | Python, .NET | Python, TypeScript |
-| **Execution Model** | Free-form `Agent` loop + separate `DurableWorkflow` | Graph / state-machine nodes | Agent hierarchy + workflow agents | Role-based crew / flows | Multi-agent conversation | Lightweight agent loop + handoffs |
-| **Subagent Context** | Isolated by default; explicit `ContextStore` sharing | Shared graph state | Shared session / invocation state | Shared crew context | Shared group chat | Handoff / tool-based |
+| **Execution Model** | Free-form agent loop (`Agent.run`) + separate `Workflow` | Graph / state-machine nodes | Agent hierarchy + workflow agents | Role-based crew / flows | Multi-agent conversation | Lightweight agent loop + handoffs |
+| **Subagent Context** | Isolated by default; explicit `Context` sharing | Shared graph state | Shared session / invocation state | Shared crew context | Shared group chat | Handoff / tool-based |
 | **Persistence & Traces** | Embedded SQLite WAL (traces, spans, snapshots) | Checkpointers + LangSmith | Session services (in-memory / DB / Vertex) | Memory / external DB | Custom / runtime-dependent | Tracing hooks / external |
 | **Protocols** | MCP, A2A, ACP, AG-UI built in | Via integrations / LangServe | MCP, A2A | Via tools / MCP | Extensions | MCP |
 | **Sandboxing** | Built-in workspace, WASI/Wasm, & OS sandbox helpers | Bring your own | Code executors / Vertex | Bring your own | Docker / code executors | Bring your own |
@@ -26,14 +26,14 @@ Choosing an **AI agent harness** or orchestration framework comes down to where 
 ## Architectural Differences
 
 ### 1. One Rust Core Across Six Languages
-Many multi-language frameworks (including **Google ADK**) maintain separate runtime implementations per language, which can lead to subtle differences in tool dispatch, retries, or telemetry. `ish-harness` keeps the model loop, tool dispatch, `ModelCascade`, policy/guardrail interceptors, and persistence in a single **Rust** core (`ish-core`) exposed over a versioned C ABI to **Python, TypeScript, Rust, Go, C#, and Java**.
+Many multi-language frameworks (including **Google ADK**) maintain separate runtime implementations per language, which can lead to subtle differences in tool dispatch, retries, or telemetry. `ish-harness` keeps the model loop, tool dispatch, provider cascades (`ModelConfig.providers`), policy/guardrail interceptors, and persistence in a single **Rust** core (`ish-core`), linked directly by the Rust SDK and exposed over a versioned C ABI to **Python, TypeScript, Go, C#, and Java**. All six SDKs are generated from the core's own description, so they share one public API.
 
 ### 2. Agents Are Not Forced Into Workflow Graphs
 - **LangGraph** models agent execution as explicit state graphs. That is great for rigid pipelines, but adds graph boilerplate when an agent just needs to reason, call tools, and delegate.
 - **Google ADK** mixes LLM agents with sequential/parallel/loop workflow agents tied to its session/event runner.
 - **`ish-harness`** cleanly separates the two concerns:
-  - [`Agent`](../api-reference/agent) runs an unconstrained model/tool loop with isolated subagent contexts.
-  - [`DurableWorkflow`](../workflows) provides deterministic, replayable control flow when you actually want explicit steps and routing.
+  - [An agent run](../api-reference/agent) (`agent.run(prompt)`) is an unconstrained model/tool loop with isolated subagent contexts.
+  - [`Workflow`](../workflows) (a durable workflow that runs a `Graph`) provides deterministic, replayable control flow when you actually want explicit steps and routing.
 
 ### 3. Embedded Persistence Instead of Required Cloud or SaaS
 Instead of requiring an external observability SaaS, cloud session service, or separate database cluster just to inspect runs and pause for human approval, `ish-harness` ships an embedded **SQLite WAL** store for traces, spans, scoped memory, and resumable state snapshots (`requires_approval`), with optional SQL connectors for larger deployments. See [Persistence](../persistence).

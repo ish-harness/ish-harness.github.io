@@ -11,119 +11,107 @@ import TabItem from '@theme/TabItem';
 
 Skills package reusable instructions, reference files, and optional tools in a directory. An agent starts with a compact catalog and loads detailed material only when it is relevant, keeping the initial prompt focused. ISH follows the [Agent Skills directory convention](https://agentskills.io/).
 
+In every SDK the catalog is a generated `Skills` class. Pass it to the agent as
+its `skills` member, together with `max_active_skills`; Rust then adds the
+skill tools and the catalog prompt to the run. When you only need folders,
+pass them as strings instead (`skill_paths=["./my-skills"]`): Rust builds a
+catalog for the run and releases it when the run ends.
 
-<Tabs groupId="language">
+<Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
 
 ```python
-import asyncio
-from ish import Agent, SkillRegistry
+from ish import Agent, Skills
 
-registry = SkillRegistry()
-registry.add_search_path("./my-skills")
+skills = Skills()
+skills.add_search_path("./my-skills")
 
 agent = Agent(
     name="repository_helper",
-    model="gpt-4o-mini",
-    skills=registry,
+    model="openai:gpt-4o-mini",
+    instructions="Help with repository tasks.",
+    skills=skills,
     max_active_skills=5,
 )
-
-async def main() -> None:
-    try:
-        result = await agent.run("Review the repository using relevant skills.")
-        print(result.content)
-    finally:
-        agent.close()
-
-asyncio.run(main())
+print(agent.run("Review the repository using relevant skills.").content)
+skills.close()
 ```
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
 ```typescript
-import { Agent, IshClient, SkillCatalog } from "ish-harness";
+import { Agent, Skills } from "ish-harness";
 
-const client = new IshClient();
-const catalog = new SkillCatalog(client);
-catalog.addSearchPath("./my-skills");
+const skills = new Skills();
+skills.addSearchPath("./my-skills");
 
 const agent = new Agent({
   name: "repository_helper",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  skill_catalog: catalog,
+  model: "openai:gpt-4o-mini",
+  instructions: "Help with repository tasks.",
+  skills,
   max_active_skills: 5,
 });
-
-const result = await agent.run("Review the repository using relevant skills.");
-console.log(result.content);
-agent.close();
-catalog.close();
-client.close();
+console.log(agent.run("Review the repository using relevant skills.").content);
+skills.close();
 ```
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust
-use std::{env, io, sync::Arc};
-use ish_harness::{Agent, OpenAIModel, SkillCatalog};
+use ish_harness::errors::Error;
+use ish_harness::{Agent, Skills};
 
-let catalog = SkillCatalog::new();
-let (_loaded, _diagnostics) = catalog.add_search_path("./my-skills");
+fn main() -> Result<(), Error> {
+    let skills = Skills::new();
+    skills.add_search_path("./my-skills")?;
 
-let model = OpenAIModel::new(
-    "gpt-4o-mini".into(),
-    "https://api.openai.com/v1".into(),
-    env::var("OPENAI_API_KEY")?,
-    0.2,
-);
-let agent = Agent::builder(Arc::new(model))
-    .name("repository_helper")
-    .skills(catalog, Some(5))
-    .build()
-    .map_err(io::Error::other)?;
-let result = agent
-    .run("Review the repository using relevant skills.")
-    .await
-    .map_err(io::Error::other)?;
-println!("{}", result.content);
+    let agent = Agent::new()
+        .name("repository_helper")
+        .model("openai:gpt-4o-mini")
+        .instructions("Help with repository tasks.")
+        .skills(&skills)
+        .max_active_skills(5);
+    println!("{}", agent.run("Review the repository using relevant skills.")?.content);
+    Ok(())
+}
 ```
 
 </TabItem>
 <TabItem value="go" label="Go">
 
 ```go
-client, err := ish.NewClient("")
-if err != nil {
-	panic(err)
-}
-defer client.Close()
+package main
 
-catalog, err := ish.NewSkillCatalog(client)
-if err != nil {
-	panic(err)
-}
-defer catalog.Close()
+import (
+	"fmt"
 
-if _, err := catalog.AddSearchPath("./my-skills"); err != nil {
-	panic(err)
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
-req, err := catalog.AttachToAgent(ish.AgentRunRequest{
-	AgentName:  "repository_helper",
-	Model:      &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
-	UserPrompt: ish.StringPtr("Check git hygiene before preparing a change."),
-}, ish.IntPtr(5))
-if err != nil {
-	panic(err)
+func main() {
+	skills := &ish.Skills{}
+	defer skills.Close()
+	must(skills.AddSearchPath("./my-skills"))
+
+	agent := ish.Agent{
+		Name:            new("repository_helper"),
+		Model:           "openai:gpt-4o-mini",
+		Instructions:    new("Help with repository tasks."),
+		Skills:          skills,
+		MaxActiveSkills: new(5),
+	}
+	fmt.Println(must(agent.Run("Review the repository using relevant skills.")).Content)
 }
-result, err := client.RunAgent(req)
-if err != nil {
-	panic(err)
-}
-fmt.Println(result["content"])
 ```
 
 </TabItem>
@@ -132,40 +120,36 @@ fmt.Println(result["content"])
 ```csharp
 using Ish.Harness;
 
-using var client = new IshClient();
-using var catalog = new SkillCatalog(client);
-catalog.AddSearchPath("./my-skills");
+using var skills = new Skills();
+skills.AddSearchPath("./my-skills");
 
-using var request = catalog.AttachToAgent(new AgentRunRequest
+var agent = new Agent
 {
-    AgentName = "repository_helper",
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Check git hygiene before preparing a change.",
-}, maxActive: 5);
-var result = client.Run(request);
-Console.WriteLine(result.GetProperty("content").GetString());
+    Name = "repository_helper",
+    Model = "openai:gpt-4o-mini",
+    Instructions = "Help with repository tasks.",
+    Skills = skills,
+    MaxActiveSkills = 5,
+};
+Console.WriteLine(agent.Run("Review the repository using relevant skills.").Content);
 ```
 
 </TabItem>
 <TabItem value="java" label="Java">
 
 ```java
-import io.github.ishharness.IshClient;
-import io.github.ishharness.SkillCatalog;
-import java.nio.file.Path;
+import io.github.ishharness.*;
 
-try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var catalog = new SkillCatalog(client);
-     var request = new IshClient.AgentRequest(
-             "gpt-4o-mini",
-             "Help with repository tasks.",
-             "Check git hygiene before preparing a change.")
-         .provider("openai_chat")
-         .agentName("repository_helper")) {
-    catalog.addSearchPath("./my-skills");
-    catalog.attachTools(request, 5);
-    var result = client.runAgent(request);
-    System.out.println(result.path("content").asText());
+try (var skills = new Skills()) {
+  skills.addSearchPath("./my-skills");
+
+  var agent = new Agent()
+      .withName("repository_helper")
+      .withModel("openai:gpt-4o-mini")
+      .withInstructions("Help with repository tasks.")
+      .withSkills(skills)
+      .withMaxActiveSkills(5);
+  System.out.println(agent.run("Review the repository using relevant skills.").getContent());
 }
 ```
 
@@ -187,7 +171,7 @@ flowchart LR
 
 | Phase | What the agent receives | When it receives it |
 | --- | --- | --- |
-| Catalog | Skill names and short descriptions | When the catalog is attached |
+| Catalog | Skill names and short descriptions | When the catalog is on the run |
 | Instructions | The selected `SKILL.md` body | After the agent activates that skill |
 | References and gated tools | Requested files and tools tied to the skill | Only when the agent needs them and the skill is active |
 
@@ -221,16 +205,14 @@ with the repository's documented checks.
 
 ## Load a skill catalog
 
-
-
-Attach a `SkillCatalog` to expose `search_skills`, `read_skill`, and `activate_skill` to the agent. See [Authoring Skills](./authoring-skills) for file layout and [Use Skills with Agents](./agent-integration) for activation and tool gating.
+Pass a `Skills` object as the agent's `skills` member (or the folders as `skill_paths`) to expose `search_skills`, `read_skill`, and `activate_skill` to the agent. See [Authoring Skills](./authoring-skills) for file layout and [Use Skills with Agents](./agent-integration) for activation and tool gating.
 
 ## Trust boundaries
 
-- Skills are **instructional and resource bundles**, not OS sandboxes or authorization policies. Review every third-party `SKILL.md` and `scripts/` directory as application code before attaching it to an agent.
+- Skills are **instructional and resource bundles**, not OS sandboxes or authorization policies. Review every third-party `SKILL.md` and `scripts/` directory as application code before giving it to an agent.
 - While `read_skill` enforces strict directory containment under the skill folder, once a skill body enters model context its instructions can steer subsequent model tool calls within whatever capabilities your agent grants.
 - Skill discovery reads skill metadata and instructions. It does not import or execute code from a skill directory. A `tools.py` file has no special meaning to the SDKs.
-- The standard sandbox `execute` tool sets the command's working directory and applies process limits, but it does not isolate the process from the host filesystem or network. Do not use it as a security boundary for untrusted skill scripts. ISH also exposes process execution through an available OS sandbox backend (`KernelSandbox` / `executeKernelProcess`) and fails closed when no backend is available. That backend restricts writes and disables network by default, but permits reads from the host filesystem; use a container or VM with a minimal filesystem for untrusted scripts. An application must explicitly provide an agent tool that calls this path and make the skill files available inside its workspace. See [Sandbox execution](../integrations/sandboxes).
+- The standard sandbox `execute` tool sets the command's working directory and applies process limits, but it does not isolate the process from the host filesystem or network. Do not use it as a security boundary for untrusted skill scripts. ISH also runs commands under an available OS sandbox backend (a `Sandbox` built with `kernel_isolation` set to true) and fails closed when no backend is available. That backend restricts writes and disables network by default, but permits reads from the host filesystem; use a container or VM with a minimal filesystem for untrusted scripts. An application must explicitly provide an agent tool that calls this path and make the skill files available inside its workspace. See [Sandbox execution](../integrations/sandboxes).
 
 ## Author a skill
 
@@ -238,4 +220,4 @@ Create a folder with a `SKILL.md` file. Add a short YAML header with a unique `n
 
 ## Use skills in an agent
 
-Add the skill folder to a `SkillCatalog` or Python `SkillRegistry`, then attach that catalog to the agent. The agent can search the compact catalog, read a skill when it is relevant, and activate its instructions. Use `max_active_skills` to limit active skills and `requires_skill` to gate tools. See [using skills with agents](./agent-integration) for SDK examples and activation behavior.
+Add the skill folder to a `Skills` object, then pass it as the agent's `skills` member (or pass the folder in `skill_paths`). The agent can search the compact catalog, read a skill when it is relevant, and activate its instructions. Use `max_active_skills` to limit active skills and `requires_skill` to gate tools. See [using skills with agents](./agent-integration) for SDK examples and activation behavior.
