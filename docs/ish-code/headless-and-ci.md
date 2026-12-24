@@ -213,7 +213,9 @@ replaced by a rename after every tool result and every finished step, so a run k
 parses and holds every completed step and the results the open step has so far. While the run writes, spare files
 (`<trajectory file>.ish-next` and `.ish-prev`) lie beside it; they are removed at the end of the run. U+2028 and U+2029 and binary output are escaped. The trajectory, `result.json`
 and the log in `--log-dir` are created with the usual permissions of your umask, like any file you ask for; ish's own
-session store is readable by its owner only.
+session store is readable by its owner only. The trajectory hides API keys
+and values that look like secrets, but not what you wrote in your prompt: to keep these files to yourself, set
+`umask 077` or use a private folder.
 
 Stored tool outputs are kept in the first of these places that applies:
 
