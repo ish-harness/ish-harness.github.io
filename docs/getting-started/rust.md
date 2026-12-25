@@ -152,7 +152,7 @@ cargo run --release -p ish-cli --bin ish -- run \
 - **Model and endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or `AZURE_AI_ENDPOINT` with `AZURE_AI_KEY` for Azure-compatible deployments.
 - **Modes:**
   - `readonly` *(default)*: Mounts only the `read`, `grep` and `glob` tools.
-  - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory. The shell still has host filesystem access; use a container or VM for OS-level isolation.
+  - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory. Session commands use the configured OS sandbox where available; use a container or VM for stronger filesystem isolation.
 - **Scope:** Runs one task and prints the final response, with no interactive approval mode. Use the Rust SDK when you need custom loops, tools, streaming, approval callbacks, or persistence.
 
 ## Learn the shared concepts

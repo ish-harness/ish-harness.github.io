@@ -97,9 +97,9 @@ try:
         approved = False
         feedback = "Do not delete stale_report.csv. Summarize its contents instead."
         if approved:
-            session = ApprovalSession(persistence, snapshot_id, approved=True)
+            session = ApprovalSession(persistence, snapshot_id, True)
         else:
-            session = ApprovalSession(persistence, snapshot_id, approved=False, feedback=feedback)
+            session = ApprovalSession(persistence, snapshot_id, False, feedback=feedback)
         print("[REVIEW]", session.inspect())
 
         if approved:
@@ -178,8 +178,8 @@ try {
     const approved = false;
     const feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
     const session = approved
-      ? new ApprovalSession(persistence, snapshotId, { approved: true })
-      : new ApprovalSession(persistence, snapshotId, { approved: false, feedback });
+      ? new ApprovalSession(persistence, snapshotId, true)
+      : new ApprovalSession(persistence, snapshotId, false, { feedback });
     console.log("[REVIEW]", session.inspect());
 
     result = approved
@@ -266,9 +266,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let approved = false;
             let feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
             let session = if approved {
-                ApprovalSession::new(&persistence, &snapshot_id, ApprovalSessionOptions::new().approved(true))?
+                ApprovalSession::new(&persistence, &snapshot_id, true, ApprovalSessionOptions::new())?
             } else {
-                ApprovalSession::new(&persistence, &snapshot_id, ApprovalSessionOptions::new().approved(false).feedback(feedback))?
+                ApprovalSession::new(&persistence, &snapshot_id, false, ApprovalSessionOptions::new().feedback(feedback))?
             };
             println!("[REVIEW] {:?}", session.inspect()?);
 
@@ -363,9 +363,9 @@ func main() {
 		feedback := "Do not delete stale_report.csv. Summarize its contents instead."
 		var session *ish.ApprovalSession
 		if approved {
-			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, ish.ApprovalSessionOptions{Approved: new(true)}))
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, true, ish.ApprovalSessionOptions{}))
 		} else {
-			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, ish.ApprovalSessionOptions{Feedback: feedback}))
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, false, ish.ApprovalSessionOptions{Feedback: feedback}))
 		}
 		fmt.Println("[REVIEW]", must(session.Inspect()))
 
@@ -521,8 +521,8 @@ try {
   var approved = false;
   var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
   var session = approved
-      ? new ApprovalSession(persistence, details.getSnapshotId(), new ApprovalSessionOptions().withApproved(true))
-      : new ApprovalSession(persistence, details.getSnapshotId(), new ApprovalSessionOptions().withApproved(false).withFeedback(feedback));
+      ? new ApprovalSession(persistence, details.getSnapshotId(), true, new ApprovalSessionOptions())
+      : new ApprovalSession(persistence, details.getSnapshotId(), false, new ApprovalSessionOptions().withFeedback(feedback));
   System.out.println("[REVIEW] " + session.inspect());
 
   result = approved

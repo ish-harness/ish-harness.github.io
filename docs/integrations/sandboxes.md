@@ -276,7 +276,10 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(workspace).withK
 </TabItem>
 </Tabs>
 
-A sandbox created with `kernel_isolation` set to true runs its `execute` command under kernel isolation. The `bash` tool of an agent that has the sandbox as its `sandbox` member does not run under it: `bash` runs on the host whatever `kernel_isolation` says. The `execute` command keeps the network off unless the sandbox is created with `network` set to true; a sandbox created without `kernel_isolation` runs it workspace-rooted but without an OS isolation boundary. A skill that runs a bundled script needs one of these paths, and its files must stay inside the sandbox root.
+A sandbox created with `kernel_isolation` set to true runs both `execute` and the `bash`
+tool of an agent using that sandbox under kernel isolation. The sandbox's `network` setting
+controls access for those commands. Without kernel isolation, a local sandbox's root does
+not confine shell commands to that directory.
 
 ## 2. Workspace sandbox (`Sandbox`)
 
@@ -619,9 +622,16 @@ the host filesystem.
 
 Set the required `image` in `ContainerOptions` and pass it as the sandbox's `container` option.
 The image needs a POSIX shell and common utilities such as `cat`, `find` and `mkdir`. Network access
-is off by default. Set `network` explicitly to enable it. The optional `mount_workspace` mounts
+is off by default. Set `container.network` to true to enable it. The optional `mount_workspace` mounts
 session workspace folders at their original paths; otherwise `cwd` refers to a path inside the container.
 Avoid placing credentials in a mounted folder or passing them to a command.
+
+The sandbox's top-level `network` option applies to local kernel isolation. Leave it out
+for a container or application backend. An explicit `network=false` is refused with
+`invalid_argument` when the backend may reach a network, including on `execute`.
+To disable a container's network, leave `container.network` unset or set it to false.
+Go and Rust request types represent the optional `network` member with a pointer or
+`Option<bool>` respectively; preserve the distinction between omitted and false.
 
 For a session using a container or application backend, inspect `info().sandbox` for the effective
 mode, delegated limits and writable host roots. Workspace folders cannot be changed after a container

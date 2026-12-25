@@ -260,11 +260,16 @@ sends it as `{"code": …}` with a status, and each SDK raises its error type wi
 | `invalid_argument` | -32602 | 400 | The request has a value that cannot be used, for example a prompt image that cannot be decoded (`details.kind` is `invalid_image`). |
 | `session_not_found` | -32002 | 404 | The session id is unknown. |
 | `job_not_found` | -32602 | 404 | The job id is unknown (also after a restart in the process-group-only fallback). |
+| `item_not_found` | -32602 | 404 | The queued item or pending request is no longer available. |
 | `job_not_ended` | -32603 | 409 | The job could not be ended; `details.job_id` names it. |
 | `unknown_option` | -32602 | 400 | The config key does not exist. |
 | `invalid_option_value` | -32602 | 400 | The value is not allowed for that option. |
 | `unknown_permission_option` | -32602 | 400 | The option id is not one the request offered. |
 | `invalid_request` | -32600 | 400 | A well-formed request ish rejects, for example server-only options sent to `serve_http`. |
+| `turn_running` | -32600 | 409 | The operation requires the current turn to have ended. |
+| `conflict` | -32010 | 409 | The request conflicts with the current session state. |
+| `unavailable` | -32011 | 409 | The requested operation is currently unavailable. |
+| `forbidden` | -32012 | 403 | The server does not permit the operation; `details.option` can name the enabling option. |
 | `auth_required` | -32000 | 401 | No credential variable is set. |
 | `context_overflow` | -32603 | 422 | The system prompt, tools and task do not fit the window. |
 | `interrupted` | -32603 | 409 | The turn or call was interrupted by process death. |

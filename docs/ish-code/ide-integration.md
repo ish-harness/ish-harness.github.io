@@ -18,8 +18,8 @@ desktop coding app starts it as a child process and speaks newline-delimited JSO
 ish code serve-acp --workspace . --model my-model
 ```
 
-`--mode auto`, `--mode ask` or `--mode readonly` sets the mode every new session starts in; the default is `auto`. The
-editor can change a session's mode later. With any other value the server does not start and exits with status 2.
+`--mode auto`, `--mode ask`, `--mode readonly` or `--mode plan` sets the initial
+session mode. The default is `auto`. A client can change the mode later.
 
 It is the same ACP server every SDK exposes as `agent.serve_acp()`, not a separate loop: protocol version 1, a
 `session/prompt` turn that streams `session/update` messages while it runs, `session/cancel` that stops only the
@@ -42,9 +42,10 @@ When the editor disconnects, `ish code serve-acp` closes its sessions before it 
 cancels running turns, ends background jobs (unless the run is isolated) and stops MCP servers. The stored sessions stay
 and can be loaded again.
 
-`authMethods` lists one `env_var` method per credential variable the provider reads, plus the variable named by
-`--api-key-env` when it is set. `authenticate` succeeds when one of them is set and otherwise fails with the
-`auth_required` error naming them.
+When the client advertises terminal authentication, `authMethods` can offer the
+`ish-code-login` terminal method. The client runs the provided command and arguments to
+sign in. Use `auth/status` to inspect the key source and `logout` to remove the stored
+key. From a terminal, use `ish code login`, `ish code status` and `ish code logout`.
 
 ## MCP: `ish code serve-mcp`
 

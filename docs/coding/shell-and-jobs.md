@@ -117,8 +117,8 @@ for _ in stream:
 result = stream.result()
 print(len(result.background_jobs), "jobs left by the run")
 for job in session.jobs():
-    print(job.id, job.command)
-    session.end_job(job.id)
+    print(job.job_id, job.command)
+    session.end_job(job.job_id)
 session.close()
 sandbox.close()
 ```
@@ -139,8 +139,8 @@ for (const _ of stream) {
 const result = stream.result();
 console.log(result.background_jobs.length, "jobs left by the run");
 for (const job of session.jobs()) {
-  console.log(job.id, job.command);
-  session.endJob(job.id);
+  console.log(job.job_id, job.command);
+  session.endJob(job.job_id);
 }
 session.close();
 sandbox.close();
@@ -162,8 +162,8 @@ fn main() -> Result<(), Error> {
     let result = stream.result()?;
     println!("{} jobs left by the run", result.background_jobs.len());
     for job in session.jobs()? {
-        println!("{} {}", job.id, job.command);
-        session.end_job(job.id)?;
+        println!("{} {}", job.job_id, job.command);
+        session.end_job(job.job_id)?;
     }
     session.close()?;
     Ok(())
@@ -206,8 +206,8 @@ func main() {
 	result := must(stream.Result())
 	fmt.Println(len(result.BackgroundJobs), "jobs left by the run")
 	for _, job := range must(session.Jobs()) {
-		fmt.Println(job.ID, job.Command)
-		must(session.EndJob(job.ID))
+		fmt.Println(job.JobID, job.Command)
+		must(session.EndJob(job.JobID))
 	}
 }
 ```
@@ -229,8 +229,8 @@ var result = stream.Result();
 Console.WriteLine($"{result.BackgroundJobs.Count} jobs left by the run");
 foreach (var job in session.Jobs())
 {
-    Console.WriteLine($"{job.Id} {job.Command}");
-    session.EndJob(job.Id);
+    Console.WriteLine($"{job.JobId} {job.Command}");
+    session.EndJob(job.JobId);
 }
 ```
 
@@ -250,8 +250,8 @@ for (StreamEvent e : stream) {
 var result = stream.result();
 System.out.println(result.getBackgroundJobs().size() + " jobs left by the run");
 for (var job : session.jobs()) {
-    System.out.println(job.getId() + " " + job.getCommand());
-    session.endJob(job.getId());
+    System.out.println(job.getJobId() + " " + job.getCommand());
+    session.endJob(job.getJobId());
 }
 session.close();
 sandbox.close();

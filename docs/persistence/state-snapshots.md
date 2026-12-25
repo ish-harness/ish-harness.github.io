@@ -210,7 +210,7 @@ application the snapshot comes from the paused run above; use a `Persistence`
 value on the same database file that paused the run. Resume against that store
 and provide compatible tools and workspace state.
 
-`ApprovalSession(persistence, snapshot_id)` is built from the store, the
+`ApprovalSession(persistence, snapshot_id, approved)` is built from the store, the
 snapshot ID, and the decision (`approved`, and optional `feedback`). When it
 is built, Rust claims the snapshot and records the decision; Rust holds the
 revision and claim token. The session then exposes:
@@ -247,7 +247,7 @@ persistence.save_snapshot("snap_01", {
     "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}],
 })
 
-session = ApprovalSession(persistence, "snap_01", approved=True)
+session = ApprovalSession(persistence, "snap_01", True)
 inspection = session.inspect()
 if not inspection.blocked:
     state = session.state()
@@ -270,7 +270,7 @@ persistence.saveSnapshot("snap_01", {
   pending_actions: [{ id: "call_1", name: "remove_report", arguments: { path: "report.txt" } }],
 });
 
-const session = new ApprovalSession(persistence, "snap_01", { approved: true });
+const session = new ApprovalSession(persistence, "snap_01", true);
 const inspection = session.inspect();
 if (!inspection.blocked) {
   const state = session.state();
@@ -298,7 +298,7 @@ fn main() -> Result<(), Error> {
         "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}]
     }))?;
 
-    let session = ApprovalSession::new(&persistence, "snap_01", ApprovalSessionOptions::new().approved(true))?;
+    let session = ApprovalSession::new(&persistence, "snap_01", true, ApprovalSessionOptions::new())?;
     let inspection = session.inspect()?;
     if !inspection.blocked {
         let state = session.state()?;
@@ -345,7 +345,7 @@ func main() {
 		"pending_actions": []any{map[string]any{"id": "call_1", "name": "remove_report", "arguments": map[string]any{"path": "report.txt"}}},
 	}))
 
-	session := must(ish.NewApprovalSession(persistence, "snap_01", ish.ApprovalSessionOptions{Approved: new(true)}))
+	session := must(ish.NewApprovalSession(persistence, "snap_01", true, ish.ApprovalSessionOptions{}))
 	inspection := must(session.Inspect())
 	if !inspection.Blocked {
 		state := must(session.State())
@@ -401,7 +401,7 @@ public final class Main {
             "pending_actions", List.of(Map.of("id", "call_1", "name", "remove_report",
                 "arguments", Map.of("path", "report.txt")))));
 
-        var session = new ApprovalSession(persistence, "snap_01", new ApprovalSessionOptions().withApproved(true));
+        var session = new ApprovalSession(persistence, "snap_01", true, new ApprovalSessionOptions());
         var inspection = session.inspect();
         if (!inspection.getBlocked()) {
             var state = session.state();

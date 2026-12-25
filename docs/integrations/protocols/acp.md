@@ -146,10 +146,9 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 ## What is supported
 
 - `initialize` with a numeric `protocolVersion`, `agentCapabilities` (`loadSession`, prompt capabilities, MCP
-  capabilities for stdio and HTTP) and `authMethods`: one `env_var` method per credential variable the provider reads,
-  plus `--api-key-env` / `ISH_API_KEY_ENV` when configured. `authenticate` succeeds when one is set and otherwise fails
-  with `auth_required` (listing those variables in `details.variables`). Configuration errors report `invalid_request`,
-  not `auth_required`.
+  capabilities for stdio and HTTP). The coding CLI can offer a terminal authentication method
+  when the client advertises support. `authenticate` checks the selected method; a missing
+  key reports `auth_required`. Configuration errors report `invalid_request`.
 - `session/new` and `session/load` with `mcpServers`: ish starts the listed servers itself, scoped to the session.
   The reply to `session/new` names the session's mode as `currentModeId`.
 - `session/prompt` with content blocks (text, resource links, embedded resources, images when the model accepts them),

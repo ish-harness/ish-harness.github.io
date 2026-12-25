@@ -143,9 +143,8 @@ exposure scoped to the task.
 
 Execute commands with the available OS sandbox backend: build the sandbox with
 its `kernel_isolation` member set to true, in every SDK, and its `execute`
-method runs under that isolation. An agent's `bash` tool does not: it runs on the
-host whatever `kernel_isolation` says.
-`kernel_isolation_backend` in Python and TypeScript
+method and an agent's `bash` tool run under that isolation.
+`kernel_isolation_backend()` in Python and `kernel_isolation_backend()` in TypeScript
 (`KernelIsolationBackend()` in Go and C#, `kernelIsolationBackend()` in Java,
 `kernel_isolation_backend()` in Rust) names the backend the host provides.
 
@@ -165,7 +164,7 @@ host whatever `kernel_isolation` says.
 from ish import Sandbox
 
 sandbox = Sandbox(root_dir=".", kernel_isolation=True)
-print("Backend:", sandbox.kernel_isolation_backend)
+print("Backend:", sandbox.kernel_isolation_backend())
 print(sandbox.execute("ls -la", timeout=30.0))
 sandbox.close()
 ```
@@ -177,7 +176,7 @@ sandbox.close()
 import { Sandbox } from "ish-harness";
 
 const sandbox = new Sandbox({ root_dir: ".", kernel_isolation: true });
-console.log("Backend:", sandbox.kernel_isolation_backend);
+console.log("Backend:", sandbox.kernel_isolation_backend());
 console.log(sandbox.execute("ls -la", { timeout: 30 }));
 sandbox.close();
 ```

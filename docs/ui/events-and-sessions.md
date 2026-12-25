@@ -707,14 +707,12 @@ public final class SessionControls {
 ### Permissions
 
 When a tool call needs an answer, the turn pauses inside the stream and emits `permission_requested` with the request id,
-the tool, its arguments and four options. The answer resumes the same turn.
+the tool, its arguments and the offered options. The answer resumes the same turn.
 
 | Option | Effect |
 | :--- | :--- |
 | `allow_once` | Run the call; ask again next time. |
-| `allow_always` | Run it and never ask for that tool again in this session. For an MCP tool, the answer is for that tool of that server; a tool of the same name on another server is asked about. |
 | `reject_once` | Return a rejection to the model; ask again next time. |
-| `reject_always` | Reject without asking from now on. |
 
 An unknown option id is an error and the request stays pending. A cancel withdraws pending requests with
 `permission_resolved` outcome `cancelled`.

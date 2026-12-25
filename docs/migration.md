@@ -528,6 +528,34 @@ System.out.println(result.getTotalCostUsd() > 0);
   </TabItem>
 </Tabs>
 
+### Sandbox network options
+
+For a container or application backend, omit the top-level `network` option. Passing
+`network=false` is refused with `invalid_argument` when the backend may reach a network,
+including on `execute`. To disable networking in a container, set `container.network` to
+false or leave it unset. Go and Rust sandbox request members are optional, so preserve
+the difference between omitted and false.
+
+### Session and protocol changes
+
+- Session errors now include `item_not_found`, `turn_running`, `conflict`,
+  `unavailable` and `forbidden`. Handle the server's `details.option` when
+  a request is forbidden. See [error codes](./ui/http-routes-and-errors).
+- A session is non-interactive by default through the SDK or HTTP. A tool
+  that needs permission is refused with `not_interactive` unless
+  `AgentSessionOptions.interactive` is enabled. ACP clients enable it by default.
+  The `allow_always` and `reject_always` answers are gone.
+- ACP free-text config options use `_meta.ish.freeText`. The effort option's
+  category is `thought_level`; a stored `reasoning_effort` choice is dropped
+  on load. Failed prompt events are in `data.details.ext` and successful
+  prompt events in `_meta.ish.ext`.
+- Compaction events include `context_used_before` and `archive_id`.
+  Session MCP servers accept a `timeout` in seconds, greater than zero and
+  at most 86400. The default is 30 seconds for requests and 300 for tool calls.
+- The sandbox's `bash` and its background jobs now honor kernel isolation.
+  An isolated sandbox's jobs can outlive the session. End jobs explicitly
+  when they should stop with the session.
+
 ### Other public surface changes
 
 - `ChatMessage.content` is a list of typed parts (`text`, `image`, `reasoning`) instead of a string, and tool results are
@@ -551,7 +579,7 @@ System.out.println(result.getTotalCostUsd() > 0);
 - New error codes: `job_not_ended` (HTTP 409, JSON-RPC -32603, `JobNotEndedError`) when a background job cannot be
   ended, and `chunk_refused` (`ChunkRefusedError`) when a chunk your model function streams is refused (`reason`
   `unknown_request`, `request_finished` or `invalid_text`). The session error table has
-  twelve codes: `invalid_argument` is new in it, and `session_not_found` is JSON-RPC -32002.
+  seventeen codes: `invalid_argument` is new in it, and `session_not_found` is JSON-RPC -32002.
 - A handle you do not close is released when its object is garbage-collected, and kept while a session, stream, eval
   run, fleet, server or call still uses it. `close()` is unchanged; in Java, close a stream you leave early.
 - New options: `preserve_thinking`, `headers_timeout`, `idle_timeout` and `images` on the model config, `isolated` on
@@ -861,7 +889,7 @@ See [retries and timeouts](./integrations/retries-and-timeouts) and
 
 | Change | What to do |
 | :--- | :--- |
-| An agent's `bash` tool does not run under the sandbox's `kernel_isolation`. The 0.2.0 tool `execute` did. `Sandbox.execute` still does. | Run the whole program in a container or virtual machine when the agent's commands must be isolated. |
+| An agent's `bash` tool now honors the sandbox's `kernel_isolation`, as does `Sandbox.execute`. | Enable kernel isolation explicitly when using the local backend. |
 | An agent with a `sandbox` gets `bash`, `read`, `edit` and `write`. The search, list, delete and code tools are off. | Turn on what you need with `tool_toggles`. |
 | Three identical tool calls with the same result get the model a note, by default. The run goes on; 0.2.0 did not run the call when `enable_circuit_breaker` was on. | Set `max_turns` or use a `CycleDetector` to stop such a run. |
 | A deny rule on a path denies `grep`, `glob`, `ls` and `delete` on every folder that may contain the path. A rule such as `**/.env` denies every folder search. | Let the call name a file or a narrower folder, or use a rule without a wildcard at its start. See [rules and whole folders](./api-reference/permissions#rules-and-whole-folders). |
