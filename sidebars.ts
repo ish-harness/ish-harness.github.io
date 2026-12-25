@@ -133,6 +133,7 @@ const sidebars: SidebarsConfig = {
       type: "category",
       label: "Build a UI",
       items: [
+        { type: "doc", id: "ui/session-recipes", label: "Session Controls by Task" },
         { type: "doc", id: "ui/events-and-sessions", label: "Events and Sessions" },
         { type: "doc", id: "ui/http-routes-and-errors", label: "HTTP Routes and Error Codes" },
       ],

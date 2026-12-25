@@ -17,6 +17,8 @@ finds every place to change.
 
 ## 0.2.0 → 0.2.1 \{#021-changes}
 
+For the complete list of changed facades, operations and declarations, see the [0.2.1 public API reference](./migration-0.2.1-reference).
+
 0.2.1 changes what an agent does by default, removes the request options that those defaults replace, types the usage
 record, and moves the coding CLI into the `ish` binary. All six SDKs change together and keep the same generated surface
 and the same defaults.
@@ -539,7 +541,7 @@ System.out.println(result.getTotalCostUsd() > 0);
 - Handles you construct directly are created eagerly: construction runs the setup and fails on bad configuration. In Go
   the struct literal becomes `New<Type>`, in Rust `::new()` returns a `Result`, and in Java the `.with<Member>` setters
   on a handle become a `<Type>Options` value. Calls after `close` fail with `HandleClosed`.
-- `read_skill` for an unknown skill returns the same result through every SDK.
+- `read_skill` for an unknown skill returns a null `content` through every SDK. The tool response can also include `references` when no file path is given.
 - `McpClient.call_tool` returns a `McpTransportCallToolResponse` record instead of a string: read `.text` for the text
   you had before (`.Text` in Go and C#, `getText()` in Java), and `parts` for the content in order, images included.
 - New members: `StreamEvent.attempt`; `AsyncJob.usage` (`JobUsage` with `total` and `in_launching_run`, each a

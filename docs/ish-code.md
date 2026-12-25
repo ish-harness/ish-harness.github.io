@@ -26,21 +26,33 @@ ish code --help
 
 `cargo install ish-cli` builds without OpenSSL (it uses `rustls`) and needs Rust 1.97 or newer.
 
-The release tarball holds one static `ish` binary and runs on Linux without any system library (x86_64 and aarch64,
-musl). Each GitHub release of `ish-harness` lists the tarball for each architecture, named
-`ish-<version>-<target>.tar.gz`, with its sha256:
+Release archives contain one `ish` binary and a separate SHA-256 checksum. The workflow
+packages Linux musl and macOS archives as `.tar.gz`, and Windows archives as `.zip`.
+Check the release notes for the signing and notarization status of the archive you download.
+
+For example, after downloading a Linux or macOS archive and its checksum, substitute the
+version and target in these commands.
 
 ```sh
-# Download the tarball and its sha256 from the ish-harness GitHub release first.
 sha256sum -c ish-<version>-<target>.tar.gz.sha256
 tar -xzf ish-<version>-<target>.tar.gz
 ./ish-<version>-<target>/ish --version
 ```
 
+On macOS, use `shasum -a 256 -c` if `sha256sum` is unavailable. On Windows, verify the
+archive against its published SHA-256 checksum, then extract the ZIP and run `ish.exe`.
+
 The repository's `scripts/install_ish.sh` does the same steps and installs the binary to `~/.local/bin`
 (or `ISH_INSTALL_DIR`): `ISH_VERSION=<version> sh install_ish.sh`.
 
 `ish --version` and `ish code --version` print the version last.
+
+## Sign in
+
+Run `ish code login` to select a provider and store its key. Use `ish code status` to
+inspect the key source and `ish code logout` to remove the stored key. Explicit flags
+and environment variables take precedence over the stored key. See
+[session controls](./ui/session-recipes) for the ACP sign-in methods.
 
 ## Run a task
 
