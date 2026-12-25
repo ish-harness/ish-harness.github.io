@@ -33,9 +33,9 @@ When a turn fails, the conversation goes back to what it was before the turn. Fi
 | :--- | :--- |
 | `/help` | Show the commands and shortcuts. |
 | `/model` | Show the selected model. To change it, restart with `--model`. |
-| `/plan` | Show the current structured plan. There is one only with `--planner`. |
-| `/compact` | Drop the oldest turns from the conversation now. See below. |
-| `/undo` | Put back the files and the conversation as they were before the latest agent turn (Git workspaces). See [undo](./workflows-and-undo#undo). |
+| `/plan` | Show or enter plan mode. |
+| `/compact` | Ask the session to compact its conversation now. |
+| `/undo` | Restore the latest turn’s checkpoint. See [undo](./workflows-and-undo#undo). |
 | `/clear` | Clear the active conversation. |
 | `/status` | Show the workspace and the number of messages. |
 | `/history` | Show the conversation history. |
@@ -49,7 +49,6 @@ The interactive session uses the same [`coding` preset](../coding/preset) as a h
 the same short prompt. The workspace's `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` are appended to the prompt,
 verbatim and in that order, after any instructions you set.
 
-`/compact` keeps the most recent whole turns, at most 12 messages, and drops the older ones. The latest turn is always
-kept whole. It makes no model call and writes no summary. This is not the
-[compaction](../context/conversation-compaction) the engine runs on its own when a request would stop fitting the window,
-which does summarize.
+`/compact` invokes the session’s compaction operation. It uses the same engine as automatic
+[conversation compaction](../context/conversation-compaction). A session can cancel the operation.
+With commands enabled, slash commands run as their own turns and are not sent to the model.

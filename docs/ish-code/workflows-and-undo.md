@@ -11,18 +11,17 @@ import TabItem from '@theme/TabItem';
 
 ## `/undo`
 
-In an interactive `ish code` session, `/undo` puts back the files of a Git workspace, the Git index and the conversation
-as they were just before the latest agent turn. `ish code` takes a checkpoint before each prompt. It is kept under a private
-Git ref (`refs/ish/undo/<session>`), so taking it changes neither your index, your working tree nor your stash list.
-There is no checkpoint in `readonly` mode.
+In an interactive `ish code` session, `/undo` restores the latest turn's checkpoint. Checkpoints
+belong to the session, work with and without Git, and remain available after a restart. The same
+operations are available to SDK, HTTP and ACP clients.
 
-- The checkpoint records tracked and untracked files. It leaves out ignored files, and a file over 100 MiB that would
-  have to be copied.
-- `/undo` deletes a new file only when the turn's own `write` or `edit` created it. A new file made by a command stays, and
-  `/undo` names it.
-- A commit, a branch change or a stash the turn made stays.
-- When `/undo` cannot restore everything, it says what is missing and can be run again.
-- A session keeps one checkpoint, that of the latest prompt, and deletes it when it ends.
+Use `checkpoints` to list them, `preview_checkpoint` to inspect the effects, and
+`restore_checkpoint` to restore files, conversation or both. A restore can itself be undone.
+A file changed by the user or another session is left alone and reported as a conflict.
+`changes` reports session file changes and identifies changes whose attribution is uncertain,
+including those made while commands ran. Check the response for unavailable changes.
+
+The old `refs/ish/undo/` Git refs are no longer used or removed.
 
 ## Sessions survive a crash
 

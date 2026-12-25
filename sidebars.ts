@@ -13,6 +13,8 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "getting-started/sdks", label: "Choose an SDK" },
         { type: "doc", id: "getting-started/rust", label: "Rust Guide" },
         { type: "doc", id: "migration", label: "Migration Guide" },
+        { type: "doc", id: "sessions-and-checkpoints", label: "Sessions and Checkpoints" },
+        { type: "doc", id: "permissions-and-settings", label: "Permissions and Settings" },
       ],
     },
     {

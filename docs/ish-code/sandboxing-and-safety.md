@@ -9,8 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Sandboxing and safety
 
-ish applies file rules and hides credentials, but it does not turn a shell command into a sandbox. This page says what
-each control covers.
+Session commands use the configured sandbox when available. This page describes what each control covers.
 
 ## Permission modes
 
@@ -18,20 +17,27 @@ each control covers.
 | :--- | :--- |
 | `readonly` | Mounts only `read`, `grep` and `glob`. There is no `bash`, `edit`, `write` or `delete`. |
 | `ask` | Interactive sessions ask before `bash`, `write`, `edit`, `delete` and any host or MCP tool not marked read-only. |
+| `plan` | Read-only tools are available; an interactive agent can present a plan for approval. |
 | `auto` | Every tool runs without asking. |
 
 `readonly` is the only ish setting that keeps the agent from changing files, because a shell can change files. Host and
 MCP tools are mounted in `readonly` only when they declare themselves read-only. That declaration is the host's
 promise; ish cannot look inside such a tool, so it trusts it. ish's own tools are the only ones it guarantees.
 
-## The workspace boundary covers ish's file tools, not the shell
+## Local and container boundaries
 
-- `read`, `edit`, `write` and the search tools resolve paths inside the workspace root. Absolute paths outside it are
-  refused unless the run is [isolated](../coding/shell-and-jobs#isolation).
-- `bash` runs with the operating-system permissions of the user running ish and can reach anything that user can,
-  isolated or not. ish promises no filesystem containment for the shell and none for the network.
+For sessions, `workspace` confines commands to workspace writes without network access when the OS backend
+is available. `workspace_network` allows network access. `off` disables confinement. Inspect
+`sandbox_state` and `tool_start.confinement` to see what was enforced. Windows and Linux before 5.19
+may run without this OS confinement.
 
-For untrusted code, run ish inside a container or VM with a minimal filesystem and enforce network egress there.
+Use `--sandbox container --sandbox-image IMAGE` to run commands and file tools in a local Docker or
+Podman container. `container_network` enables its network. There is no ish cloud service. A failed
+container start does not fall back to the host. See [sandboxes](../integrations/sandboxes) for
+application-provided backends and workspace mounts.
+
+Application tools, hooks and MCP servers run outside the session sandbox. The OS sandbox and container
+options have not been tested against deliberate breakout attempts. Do not rely on them alone for untrusted code.
 
 ## Secrets
 

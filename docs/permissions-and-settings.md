@@ -1,0 +1,34 @@
+---
+title: Permissions, settings and folder trust
+description: Configure session modes, permission decisions, project settings and workspace trust.
+---
+
+# Permissions, settings and folder trust
+
+A session can run in `auto`, `ask`, `readonly` or `plan` mode. In `ask`, a tool that changes
+files or processes needs a permission answer. In `readonly` and `plan`, only tools declared
+read-only are offered. Plan mode lets an interactive agent present a plan before changing anything.
+Tools that require approval ask even in auto mode. Start a session with `interactive` enabled if
+someone can answer requests. Otherwise calls that need an answer are refused.
+
+The host can answer a pending request with `answer_permission`, inspect rules with `rules`, and
+remove a rule with `delete_rule`. An “always” answer stores the stated rule for the session or project.
+A compound command is covered only when each of its commands matches. Edit requests include a diff.
+For MCP tools, decisions are scoped to the server and its own tool name.
+
+Enable `settings_files` to read user settings and the workspace's `.ish/settings.json`. Settings
+can select models, modes, features, MCP servers, permission rules and hooks. Project settings can
+make a session stricter before the folder is trusted. Use `trust` to inspect the requested settings
+and `set_trust` to accept or decline them. A changed file requires a new decision. Trusted hooks and
+MCP servers start from the next turn. A `before_tool` hook can block a call.
+
+The session's `sandbox` setting can be a single mode or a mode-specific map. Local `workspace`
+limits writes to workspace folders and disables network for commands where the OS backend is available.
+`workspace_network` permits network access; `off` disables confinement. Inspect `info().sandbox`,
+`sandbox_state` and `tool_start.confinement` for what is actually enforced. Windows and Linux before
+5.19 may run without OS confinement. Application tools, hooks and MCP servers run outside that
+confinement. It has not been tested against deliberate breakout attempts.
+
+Use `register_folder` and `unregister_folder` to change additional workspace folders for a later
+turn. Container workspace mounts cannot be changed after startup. See [events and sessions](./ui/events-and-sessions)
+and [sandboxes](./integrations/sandboxes) for the adapter forms and limitations.

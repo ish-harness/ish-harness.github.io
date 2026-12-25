@@ -11,6 +11,13 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ## `0.2.1` (Current)
 
+:::warning[Studio compatibility]
+The current ish-studio chat does not work with ish-server 0.2.1 until Studio is updated. The old
+`/api/chat/stream` route was removed. Use ish-server 0.2.0 with the current Studio chat.
+The replacement session routes are documented in [events and sessions](./ui/events-and-sessions).
+:::
+
+
 A release about how an agent behaves by default, what a user interface can drive, and the coding CLI. All six SDKs get the same generated surface and the same defaults. See the [migration guide](./migration#021-changes) for what to change.
 
 ### Model wire and loop

@@ -607,3 +607,28 @@ try (var permissions = new Permissions(new PermissionsOptions()
 ## Shared deterministic expression evaluation
 
 `CodeEvaluator.eval` is backed by Rust's `sandbox.eval_expression` operation and is the same static call in every SDK (`CodeEvaluator.eval("2 + 2")`; `CodeEvaluator.Eval` in Go and C#). An agent with a `sandbox` member also gets it as the `eval_code` tool when its `tool_toggles` turn that on. It evaluates a restricted deterministic expression subset for math, JSON, and collection transformations. It is separate from the filesystem and process sandbox and does not execute arbitrary Python.
+
+
+## Local containers and application sandboxes
+
+A container sandbox runs file tools and commands in a container on the machine running the SDK. It uses the
+installed Docker or Podman engine. ish provides no cloud service. An application can instead supply a
+`SandboxBackend` with its own file and command operations. Model calls and credentials remain in the
+application process. A failed container start returns `sandbox_unavailable`; ish does not fall back to
+the host filesystem.
+
+Set the required `image` in `ContainerOptions` and pass it as the sandbox's `container` option.
+The image needs a POSIX shell and common utilities such as `cat`, `find` and `mkdir`. Network access
+is off by default. Set `network` explicitly to enable it. The optional `mount_workspace` mounts
+session workspace folders at their original paths; otherwise `cwd` refers to a path inside the container.
+Avoid placing credentials in a mounted folder or passing them to a command.
+
+For a session using a container or application backend, inspect `info().sandbox` for the effective
+mode, delegated limits and writable host roots. Workspace folders cannot be changed after a container
+starts. A fork cannot copy an application or container sandbox. A stored session must be loaded with
+a compatible sandbox location.
+
+The local OS sandbox and container options limit accidental or simple changes. They have not been
+tested against deliberate breakout attempts. Do not rely on them alone to run untrusted code.
+Containers were tested with Docker and rootless Podman on Linux. Rootful Docker, SELinux hosts,
+and Windows and macOS hosts were not covered.
