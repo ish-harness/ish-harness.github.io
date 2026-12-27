@@ -253,8 +253,8 @@ or check the service before retrying.
   model and tool calls. See [Guardrails](./interceptors/guardrails).
 - **Durability:** Persist traces, workflow steps, and checkpoints with the Rust
   storage layer. See [Persistence](./persistence).
-- **Integrations:** Connect model providers and protocols such as MCP, A2A, ACP,
-  and AG-UI. See [Integrations](./integrations).
+- **Integrations:** Connect model providers and protocols such as MCP, A2A and
+  ACP. See [Integrations](./integrations).
 
 The six SDKs share a behavioral conformance suite. See
 [Language SDKs](./getting-started/sdks) for installation, platform support, and

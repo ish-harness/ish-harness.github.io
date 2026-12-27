@@ -51,8 +51,15 @@ The repository's `scripts/install_ish.sh` does the same steps and installs the b
 
 Run `ish code login` to select a provider and store its key. Use `ish code status` to
 inspect the key source and `ish code logout` to remove the stored key. Explicit flags
-and environment variables take precedence over the stored key. See
-[session controls](./ui/session-recipes) for the ACP sign-in methods.
+and environment variables take precedence over the stored key.
+
+`login` stores the key in the macOS Keychain or the Windows Credential Manager. On Linux and other systems it
+goes into `credentials.json` in ish code's folder, which only its owner can read; the key is not encrypted there.
+`ISH_CREDENTIAL_STORE=file` uses that file on every system. A stored key is used only for the provider address
+it was stored for.
+
+Signing in is done with the CLI, or by an ACP client through the terminal sign-in method. The SDKs and the HTTP
+server have no sign-in operation. See [session controls](./ui/session-recipes) for the ACP sign-in methods.
 
 ## Run a task
 

@@ -24,22 +24,22 @@ Without it they go to a temporary folder that is removed on exit. See
 
 Ctrl-C cancels the running turn and the session goes on. At the prompt it ends the session with exit status 130.
 
-When a turn fails, the conversation goes back to what it was before the turn. Files the turn changed stay changed;
-[`/undo`](./workflows-and-undo#undo) puts them back.
+When a turn fails, the session goes on. The conversation keeps what the turn did and the files it changed stay changed;
+[`/undo`](./workflows-and-undo#undo) takes the turn back.
 
 ## Slash commands
 
 | Command | Purpose |
 | :--- | :--- |
 | `/help` | Show the commands and shortcuts. |
-| `/model` | Show the selected model. To change it, restart with `--model`. |
-| `/plan` | Show or enter plan mode. |
-| `/compact` | Ask the session to compact its conversation now. |
+| `/model [name]` | Show the selected model, or use another one from the next turn on: one given with `--models`, `ISH_MODELS` or a settings file. |
+| `/plan [task]` | Enter plan mode and show the current plan; with a task, start planning it. |
+| `/compact [instructions]` | Replace the older conversation with a summary. |
 | `/undo` | Restore the latest turn’s checkpoint. See [undo](./workflows-and-undo#undo). |
-| `/clear` | Clear the active conversation. |
-| `/status` | Show the workspace and the number of messages. |
+| `/clear` | Start a new conversation; the one before stays stored. |
+| `/status` | Show the workspace, mode, model, sandbox, trust, message count, background jobs, waiting messages and cost. |
 | `/history` | Show the conversation history. |
-| `/context` | Show the workspace folder and the mode. |
+| `/context` | Show the loaded workspace context. |
 | `/skills` | Show the loaded skills. There are some only with `--skills`. |
 | `/exit` (`/quit`, `/q`) | Leave the session. |
 

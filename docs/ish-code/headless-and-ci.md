@@ -40,7 +40,8 @@ Each setting is a flag and an environment variable with the same meaning. The fl
 | `--context-window` | `ISH_CONTEXT_WINDOW` | built-in table, else unknown | Unknown means no window trigger for [compaction](../context/conversation-compaction); only overflow recovery applies. |
 | `--max-output-tokens` | `ISH_MAX_OUTPUT_TOKENS` | built-in table, else unknown | Unknown sends no reply limit, except on Anthropic, which requires one (8,192). |
 | `--images` | `ISH_IMAGES` | built-in table, else `off` | `on` or `off`. |
-| `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder | When set, nothing is read from `$HOME`. |
+| `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder only its owner can read, removed when the run ends | Nothing is read from `$HOME`, with one exception: when no variable holds the model key, the key that `ish code login` stored is read (from the system's key store, or `credentials.json` in this folder, else in ish's per-user data folder). |
+| `--models ID[,ID]` | `ISH_MODELS` | none | More models a session can be switched to; repeatable. |
 | `--trajectory PATH` | `ISH_TRAJECTORY` | none; `/logs/agent/trajectory.json` when isolated | The ATIF trajectory, brought up to date after every tool result and every step. |
 | `--log-dir PATH` | `ISH_LOG_DIR` | none; `/logs/agent` when isolated | Logs are written to files here, never through `tee`. |
 | `--isolated` | none | off | The host's statement that the run is inside a container or VM that exists for this task. See below. |

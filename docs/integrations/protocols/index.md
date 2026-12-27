@@ -13,14 +13,14 @@ ISH supports agent-to-tool, agent-to-agent, editor, and frontend protocols throu
 
 ## Protocol entry points by language
 
-All six SDKs expose the same classes for MCP, A2A and AG-UI, and the same `Agent` methods for ACP. A class you construct directly is built when you construct it, so a bad option fails there; required members come first and optional settings go in the constructor's options (`new Type(...)` in TypeScript, C# and Java, `Type(...)` in Python, `ish.NewType(...)` in Go and `Type::new(...)?` in Rust). Server-side classes take your tools as `Tool` values, whose names select them, and release their Rust state with `close()`:
+All six SDKs expose the same classes for MCP, A2A and the agent event queue, and the same `Agent` methods for ACP. A class you construct directly is built when you construct it, so a bad option fails there; required members come first and optional settings go in the constructor's options (`new Type(...)` in TypeScript, C# and Java, `Type(...)` in Python, `ish.NewType(...)` in Go and `Type::new(...)?` in Rust). Server-side classes take your tools as `Tool` values, whose names select them, and release their Rust state with `close()`:
 
 | Protocol | Classes |
 | :--- | :--- |
 | MCP | `McpClient` (a stdio `command` or an HTTP `url`), `McpServer` (`server_name`, `server_version`); an agent also takes MCP servers as strings in `mcp_servers` |
 | A2A | `A2aRouter` (`max_messages`, `max_bytes`), `RemoteAgent` (`url`) |
 | ACP | `Agent.serve_acp()` runs the server on standard input and output; `Agent.start_session()` and `Agent.load_session()` return an `AgentSession` |
-| AG-UI | `AguiStream` for a queue of events, `AguiEvent` for one event |
+| Agent event queue (not the AG-UI wire format) | `AguiStream` for a queue of events, `AguiEvent` for one event |
 
 The snippet builds one of each class and makes one call on it. `AcpServer` no longer exists: an editor talks to `agent.serve_acp()`, and an in-process app drives the same sessions through `AgentSession` (see [events and sessions](../../ui/events-and-sessions)).
 
@@ -185,7 +185,7 @@ flowchart TB
     Editor["IDE / Editor"] <-->|"ACP (JSON-RPC stdio)"| Agent["Agent Runtime"]
     Agent <-->|"MCP (Tools, Resources, Prompts)"| Tools["External Tool Servers"]
     Agent <-->|"A2A (Correlated Messaging)"| Peers["Peer Agents"]
-    Agent -->|"AG-UI (SSE Stream)"| Frontend["Web UI / Client"]
+    Agent -->|"ish events (SSE)"| Frontend["Web UI / Client"]
 ```
 
 ## Protocol Comparison Matrix
@@ -195,18 +195,18 @@ flowchart TB
 | **[MCP](./mcp)** | `stdio`, Streamable HTTP | Agent to/from Tool Server | Discovering tools, reading resources, retrieving prompts |
 | **[A2A](./a2a)** | In-process router / message log | Agent to/from Peer Agent | Correlated message passing and delegation |
 | **[ACP](./acp)** | `stdio` JSON-RPC | IDE to/from agent host | Driving agent sessions from editors |
-| **[AG-UI](./a2ui-and-agui)** | Server-Sent Events (SSE) | Agent to Frontend UI | Streaming structured status, token, and tool events |
+| **[Agent event queue](./a2ui-and-agui)** | Server-Sent Events (SSE) | Agent to Frontend UI | Streaming structured status, token, and tool events |
 
 ## Selecting a Protocol
 
 - Use **MCP** to expose tools, resources, and prompts cleanly to agents—or consume third-party MCP servers.
 - Use **A2A** for structured, size-bounded message routing with correlation IDs between local or coordinated peer agents.
 - Use **ACP** when integrating an agent loop with an IDE or editor extension.
-- Use **AG-UI** when pushing live execution steps, thoughts, tokens, or tool calls to a reactive web interface.
+- Use the **agent event queue** to push live steps, thoughts, tokens, or tool calls to a web interface of your own. It is not the AG-UI wire format.
 
 ## Detailed Protocol Guides
 
 - [Model Context Protocol (MCP)](./mcp)
 - [Agent-to-Agent Messaging (A2A)](./a2a)
 - [Agent Client Protocol (ACP)](./acp)
-- [AG-UI Events](./a2ui-and-agui)
+- [Agent event queue](./a2ui-and-agui)

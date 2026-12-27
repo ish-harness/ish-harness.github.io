@@ -156,7 +156,7 @@ try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"));
 | Integration | Purpose | Link |
 | :--- | :--- | :--- |
 | Models | Model strings and `ModelConfig` for OpenAI-compatible, Anthropic, and Gemini providers, host model functions, `Model.generate`, and `Decisions.decide` | [Model Providers](./models) |
-| Protocols | MCP, A2A, ACP, and AG-UI event streaming | [Protocol Stack](./protocols/) |
+| Protocols | MCP, A2A, ACP, and an agent event queue with SSE formatting | [Protocol Stack](./protocols/) |
 | Sandboxes | Local workspace sandboxes, kernel isolation, WASI, and path permissions | [Sandboxes](./sandboxes) |
 | Persistence | SQLite WAL, execution logs, snapshots, and enterprise SQL | [Persistence](../persistence/) |
 | HTTP server and Control Plane | The agent HTTP server (`HttpServer`), its shared Rust request checks, and the optional control plane (in-process `ControlPlaneServer` or `ish-server`) | [HTTP Server](./server), [Control Plane](./control-plane) |

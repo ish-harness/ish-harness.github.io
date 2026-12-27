@@ -42,10 +42,16 @@ When the editor disconnects, `ish code serve-acp` closes its sessions before it 
 cancels running turns, ends background jobs (unless the run is isolated) and stops MCP servers. The stored sessions stay
 and can be loaded again.
 
+The server takes the key from the provider's variable, else from what `ish code login` stored; a login made while
+the server runs is found by the next turn. `initialize` lists one method per key variable (id `env_var:NAME`;
+`authenticate` checks that a key is there). Without a key, a session still opens and its prompt fails with error
+-32000.
+
 When the client advertises terminal authentication, `authMethods` can offer the
 `ish-code-login` terminal method. The client runs the provided command and arguments to
 sign in. Use `auth/status` to inspect the key source and `logout` to remove the stored
-key. From a terminal, use `ish code login`, `ish code status` and `ish code logout`.
+key. From a terminal, use `ish code login`, `ish code status` and `ish code logout`. On Linux the stored key is in
+`credentials.json`, a file only its owner can read; see [sign in](../ish-code#sign-in).
 
 ## MCP: `ish code serve-mcp`
 

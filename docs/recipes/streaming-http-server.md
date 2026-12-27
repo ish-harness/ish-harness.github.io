@@ -401,5 +401,5 @@ Thread.currentThread().join(); // serve until the process is stopped
 
 - [HTTP Server](../integrations/server)
 - [Control Plane (Optional)](../integrations/control-plane)
-- [AG-UI & A2UI Streaming](../integrations/protocols/a2ui-and-agui)
+- [Agent event queue](../integrations/protocols/a2ui-and-agui)
 - **Back to overview:** [Cookbook Overview](./)

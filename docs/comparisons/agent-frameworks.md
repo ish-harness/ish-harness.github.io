@@ -18,7 +18,7 @@ Choosing an **AI agent harness** or orchestration framework comes down to where 
 | **Execution Model** | Free-form agent loop (`Agent.run`) + separate `Workflow` | Graph / state-machine nodes | Agent hierarchy + workflow agents | Role-based crew / flows | Multi-agent conversation | Lightweight agent loop + handoffs |
 | **Subagent Context** | Isolated by default; explicit `Context` sharing | Shared graph state | Shared session / invocation state | Shared crew context | Shared group chat | Handoff / tool-based |
 | **Persistence & Traces** | Embedded SQLite WAL (traces, spans, snapshots) | Checkpointers + LangSmith | Session services (in-memory / DB / Vertex) | Memory / external DB | Custom / runtime-dependent | Tracing hooks / external |
-| **Protocols** | MCP, A2A, ACP, AG-UI built in | Via integrations / LangServe | MCP, A2A | Via tools / MCP | Extensions | MCP |
+| **Protocols** | MCP, A2A, ACP built in | Via integrations / LangServe | MCP, A2A | Via tools / MCP | Extensions | MCP |
 | **Sandboxing** | Built-in workspace, WASI/Wasm, & OS sandbox helpers | Bring your own | Code executors / Vertex | Bring your own | Docker / code executors | Bring your own |
 
 ---
@@ -45,7 +45,7 @@ Instead of requiring an external observability SaaS, cloud session service, or s
 - **Choose `ish-harness` when:**
   - You want one consistent Rust-backed runtime across **Rust, Python, TypeScript, Go, C#, and Java**.
   - You want **embedded SQLite WAL** tracing, approval snapshots, and WASI/OS sandboxing without cloud lock-in or external SaaS dependencies.
-  - You need **MCP, A2A, ACP, and AG-UI** protocol support out of the box.
+  - You need **MCP, A2A, and ACP** protocol support out of the box.
 - **Choose Google ADK when:**
   - You are building primarily for **Gemini / Vertex AI** and want Google Cloud's native deployment and session ecosystem.
 - **Choose LangGraph / CrewAI / AutoGen when:**

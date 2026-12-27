@@ -104,7 +104,7 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "integrations/protocols/mcp", label: "MCP" },
         { type: "doc", id: "integrations/protocols/a2a", label: "A2A" },
         { type: "doc", id: "integrations/protocols/acp", label: "ACP" },
-        { type: "doc", id: "integrations/protocols/a2ui-and-agui", label: "AG-UI" },
+        { type: "doc", id: "integrations/protocols/a2ui-and-agui", label: "Agent event queue" },
       ],
     },
     {
