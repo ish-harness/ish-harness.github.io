@@ -618,7 +618,9 @@ A container sandbox runs file tools and commands in a container on the machine r
 installed Docker or Podman engine. ish provides no cloud service. An application can instead supply a
 `SandboxBackend` with its own file and command operations. Model calls and credentials remain in the
 application process. A failed container start returns `sandbox_unavailable`; ish does not fall back to
-the host filesystem.
+the host filesystem. A sandbox that was lost with its files is `sandbox_gone`. A function of your backend that
+reports `stream_cancelled` keeps that code: a call of the `Sandbox` fails with it, and a run whose tool call
+gets it ends with it.
 
 Set the required `image` in `ContainerOptions` and pass it as the sandbox's `container` option.
 The image needs a POSIX shell and common utilities such as `cat`, `find` and `mkdir`. Network access

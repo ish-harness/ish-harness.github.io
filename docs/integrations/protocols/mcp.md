@@ -74,6 +74,10 @@ number of seconds each request to the server may take: more than 0 and at most 8
 
 When a request times out or its run is cancelled, ish tells the server to stop the work.
 
+An agent's MCP tool without `readOnlyHint` counts as one that changes things: its calls do not run beside other calls.
+On Windows a stdio server runs in a job object, so closing it ends what it started; a server that cannot be put in one
+does not start.
+
 ### Long results
 
 When the text of a tool result is longer than 12,000 characters, the model gets the first 4,000 and the last 8,000, with a
