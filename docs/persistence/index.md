@@ -178,6 +178,10 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 | Evaluation runs | Case results and report summaries | Verify and compare evaluation results |
 | External action records | Request ID and action status | Check uncertain work before retrying an external action |
 
+`Evaluation.build_suite` takes the `Persistence` object as its `persistence` option (`buildSuite` in TypeScript and Java,
+`BuildSuite` in Go and C#), not a handle id. A case whose `expected` has a misspelt member or a value of the wrong type is
+refused; a `null` assertion is not made.
+
 Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history. Stored messages keep their text, images and reasoning.
 
 `Context` and `Memory` are separate stores and remain in memory by default. To

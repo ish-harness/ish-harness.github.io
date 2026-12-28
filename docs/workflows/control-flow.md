@@ -370,7 +370,12 @@ A node function receives the workflow state and returns a JSON value that Rust
 merges into the state (through the reducer you set for a key with
 `set_reducer`). A map step runs its function once per item, with the state plus
 the `item` and its `index`. Pass a `fallback` function to `run_graph` to serve
-nodes that have no function of their own.
+nodes that have no function of their own. A node function always receives a JSON object; a state that is not one fails
+the run with `tool arguments must be a JSON object`.
+
+When several parallel branches or `map_fan_out` items wait for approval at once, the result lists every request in
+`approvals` (also in the details of the `ApprovalRequired` error), and the paused state keeps the outputs of the items
+that completed.
 
 The `Graph` methods are `add_node`, `add_edge`, `add_parallel`, `add_branch`,
 `set_reducer`, and `configure` (which changes `entry`, `max_steps`, or

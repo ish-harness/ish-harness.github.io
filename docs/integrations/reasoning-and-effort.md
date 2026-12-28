@@ -364,7 +364,10 @@ provider's error; ish does not retry without it.
 
 Anthropic is the exception, because its models limit the temperature:
 
-- Newer models accept only 1. ish does not send another value to them, and a `temperature_dropped` warning says so, once a
-  run.
-- Older models accept other values, but not together with thinking. There ish sends the temperature and no thinking, and a
-  `thinking_skipped` warning says so.
+- Models from Claude Opus 4.7 on, and a Claude name ish does not know (except a Claude 3 name), accept only 1. ish does
+  not send another value to them, and a `temperature_dropped` warning says so, once a run.
+- Claude 4.5 and 4.6 accept another value only without thinking. With an effort set as well, ish sends both, and the
+  provider's error is returned. Set the temperature to 1, or leave one of the two out.
+
+A name that is not a Claude model's, such as another vendor's model behind the Messages protocol, gets the temperature
+you set.

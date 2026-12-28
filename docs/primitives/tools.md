@@ -178,7 +178,14 @@ System.out.println(agent.run("Double 21.").getContent());
 The function receives the call's arguments as the language's JSON object type
 (`dict` in Python, `Record<string, unknown>` in TypeScript, `map[string]any` in
 Go, `JsonObject` in C#, `ObjectNode` in Java, `serde_json::Map` in Rust) and a
-`Cancellation`. It returns any JSON-serializable value.
+`Cancellation`. It returns any JSON-serializable value. A call with no arguments
+gives an empty object. Arguments that are not a JSON object are refused with
+`invalid_argument`, and the function is not called.
+
+A `Tool` may be built without a function when it names an `operation`, which Rust
+then runs. A tool with neither is refused before the model is asked. Two tools of
+one name given to an agent, an `HttpServer`, a `Fleet`, a call of `McpServer` or
+`A2aRouter.send` fail with `Duplicate tool name: <name>`.
 
 ## Describe the parameters
 
@@ -350,10 +357,28 @@ Every call has an id that is unique in the run. The provider's id is kept when i
 | Read-only | `read_only` | Looking up data without changing it. The default is true, unless `mutates` is true |
 | Parallel-safe | `parallel_safe` | Independent calls that can run together. The default is the value of `read_only` |
 | Approval required | `requires_approval` | Actions that need a person to confirm |
-| Skill-gated | skill configuration | Tools that should appear only for an active skill |
+| Skill-gated | `requires_skill`, `skills` | Tools that should appear only for an active skill. `skills` takes a `Skills` object; a tool that holds its own catalog is gated by it, not by the agent's |
+| Result size | `max_result_chars` | The most characters of a result the model gets ([the cap](../context/tool-output-management#your-own-tools)); `0` for no limit |
 | Direct return | `return_direct` | A tool whose result should end the agent turn |
 
 Declare the input schema and side effects honestly. Set `read_only` to false for a tool that changes something: without it, the runtime takes the tool as read-only and may run its calls together. The runtime uses those declarations to decide which tools to expose and whether they may run concurrently. See the [API reference](../api-reference/primitives) for every tool option.
+
+## Secret arguments
+
+ish hides an argument that takes a secret from events, hooks, permission requests and the stored conversation of a
+session. It reads this from the argument's name, only when the argument takes text (never a boolean, number or list).
+The name, split into words at `_`, `-` and camel case, has to end in one of these:
+
+- `secret`, `password`, `passwd`, `passphrase`, `pwd`, `credential`, `jwt`, `cookie`, `auth`, `authorization`,
+  `auth_header` or `authorization_header` (`secret`, `password`, `credential` and `cookie` also in the plural);
+- `token`, unless the word before it is a counting or paging word such as `max`, `count`, `page`, `next`, `cursor`,
+  `sync`, `resume`, `stop`, `start`, `pad` or `mask`;
+- `key` or `keys` right after `api`, `access`, `secret`, `private`, `auth`, `signing`, `encryption`, `client`, `ssh`,
+  `account`, `consumer`, `hmac`, `deploy`, `license`, `storage`, `shared`, `master` or `service`.
+
+In a path such as `auth.value` the last part decides. A part before it counts only when the last is `value`, `text`,
+`data` or `content`. For any other name, mark the argument with `x-ish-secret-input` in the schema or list it in
+`secret_inputs`.
 
 ## Tool errors, staged results
 

@@ -18,6 +18,10 @@ If the process stops during an external request, check whether that request
 succeeded before retrying. Keep step inputs and outputs JSON-serializable:
 objects, lists, numbers, strings, booleans, and null.
 
+A step's function receives a JSON object in every SDK: the `input` you give, or `{}` when you give none. Any other
+input, such as a list, a text or a number, fails the call with `tool arguments must be a JSON object`, and the function is
+not called.
+
 The example below configures retries with exponential backoff.
 
 <Tabs groupId="language">
