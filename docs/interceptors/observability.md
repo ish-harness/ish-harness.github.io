@@ -515,7 +515,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{Preset: "langfuse", ServiceName: "finance-workflow", TraceExportData: "digest", Genai: true}))
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{Preset: "langfuse", ServiceName: new("finance-workflow"), TraceExportData: "digest", Genai: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o",
@@ -655,7 +655,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "finance-workflow", TraceExportData: "digest", ExportToMemory: true}))
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: new("finance-workflow"), TraceExportData: "digest", ExportToMemory: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o-mini",

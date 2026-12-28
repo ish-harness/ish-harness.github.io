@@ -91,7 +91,7 @@ func check(err error) {
 func main() {
 	mem := must(ish.NewMemory(ish.MemoryOptions{}))
 	check(mem.StoreWith("deployment_review", "Check migrations before rollout", types.MemoryStoreRequest{Scope: new("agent")}))
-	fmt.Println(must(mem.GetWith("deployment_review", types.MemoryGetRequest{Scope: "agent"})))
+	fmt.Println(must(mem.GetWith("deployment_review", types.MemoryGetRequest{Scope: new("agent")})))
 }
 ```
 

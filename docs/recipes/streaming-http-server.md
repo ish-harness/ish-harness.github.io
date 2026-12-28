@@ -282,7 +282,7 @@ func main() {
 	server := must(ish.NewHttpServer([]ish.Tool{run, openStream, nextEvent, closeStream}, ish.HttpServerOptionsInit{
 		Host:      "127.0.0.1",
 		Port:      new(8000),
-		AuthToken: "dev-token",
+		AuthToken: new("dev-token"),
 	}))
 	defer server.Close()
 

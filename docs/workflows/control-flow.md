@@ -241,7 +241,7 @@ func main() {
 	must(graph.AddNode("right", right))
 	must(graph.AddNodeWith("join", join, types.WorkflowGraphAddNodeRequest{Join: true}))
 	must(graph.AddNodeWith("items", doubleItem, types.WorkflowGraphAddNodeRequest{Kind: new(types.NodeKindMapFanOut), ItemsPath: "items",
-		OutputKey: "reports", MaxConcurrency: new(4)}))
+		OutputKey: new("reports"), MaxConcurrency: new(4)}))
 	must(graph.AddNodeWith("draft", draft, types.WorkflowGraphAddNodeRequest{MaxVisits: new(5)}))
 	must(graph.AddNode("verify", verify))
 	check(graph.AddParallel("start", []string{"left", "right"}))

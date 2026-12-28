@@ -156,7 +156,7 @@ run := ish.Tool{Name: "run", Description: "Run the agent on a prompt.", Paramete
 server := must(ish.NewHttpServer([]ish.Tool{run}, ish.HttpServerOptionsInit{
 	Host:      "127.0.0.1",
 	Port:      new(0),
-	AuthToken: "dev-token",
+	AuthToken: new("dev-token"),
 }))
 defer server.Close()
 started, err := server.Start()
@@ -360,7 +360,7 @@ func must[T any](value T, err error) T {
 }
 
 agent := ish.Agent{Name: new("session_agent"), Model: "openai:gpt-4o-mini"}
-server := must(agent.ServeHttpWith(types.SessionHttpServerOptions{Host: "127.0.0.1", Port: new(0), AuthToken: "dev-token"}))
+server := must(agent.ServeHttpWith(types.SessionHttpServerOptions{Host: "127.0.0.1", Port: new(0), AuthToken: new("dev-token")}))
 address := must(server.Address())
 
 createSession := func(token string) int {

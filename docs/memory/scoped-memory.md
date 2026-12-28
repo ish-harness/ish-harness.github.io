@@ -120,7 +120,7 @@ func main() {
 	store("rollback_check", "Verify the previous image remains available", "agent")
 	store("service_owner", "platform-team", "project")
 
-	fmt.Println(must(mem.GetWith("deployment_policy", types.MemoryGetRequest{Scope: "agent"})))
+	fmt.Println(must(mem.GetWith("deployment_policy", types.MemoryGetRequest{Scope: new("agent")})))
 	for _, entry := range must(mem.Search("rollout")).Results {
 		fmt.Printf("[%v] %v = %v\n", entry.Scope, entry.Key, entry.Content)
 	}

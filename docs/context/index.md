@@ -82,7 +82,7 @@ func must[T any](value T, err error) T {
 
 func main() {
 	context := must(ish.NewContext(ish.ContextOptions{}))
-	set := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
+	set := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: new("coordinator")}))
 	entry := must(context.Get("case_status"))
 	fmt.Println(entry.Value, "rev:", set.Revision)
 }

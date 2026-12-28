@@ -138,7 +138,7 @@ func main() {
 		check(memory.StoreWith(entry[0], entry[1], types.MemoryStoreRequest{Scope: new(entry[2])}))
 	}
 
-	if policy := must(memory.GetWith("deployment_policy", types.MemoryGetRequest{Scope: "agent"})); policy != nil {
+	if policy := must(memory.GetWith("deployment_policy", types.MemoryGetRequest{Scope: new("agent")})); policy != nil {
 		fmt.Println("Policy:", *policy)
 	}
 	for _, entry := range must(memory.Search("rollout")).Results {

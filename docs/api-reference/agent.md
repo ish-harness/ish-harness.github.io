@@ -291,7 +291,7 @@ func main() {
 	second := must(agent.RunWith("Make it two days shorter.", types.AgentRunRequest{History: first.History, MaxTurns: new(4)}))
 	fmt.Println(second.Content)
 
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	stream := must(agent.StreamWith("Summarize the plan.", types.AgentRunRequest{Cancellation: cancellation}))
 	for event, err := range stream.Events() {
 		if err != nil {

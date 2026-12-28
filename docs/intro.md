@@ -104,7 +104,7 @@ func must[T any](value T, err error) T {
 
 func main() {
 	context := must(ish.NewContext(ish.ContextOptions{}))
-	if _, err := context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "host"}); err != nil {
+	if _, err := context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: new("host")}); err != nil {
 		panic(err)
 	}
 	agent := ish.Agent{

@@ -106,7 +106,7 @@ func main() {
 	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	check(persistence.StartTraceWith("tr_example", types.PersistenceTraceStartRequest{InputPrompt: "Audit repo"}))
 	check(persistence.SaveSpanWith("sp_01", "tr_example", "list_files",
-		types.PersistenceSpanLogRequest{EntityType: "tool", Output: map[string]any{"count": 4}}))
+		types.PersistenceSpanLogRequest{EntityType: new("tool"), Output: map[string]any{"count": 4}}))
 	check(persistence.FinishTrace("tr_example"))
 	must(persistence.Flush())
 	fmt.Println(must(persistence.Traces()))

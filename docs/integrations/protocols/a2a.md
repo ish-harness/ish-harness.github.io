@@ -146,11 +146,11 @@ func main() {
 		Recipient:     "reviewer",
 		Action:        new("delegate"),
 		Payload:       map[string]any{"pr": 42},
-		CorrelationID: "corr-pr-42",
+		CorrelationID: new("corr-pr-42"),
 	}, []ish.Tool{reviewer}))
 	fmt.Println("Response:", response.Status, response.Result)
 
-	history := must(router.HistoryWith(types.A2aHistoryRequest{CorrelationID: "corr-pr-42"}))
+	history := must(router.HistoryWith(types.A2aHistoryRequest{CorrelationID: new("corr-pr-42")}))
 	fmt.Println("History count:", len(history))
 }
 ```

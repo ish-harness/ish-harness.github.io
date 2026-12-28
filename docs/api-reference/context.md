@@ -104,7 +104,7 @@ func main() {
 	store := must(ish.NewContext(ish.ContextOptions{}))
 	defer store.Close()
 
-	stored := must(store.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
+	stored := must(store.SetWith("case_status", "under_review", types.ContextSetRequest{Author: new("coordinator")}))
 	if entry := must(store.Get("case_status")); entry != nil {
 		fmt.Println(stored.Revision, entry.Value)
 	}

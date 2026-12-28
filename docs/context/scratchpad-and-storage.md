@@ -87,7 +87,7 @@ func must[T any](value T, err error) T {
 func main() {
 	context := must(ish.NewContext(ish.ContextOptions{StorageDir: "./artifacts"}))
 
-	must(context.SetWith("q3_revenue", 4_200_000, types.ContextSetRequest{Author: "analyst"}))
+	must(context.SetWith("q3_revenue", 4_200_000, types.ContextSetRequest{Author: new("analyst")}))
 	fmt.Println(must(context.Get("q3_revenue")).Value)
 
 	must(context.WriteFile("summary.txt", "Q3 revenue: 4.2 million\n"))

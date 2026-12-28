@@ -114,12 +114,12 @@ func must[T any](value T, err error) T {
 
 func main() {
 	context := must(ish.NewContext(ish.ContextOptions{}))
-	first := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: "coordinator"}))
-	must(context.SetWith("invoice_total", 1250.0, types.ContextSetRequest{Author: "coordinator"}))
+	first := must(context.SetWith("case_status", "under_review", types.ContextSetRequest{Author: new("coordinator")}))
+	must(context.SetWith("invoice_total", 1250.0, types.ContextSetRequest{Author: new("coordinator")}))
 
 	// Only update if the value has not changed since it was read.
 	must(context.SetWith("case_status", "ready_for_audit",
-		types.ContextSetRequest{Author: "coordinator", ExpectedRev: new(first.Revision)}))
+		types.ContextSetRequest{Author: new("coordinator"), ExpectedRev: new(first.Revision)}))
 
 	agent := ish.Agent{
 		Name:         new("reviewer"),

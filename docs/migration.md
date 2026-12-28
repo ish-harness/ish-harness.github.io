@@ -1939,7 +1939,7 @@ func main() {
 	first := must(agent.Run("What is the capital of Norway?"))
 	fmt.Println(must(agent.RunWith("And its population?", types.AgentRunRequest{History: first.History})).Content)
 
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	stream := must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
 	for event, err := range stream.Events() {
 		if err != nil {
