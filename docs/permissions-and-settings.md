@@ -22,11 +22,17 @@ make a session stricter before the folder is trusted. Use `trust` to inspect the
 and `set_trust` to accept or decline them. A changed file requires a new decision. Trusted hooks and
 MCP servers start from the next turn. A `before_tool` hook can block a call.
 
+Settings files are read strictly: an unknown or repeated key, or text that looks like a secret, is refused. A refused
+user file stops a session from starting; a refused project file has no effect and the session starts asking or
+read-only. The user file is also refused when anyone but you and the system's administrator can change it (on Unix,
+`chmod go-w settings.json`). Until a folder is trusted, its file can only make a session stricter.
+
 The session's `sandbox` setting can be a single mode or a mode-specific map. Local `workspace`
 limits writes to workspace folders and disables network for commands where the OS backend is available.
 `workspace_network` permits network access; `off` disables confinement. Inspect `info().sandbox`,
 `sandbox_state` and `tool_start.confinement` for what is actually enforced. Windows and Linux before
-5.19 may run without OS confinement. Application tools, hooks and MCP servers run outside that
+5.19 may run without OS confinement. For an agent whose sandbox is a container or your application's own, the mode is
+`container`, `container_network` or `app`. Application tools, hooks and MCP servers run outside that
 confinement. It has not been tested against deliberate breakout attempts.
 
 Use `register_folder` and `unregister_folder` to change additional workspace folders for a later

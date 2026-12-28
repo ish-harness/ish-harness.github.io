@@ -66,8 +66,35 @@ it from any of its folders on. A path that leads above the workspace with `..` i
 always denied.
 
 The command of `bash` is matched as text, so the pattern `rm *` matches commands
-that start with `rm `. A path inside a command is not looked at; use a sandbox to
-keep commands away from files.
+that start with `rm `. A deny rule with `*` also matches a command or path that
+holds a `*` itself at that place: `rm *` denies `rm *.txt`, and `*.env` denies
+`*x.env`. A rule for a command prefix also checks a value attached to a one-dash
+option, so `curl -ohook.sh` is judged like `curl -o hook.sh`. A path inside a
+command is not looked at; use a sandbox to keep commands away from files.
+
+### Links, shares and Windows paths
+
+- A path is judged as the file it opens: `//path` is followed through links like
+  `/path`, and on Windows a `\\?\` or `\\.\` form of a drive or share is judged
+  like the plain path.
+- A deny rule names a place. The leading segments without `*` or `?` are compared
+  as written and as the links in them resolve, so the rule holds for the folder by
+  either name. An allow rule is compared as written.
+- With a deny rule, a device path, or a share outside the workspace, is refused.
+- A rule for a folder such as `/data/**` does not allow the share `\\data\...`;
+  name the share (`//server/share/**`) to allow it. A deny rule covers both.
+- On Windows a rule written with `\` means what it means with `/`.
+- On Windows a path relative to the current folder of a drive, such as `C:name`,
+  is denied when a rule names the operation, and a path rule written that way is
+  refused.
+- A path of more than 2,048 segments is refused.
+
+### What is refused
+
+A rule with an unknown member fails with `state_unexpected`, and a misspelled
+`mode` with `invalid_argument`. So does a `check_tool_call` whose arguments are
+not an object. A `path`, `command`, `code` or `pattern` that the call is judged by
+and that is not a string fails the check.
 
 ### Rules and whole folders
 
