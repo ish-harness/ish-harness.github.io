@@ -372,8 +372,9 @@ The name, split into words at `_`, `-` and camel case, has to end in one of thes
 - `secret`, `password`, `passwd`, `passphrase`, `pass_phrase`, `pwd`, `credential`, `jwt`, `cookie`, `auth`,
   `authorization`, `auth_header` or `authorization_header` (`secret`, `password`, `credential` and `cookie` also in
   the plural);
-- `token`, unless an earlier word of the name counts or places it, such as `max`, `count`, `page`, `next`, `cursor`,
-  `sync`, `resume`, `stop`, `start`, `pad` or `mask`;
+- `token`, unless the word directly before it counts or places it, such as `max`, `count`, `page`, `next`,
+  `pagination`, `cursor`, `sync`, `resume`, `stop`, `start`, `end`, `pad` or `mask` (so `end_user_token` is a secret
+  and `pagination_token` is not);
 - `key` or `keys` right after `api`, `access`, `secret`, `private`, `auth`, `signing`, `encryption`, `client`, `ssh`,
   `account`, `consumer`, `hmac`, `deploy`, `license`, `storage`, `shared`, `master` or `service`;
 - one word such as `apikey`, `accesstoken`, `secretkey` or `clientsecret`.

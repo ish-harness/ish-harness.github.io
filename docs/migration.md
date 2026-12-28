@@ -1149,7 +1149,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - A deny rule with `*` matches a command or path that holds a `*` at that place: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Before, such a text passed the rule.
 - `grep`, `glob` and `ls` of the workspace folder are refused by a deny rule with an absolute path only when the rule can match something in the workspace. Before, any deny rule, `/etc/**` too, refused them.
 - A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written.
-- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing.
+- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing. On Linux and macOS `\` and `c:` are ordinary characters of a name: a deny rule written with `\` covers both readings, an allow rule only the literal one.
 - **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
 - A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
 - Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
