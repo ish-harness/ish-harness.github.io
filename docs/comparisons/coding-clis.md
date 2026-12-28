@@ -15,7 +15,7 @@ description: "Compare ish code (ISH Code CLI) against Claude Code, Codex CLI, Op
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Implementation** | Rust (`ish-harness` runtime) | TypeScript / Node.js | Rust / TypeScript | Go / TypeScript | Python |
 | **Model Providers** | OpenAI-compatible, Anthropic, Gemini, local endpoints | Anthropic Claude | OpenAI | Multi-provider | Multi-provider |
-| **Execution Modes** | `readonly` (inspect) and `auto` (edit/shell) | Interactive / auto-accept | Sandbox / approval modes | Interactive / auto | Git-backed edit loop |
+| **Execution Modes** | `readonly`, `ask`, `plan` and `auto`, with an optional OS or container sandbox | Interactive / auto-accept | Sandbox / approval modes | Interactive / auto | Git-backed edit loop |
 | **Shared SDK Runtime** | Built on `ish-harness` (same engine as 6 SDKs) | Standalone CLI | Standalone CLI | Standalone CLI | Standalone CLI |
 | **Headless Automation** | `ish code run --task-file ...` | `claude -p` | `codex exec` | Non-interactive mode | `--message` |
 
@@ -27,7 +27,7 @@ description: "Compare ish code (ISH Code CLI) against Claude Code, Codex CLI, Op
 2. **Provider-Agnostic by Default:** Configure `OPENAI_API_KEY` + `OPENAI_BASE_URL` for OpenAI or any OpenAI-compatible local/hosted endpoint, or target Anthropic and Gemini models without switching tools.
 3. **Explicit Workspace Modes:**
    - `--mode readonly` mounts read-only workspace inspection tools for safe codebase Q&A and analysis.
-   - `--mode auto` enables file modifications and shell commands scoped to the workspace directory for headless CI or scripted tasks.
+   - `--mode auto` enables file modifications and shell commands for headless CI or scripted tasks. The workspace is the working directory; a headless run confines the shell to it only with `--sandbox`.
 
 ---
 
