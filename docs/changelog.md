@@ -92,7 +92,7 @@ A release about how an agent behaves by default, what a user interface can drive
 - **`ModelConfig` takes `context_window_tokens`.**
 - **Temperature and Claude 4.5 and 4.6:** a temperature other than 1 with an effort set is sent, and the provider's error is returned. See [no default temperature](./integrations/reasoning-and-effort#no-default-temperature).
 - **Results of your own tools** over 12,000 characters are cut and kept whole in the run's archive. See [the output cap](./context/tool-output-management#your-own-tools).
-- **Permission rules** judge links, shares and Windows paths as the files they open; `C:name` is refused. See [permissions](./api-reference/permissions#links-shares-and-windows-paths).
+- **Permission rules** judge links, shares and Windows paths as the files they open; `C:name` is refused. See [permissions](./api-reference/permissions#shares-and-windows-paths).
 - **Secret argument names:** only an argument that takes text, judged by the end of its name. See [secret arguments](./primitives/tools#secret-arguments).
 - **Search, event bus and store limits:** context `grep` results, inbox messages waiting for their agent, context tool writes and skill files are bounded.
 - **Skill folders and instruction files** are not followed out of their folder.
