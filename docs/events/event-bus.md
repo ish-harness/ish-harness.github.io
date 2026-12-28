@@ -281,6 +281,18 @@ try (var bus = new EventBus(new EventBusOptions())) {
   </TabItem>
 </Tabs>
 
+### Limits
+
+A bus keeps its last 10,000 events (at most 64 MiB of payloads) for `history` and the inboxes. A message an agent has not
+read stays in its inbox until it is read. Messages that wait for their agent are limited: one inbox holds at most 1,000
+waiting messages and 10 MiB of payloads, and all inboxes together at most 10,000 messages and 64 MiB. A publish over a
+limit fails with `Queue capacity reached`, and nothing is kept or delivered; `publish_batch` publishes all of its events
+or none.
+
+A message stops waiting when it is handed to its agent: `inbox` returns it, `poll` takes it from a subscription whose
+pattern is exactly `inbox.<agent>`, or `callback_plan` is asked for that topic while a callback is registered for exactly
+that pattern.
+
 ## Wait for events
 
 The SDKs deliver subscriptions by polling, not through callbacks. Every SDK
@@ -436,7 +448,7 @@ Use a mailbox when producers need explicit queue and payload limits or must coor
 | `max_message_bytes` | `1024 * 1024` (`1 MiB`) | Per-message payload byte cap; a larger `send` fails with a message-size error |
 | `max_tenant_backlog_bytes` | `50 * 1024 * 1024` (`50 MiB`) | Aggregate backlog across all mailboxes sharing a `tenant_id` |
 
-`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`; as strings, `drop_oldest`, `drop_newest`, `reject`, or `block`. It applies only to an in-memory mailbox and is refused together with a `path`: a mailbox with a `path` keeps every message, and a `send` to a full one fails with a queue-full error.
+`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`; as strings, `drop_oldest`, `drop_newest`, `reject`, or `block`. It applies only to an in-memory mailbox and is refused together with a `path`: a mailbox with a `path` keeps every message, and a `send` to a full one fails with a queue-full error. `drop_oldest` drops as many messages as the new one needs, and a message larger than the limit is refused.
 
 Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option (as strings, `best_effort_telemetry`, the default, `ordinary_notifications`, `workflow_state_transitions` and `durable_mailbox_messages`):
 

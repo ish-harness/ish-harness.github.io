@@ -209,6 +209,10 @@ Pass a `Skills` object as the agent's `skills` member (or the folders as `skill_
 
 ## Trust boundaries
 
+- Links in a folder of skills are followed only within it. A skill folder or `SKILL.md` that a link takes outside the
+  search path is not loaded, and a workspace's skill folders may link anywhere in that workspace, not out of it. A
+  `SKILL.md` over 256 KiB, or one that is no regular file, is not loaded. `add_search_path` names what it left out in
+  `diagnostics`; a run or session turn that leaves one out carries the warning `skill_not_loaded`.
 - Skills are **instructional and resource bundles**, not OS sandboxes or authorization policies. Review every third-party `SKILL.md` and `scripts/` directory as application code before giving it to an agent.
 - While `read_skill` enforces strict directory containment under the skill folder, once a skill body enters model context its instructions can steer subsequent model tool calls within whatever capabilities your agent grants.
 - Skill discovery reads skill metadata and instructions. It does not import or execute code from a skill directory. A `tools.py` file has no special meaning to the SDKs.

@@ -174,7 +174,16 @@ empty.
 
 ---
 
+`AgentsMd` reads only a regular file, at most 1 MiB of it, and leaves a file it did not read whole as it is. For a file
+named from the current folder (without `..`) it does not follow a link that leads out of that folder. The `coding` preset
+and `ish code` read `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` only when each is a regular file inside the
+workspace once every link is resolved, and take its first 256 KiB.
+
+---
+
 ## Record notes, pitfalls
+
+`append_pitfall` raises when the file cannot be read as UTF-8 text or cannot be written.
 
 `append(content)` records session-only text under `## Notes`, while
 `append_pitfall(pitfall)` (with an optional named `context`) writes deduplicated `- <pitfall> (<context>)` entries

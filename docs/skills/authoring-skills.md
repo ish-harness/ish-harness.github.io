@@ -240,7 +240,8 @@ flowchart LR
 3. **Name & description fallbacks**:
    - If `name` is missing or whitespace-only after trimming, it defaults to the parent folder's directory name.
    - If `description` is missing or whitespace-only, it defaults to `"Skill <dir_name>"`.
-4. **Non-fatal diagnostics**: Unreadable `SKILL.md` files append `(manifest_path, error_message)` to `diagnostics` without aborting valid sibling skills. Reloading a skill with an existing `name` replaces its `Skill` entry in place without duplicating its key in `order`.
+4. **Links and size**: a skill folder or `SKILL.md` that a link takes outside the search path, and a `SKILL.md` over 256 KiB, are left out and reported in `diagnostics`.
+5. **Non-fatal diagnostics**: Unreadable `SKILL.md` files append `(manifest_path, error_message)` to `diagnostics` without aborting valid sibling skills. Reloading a skill with an existing `name` replaces its `Skill` entry in place without duplicating its key in `order`.
 
 ---
 
