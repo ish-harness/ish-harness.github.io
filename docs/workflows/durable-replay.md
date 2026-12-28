@@ -224,7 +224,15 @@ The helper is the `SideEffect` class in every SDK. Build it from a
 name, the capability tier, and the function that performs the action. Rust
 derives the idempotency key for the intent. The optional `status_lookup`
 function looks up the status of an action whose outcome is unknown, and the
-`arguments` option holds the arguments of the action.
+`arguments` option holds the arguments of the action. The function receives them
+as a JSON object, `{}` when there are none; any other value fails the call with
+`tool arguments must be a JSON object`.
+
+With `status_lookup`, the worker that is told to run the action holds it under a
+lease of one minute that ish renews while the store is open. A worker that was
+replaced cannot record its result. `SideEffect.execute` handles this itself; if
+you call `Persistence.prepare_side_effect` and `finish_side_effect` yourself,
+pass the `claim_token` that `prepare_side_effect` answers.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

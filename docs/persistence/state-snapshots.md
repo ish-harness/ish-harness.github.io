@@ -226,6 +226,12 @@ revision and claim token. The session then exposes:
 ISH does not re-run the approved tool for you; your application continues the
 agent from the returned state.
 
+`approved` is required: there is no default answer. A pause stores, returns and
+is matched against a call's arguments as the model wrote them, with `[SECRET:…]`
+placeholders in place of secrets. A host that runs the stored action itself asks
+the masker for the value; a run that resumes the call puts it in. An approval
+stored by an earlier build does not match and must be asked for again.
+
 The paused run may have used part of its budgets. What it used is in `spent`:
 turns, tool calls, tokens, cost, time and the run's own caps. The details of
 `ApprovalRequiredError` carry it, and so does the plan. Pass it unchanged as the

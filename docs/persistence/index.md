@@ -191,6 +191,10 @@ memory stores searchable facts organized by scope and key. A namespace keeps
 one user's, project's, or tenant's data separate from another's. `AgentsMd`
 continues to use repository files for instructions and recorded pitfalls.
 
+Writers of one durable `Context` or `Memory` namespace do not undo each other: an
+operation stores only what it changed. When another writer changed the same
+record meanwhile, it fails with `revision_conflict`.
+
 | Data | Settings | Storage boundary |
 | --- | --- | --- |
 | Dialogue history (short-term conversation) | `Agent(persistence=...)` plus `session_id` for the run | Keyed by session ID |
