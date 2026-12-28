@@ -46,7 +46,15 @@ kernels and the conformance runners use them, and they are not part of any
 SDK's public API.
 
 `close()` releases a native handle at once, and every later call on it fails
-with `handle_closed`. A handle you never close is released when its SDK object
+with `handle_closed`. An explicit close that fails hands its failure to the
+caller (an exception, or in Go the returned error, which you can join with the
+body's using `errors.Join`). A close that the language runs for you where it
+cannot hand on an error (C# `using` and `Dispose`, Rust `Drop`, a stream loop
+that is left early) reports it as a
+[warning of ish](../interceptors/observability#warnings-on-stderr). In Java,
+cancelling the future of an asynchronous call that opens an object (`streamAsync`,
+`startSessionAsync`, `serveHttpAsync` and the others) closes the object once it
+is made. A handle you never close is released when its SDK object
 is garbage-collected (dropped, in Rust), and not before: Rust keeps it alive
 while a session, stream, eval run, fleet, server or call still uses it, so an
 object you pass to an agent and stop referencing keeps working. Closing is

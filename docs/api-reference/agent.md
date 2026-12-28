@@ -193,7 +193,14 @@ last argument. The agent itself is not changed.
 The asynchronous form returns a future in Go (`*ish.Future[T]`), a `Task` in C#,
 a `CompletableFuture` in Java, a promise in TypeScript, and an awaitable in
 Python and Rust. A run is cancelled through a `Cancellation` passed as the
-`cancellation` option; `cancellation.cancel()` stops later dispatches. These
+`cancellation` option; `cancellation.cancel()` stops later dispatches. A callback
+registered with `on_cancel` (`onCancel` in TypeScript and Java, `OnCancel` in Go
+and C#) runs when the token is cancelled. If one throws or panics, that is one
+warning of ish and the others still run. In Python and TypeScript the callback
+may be async; C# refuses an async lambda with `invalid_argument`, as it does for
+every callback that returns nothing (`OnEvent`, a `close` function). In Go,
+`Cancel()` returns an error, and `OnCancel(fn)` returns the unsubscribe function,
+which returns an error itself, and an error. These
 async forms are part of the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences):
 they change how a call is written, never what Rust does.
@@ -363,7 +370,8 @@ a time, `demand(n)` to request more events, `result()` (which fails with
 early. Closing a stream, or dropping it so that it is garbage-collected, cancels its
 run; `result()` on a closed stream fails with `stream_closed`. Leaving a `for` loop
 early closes the stream in Python, TypeScript, Go and C#. In Java, use
-try-with-resources or `close()`; in Rust, dropping the stream closes it. A loop whose
+try-with-resources or `close()`: Java does not tell a stream that a `for` loop
+over it was left early. In Rust, dropping the stream closes it. A loop whose
 pull fails, also for an event that cannot be decoded (`decode_failed`), closes the
 stream and raises one error; when the close fails too, that failure is its cause. A
 loop over a closed stream, also one released by its handle id, fails with `stream_closed`. A stream that fails to

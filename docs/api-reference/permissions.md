@@ -48,7 +48,8 @@ and path. They map each built-in tool to the operation a rule names:
 
 Any other tool is checked as an operation with the tool's own name. A rule for
 that name or for `*` decides it, else the default mode, so with the default mode
-`deny` a tool of your own needs a rule that allows it.
+`deny` a tool of your own needs a rule that allows it. Every rule names at least
+one pattern in `paths`; use `**` for every path.
 
 ### How a path is matched
 
@@ -58,12 +59,14 @@ everything under it and every path that starts with it: `secret` matches
 `secret/a.txt` and also `secretary.txt`. On Windows and macOS a deny rule ignores
 letter case.
 
-A path is compared after `.` and `..` are resolved. Give `Permissions` the
-workspace folder as `root_dir`: every path in the workspace is then compared
-relative to it, whether a call writes it relative, absolute or through a link.
-Without `root_dir`, an absolute path is denied when a relative deny rule matches
-it from any of its folders on. A path that leads above the workspace with `..` is
-always denied.
+A path is compared after `.` and `..` are resolved. A rule's pattern is read the
+same way, so `secret//**` and `/ws/project/../shared/**` mean what they say. Give
+`Permissions` the workspace folder as `root_dir`: every path in the workspace is
+then compared relative to it, whether a call writes it relative, absolute or
+through a link, and an absolute rule written from that folder means the workspace,
+also when the folder is, or lies behind, a link. Without `root_dir`, an absolute
+path is denied when a relative deny rule matches it from any of its folders on. A
+path that leads above the workspace with `..` is always denied.
 
 The command of `bash` is matched as text, so the pattern `rm *` matches commands
 that start with `rm `. A deny rule with `*` also matches a command or path that
@@ -72,14 +75,29 @@ holds a `*` itself at that place: `rm *` denies `rm *.txt`, and `*.env` denies
 option, so `curl -ohook.sh` is judged like `curl -o hook.sh`. A path inside a
 command is not looked at; use a sandbox to keep commands away from files.
 
-### Links, shares and Windows paths
+### Links
 
-- A path is judged as the file it opens: `//path` is followed through links like
-  `/path`, and on Windows a `\\?\` or `\\.\` form of a drive or share is judged
-  like the plain path.
+- With `root_dir`, a path is judged both as written and as what it opens, the way
+  the file tools open it: links are followed in the order the system follows them,
+  so `link/..` is the parent of where the link leads. Both readings must be
+  allowed.
 - A deny rule names a place. The leading segments without `*` or `?` are compared
   as written and as the links in them resolve, so the rule holds for the folder by
-  either name. An allow rule is compared as written.
+  either name. A link that only a wildcard matches is not followed for the rule. An
+  allow rule is compared as written.
+- `grep` searching a folder follows no link, to a file or to a folder, and says
+  nothing about the ones it left out. `**` in `glob` follows none either, though
+  `glob` and `ls` still list their names. A folder written literally before the
+  first wildcard (`vendor/lib/*.rs`) is entered also when it is a link. A link that
+  a call names is followed and judged by where it leads.
+- The check follows the links of the machine it runs on. For a sandbox elsewhere
+  (a container, or one your application supplies) only the text of a path is
+  judged, so keep what must not be read there out of that sandbox.
+
+### Shares and Windows paths
+
+- `//path` is judged like `/path`, and on Windows a `\\?\` or `\\.\` form of a
+  drive or share is judged like the plain path.
 - With a deny rule, a device path, or a share outside the workspace, is refused.
 - A rule for a folder such as `/data/**` does not allow the share `\\data\...`;
   name the share (`//server/share/**`) to allow it. A deny rule covers both.
@@ -98,6 +116,12 @@ A rule with an unknown member fails with `invalid_argument`
 (`unknown option '<name>'`), and so does a misspelled `mode`. So does a `check_tool_call` whose arguments are
 not an object. A `path`, `command`, `code` or `pattern` that the call is judged by
 and that is not a string fails the check.
+
+`Permissions` also refuses, with `invalid_argument`, a rule without `paths`, and a
+rule whose pattern no path can match (such as `../x` or `a/*/../b`). On Linux and
+macOS that includes a deny rule written with `\` whose `/` reading can match
+nothing. Only the patterns of a rule whose operations are `execute` alone are read
+as command text; name `operations` as `["execute"]` for that.
 
 ### Rules and whole folders
 

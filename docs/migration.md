@@ -67,15 +67,27 @@ and the same defaults.
 
 **A failure nobody is waiting for.** A close or release whose error no caller can read is a warning of ish in every SDK, not silence: a discarded or finalizer close in C#, a failed stream start's cleanup in C# and Go, the close behind a cancelled subscription in Java, and a handle release that fails in the core. In Go and the Rust SDK an approval or cancel notice that cannot be read is such a warning too (before, a later call of the session failed with it and a new request was refused).
 
+**A cancelled asynchronous open (Java).** Cancelling the future of `streamAsync`, `startSessionAsync`, `loadSessionAsync`, `forkAsync`, `serveHttpAsync` or another call that opens an object closes the object once it is made, a failed close being a warning of ish; a stream that is closed so cancels its run. Before, nothing closed it until a garbage collection.
+
 **A secret Go cannot write.** A redacted member whose value cannot be encoded prints the placeholder Rust gives for it, as in C# and Java (before, Go also reported the encoding error).
 
 **A wrong argument to Python's `ModelConfig`.** A positional argument is refused by Rust with `invalid_argument`, as TypeScript refuses it (before, Python raised its own `TypeError`).
+
+**An error built with a code outside the catalogue (Rust).** `Error::new` keeps the code, as the constructors of the other five SDKs do; before, it was `unclassified_error` with a warning. Every error Rust answers still carries a catalogue code.
 
 **An error code outside the catalogue (TypeScript).** The `IshError` keeps the cause (before, it was lost). In C#, a `Session` call that fails to start keeps the cause too.
 
 **A request that cannot be routed to a host function** is now failed by Rust, so the call that waits for it ends with that error.
 
 **A loop over a stream that fails.** In Go the stream is closed when the loop reads the error, also for an event that cannot be decoded (before, it was still open there). The Rust SDK now closes the stream for an event it cannot decode (before, it stayed open until dropped). So does every SDK (in Java the stream stayed open before): the loop raises `decode_failed`, the stream is closed once, and a failure of that close is a warning.
+
+**When a call into the library itself fails.** It is reported as a failure, not as an answer. In Go, a status the library could not be asked is that error, not a refusal; an error of opening the library is worded by the library that opened; and a closed or cancelled state, an error's cause and a run's token no longer fall back to a zero value or to the parent's. Without a loaded library no warning is written: the first call that needs the library raises the load error. The Rust SDK's asynchronous stream loop closes its stream when the pull's call fails (before, it stayed open until dropped). The debug text of a secret is `<redacted>` in every SDK when the library cannot be asked (before: empty in Go, an exception in C# and Java).
+
+**A `Cancellation` in Go.** `Cancel()` returns an error. `OnCancel(fn)` returns the unsubscribe function and an error, and the unsubscribe function returns an error (before: neither). `IsCancelled()` is a plain `bool` and cannot fail.
+
+**A cancel callback that fails.** When Rust cancels a request and one of the callbacks on its `Cancellation` throws or panics, it is one warning with the error's text, and the other callbacks run and the cancel goes on, in every SDK (before: dropped in Go, printed by the runtime or unhandled in C#, Java and Python, and the callbacks behind it did not run; TypeScript already warned). In the Rust SDK the line the panic hook of your program prints for a panic comes too. In Python and TypeScript the callback may be async; it is run, and its failure is that warning: Python runs it on the loop it was registered in (a loop closed or stopped by then is one warning), and refuses the registration with `async_handler_in_sync_call` when no loop could run it (before: never run); C# refuses an async lambda on every callback that returns nothing (`OnCancel`, `OnEvent`, `storageClose`, a sandbox's `close`) with `invalid_argument`, which names what to use instead (before: `async void`, whose failure ended the process); in TypeScript its rejection under `cancel()` is the warning too (before: unhandled).
+
+**A bad member in the answer of an open call (C#, Python, Rust).** No SDK decodes that answer when it opens: the object is made, a bad member is `decode_failed` when it is read, and the object still works and can be closed (before: C# and Python failed the open itself). In Rust it no longer fails the reading of another member.
 
 **What happens to your data.** Before 0.2.1 changes a database that an earlier release wrote (a `Persistence` database, the control database of `ish-server`), it
 keeps an untouched copy beside it, `<file>.before-0.2.1`, with the file's permissions. The copy is made once and never written again; if the database was
@@ -1148,10 +1160,23 @@ These changes are not in the tables above. Methods are named as in Python and Ru
   string fails `check_tool_call` (0.2.0 read it as absent); what an argument the tool is not judged by holds does not matter.
 - A deny rule with `*` matches a command or path that holds a `*` at that place: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Before, such a text passed the rule.
 - `grep`, `glob` and `ls` of the workspace folder are refused by a deny rule with an absolute path only when the rule can match something in the workspace. Before, any deny rule, `/etc/**` too, refused them.
-- A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written.
+- A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written, except that an absolute one written from the workspace folder means the workspace.
 - On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing. On Linux and macOS `\` and `c:` are ordinary characters of a name: a rule that denies, asks or rejects and is written with `\` covers both readings (`secret\**` denies `secret/key`), a rule that allows only the literal one. In 0.2.0 `x\y/../secret/key` passed a deny rule for `secret/**`.
 - **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
 - A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
+- An empty environment variable that names a folder (`HOME`, `XDG_CACHE_HOME`, `ISH_CACHE_DIR`, `APPDATA`, `XDG_RUNTIME_DIR` and the like) counts as unset. Before, it named the current folder, and files such as caches or the database of `~/…` could be written there.
+- On Windows a link whose target is written `\\?\C:\…`, and a relative link in a folder of a share, lead a permission check to the file they open, so a deny rule about that file holds. 0.2.0 judged only the written path and followed no link at all.
+- On Windows a permission check keeps the root of a drive (`C:\`) a root, as the workspace folder, as a rule's path and as the target, and a `glob` pattern such as `C:\*` names that root, which is searched where the workspace holds it. Before, it became `C:`, the current folder of the drive.
+- **Security:** a permission check judges what the file tools open: one function resolves a path for both, links followed in the order the system follows them, and a `glob` pattern is split into folder and rest once for both. `link/../x` is judged where it leads, `glob` with `/secret/*` as `secret/*` under the call's `path` (a leading `/` says nothing there), and on Windows `\ws\secret\key` on the workspace's drive. The path as written is judged too. 0.2.0 followed no link and did not look at a glob pattern. The check follows the links of the machine it runs on: for a sandbox elsewhere (a container, one your app supplies) only the text is judged, so what must not be read there is better left out of that sandbox.
+- **Security:** a rule's pattern is read like a path (`.`, `..`, empty parts). A rule without `paths`, and a rule for no commands whose pattern no path can match (`../x`, `a/*/../b`), are refused with `invalid_argument`. In 0.2.0 they were accepted and denied nothing, as did `secret//**`.
+- A `glob` pattern's literal folder (`vendor/lib/*.rs`) is entered also when it is a link; `**` follows none.
+- A folder search of `grep` follows no link, to a file or to a folder, and says nothing about the ones it left out; `**`
+  of `glob` follows none either, though `glob` and `ls` still list their names. A link the call names is followed and
+  judged by where it leads. Before, `grep` read what a link to a file led to, past a deny rule on it.
+- A permission rule whose pattern no path can match is refused unless its operations are `execute` alone; name
+  `operations: ["execute"]` for the text of a command. Elsewhere than on Windows a deny rule written with `\` is refused
+  when its `/` reading can match nothing.
+- An absolute rule from the workspace folder as written means the workspace, also through the links that lead to it.
 - Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
   a command) changed while it was being edited, and writes nothing.
 - **`Sandbox.execute` leaves nothing running behind a closed sandbox.** Its command runs under the job supervisor, as `Sandbox.bash`'s does. It returns when the
@@ -1203,8 +1228,9 @@ These changes are not in the tables above. Methods are named as in Python and Ru
   [serve tools](./integrations/protocols/mcp#serve-tools).
 - A `*_handle` member of a run or tool written as JSON that is not a string is `invalid_argument`; it was read as absent.
 - A range, pattern, path, section, content or size that the context store or a document index cannot take is `invalid_argument`
-  (0.2.0: `unclassified_error`).
-- In Go, a closed object that a request holds, such as a `Skills` on a `Tool`, fails the call with `handle_closed`.
+  (0.2.0: `unclassified_error`). The refusal of a value over a key's ceiling now ends `Write less to this key: split the
+  content over several keys.`
+- In Go, a closed object that a request holds, such as a `Skills` on a `Tool`, fails the call with `handle_closed`. Where the agent and a run's options both hold a closed object, the agent's is reported.
 - A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped (Python dropped it only at construction, TypeScript only for an error it had received; the others sent it on). An error whose message cannot be read keeps its details.
 - An error a handler raises without a message is named by its class in every SDK; Java sent an empty message, and so did Python, TypeScript, Go and Rust.
 - The `host_callback_failed` error of a tool failure reported without a `code` no longer carries the report's `details`.

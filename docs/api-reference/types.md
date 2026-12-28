@@ -238,7 +238,8 @@ class in the `errors` namespace, so you can catch an approval interrupt or a
 budget stop directly. A typed error's `details` member holds its typed details;
 for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
 `source_data`, `inherited_source_data` and `spent` (what the paused run had used
-of its budgets).
+of its budgets). An error that your own code builds with a code outside the
+catalogue keeps that code.
 
 | SDK | Base error | Typed error for `approval_required` |
 | --- | --- | --- |

@@ -105,6 +105,18 @@ A release about how an agent behaves by default, what a user interface can drive
 - **A loop left early** closes the stream in Python, TypeScript, Go and C#; a loop whose event cannot be decoded raises `decode_failed` and closes it.
 - **`Agent.delete_session`** deletes a stored session.
 
+### Security
+
+Changes against 0.2.0. Details are in the [migration guide](./migration#021-changes).
+
+- **Permission rules judge what the file tools open.** Links are followed, so `link/../x` is judged where it leads, and a `glob` pattern is judged as the folder and rest it is searched as. 0.2.0 followed no link and did not look at a `glob` pattern. The links followed are those of this machine: in a container or a sandbox your application supplies only the text of a path is judged.
+- **A folder search of `grep` follows no link.** A search of an allowed folder could read a denied file through a link to it.
+- **Rules that denied nothing are refused:** a rule without `paths`, and a path pattern that nothing can match. `secret//**` and `/ws/project/../shared/**` now deny what they say.
+- **Linux and macOS:** `\` is a character of a name, so a path such as `x\y/../secret/key` no longer passes a deny rule for `secret/**`.
+- **`McpServer` refuses a gated tool** (`requires_approval`, `requires_skill`, `skills`, or `exposed_to_model` false) instead of running it without the gate.
+- **A run member that cannot be read is refused,** so a run no longer goes on without its data policy, its secrets or its token limit.
+- **A saved session holds no MCP credential.**
+
 ### Upgrading
 
 - **0.2.0 databases** are copied to `<file>.before-0.2.1` before they are changed, and `ish-server` imports its sessions. See [upgrading from 0.2.0](./migration#021-upgrading).

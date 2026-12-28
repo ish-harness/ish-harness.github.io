@@ -38,6 +38,8 @@ Within that rule:
   folder it skips binary files and `.git`, `.hg` and `.svn`. It stops at 20,000 files, 256 MiB or 30 seconds. A file in a
   folder that is larger than what is left of the 256 MiB is left out; a file you name is searched up to the limit. A last
   line in brackets says what was skipped or where it stopped. `case_sensitive` (default true) set to false ignores case.
+  A search of a folder follows no link, to a file or to a folder, and says nothing about the ones it left out; a link
+  you name is followed. `**` in `glob` follows none either, though `glob` and `ls` still list their names.
 - A recursive `glob` pattern (`**`, or one with `/`) stops after 20,000 files and folders or 30 seconds, leaves out
   `.git`, `.hg` and `.svn` and, when the search starts at `/`, also `/proc`, `/sys` and `/dev`. Its result says what was
   left out and where it stopped. In a container or an application's sandbox the time limit needs the `timeout` program.
