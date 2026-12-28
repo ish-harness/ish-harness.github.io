@@ -86,6 +86,29 @@ A release about how an agent behaves by default, what a user interface can drive
 
 - **Linux libraries** bundled in the SDK packages need glibc 2.28 or newer and use rustls with the system's root certificates instead of OpenSSL. Java and Go extract the library to a per-user cache folder. See [native runtime platforms](./getting-started/sdks#native-runtime-platforms).
 
+### Refusals and limits
+
+- **Unknown and unreadable members are refused:** an undeclared member or option is `state_unexpected`, an unknown `model_config` key or a run member of the wrong type is `invalid_argument`. See [unknown and unreadable options](./primitives/agents#unknown-and-unreadable-options).
+- **`ModelConfig` takes `context_window_tokens`.**
+- **Temperature and Claude 4.5 and 4.6:** a temperature other than 1 with an effort set is sent, and the provider's error is returned. See [no default temperature](./integrations/reasoning-and-effort#no-default-temperature).
+- **Results of your own tools** over 12,000 characters are cut and kept whole in the run's archive. See [the output cap](./context/tool-output-management#your-own-tools).
+- **Permission rules** judge links, shares and Windows paths as the files they open; `C:name` is refused. See [permissions](./api-reference/permissions#links-shares-and-windows-paths).
+- **Secret argument names:** only an argument that takes text, judged by the end of its name. See [secret arguments](./primitives/tools#secret-arguments).
+- **Search, event bus and store limits:** context `grep` results, inbox messages waiting for their agent, context tool writes and skill files are bounded.
+- **Skill folders and instruction files** are not followed out of their folder.
+
+### SDKs
+
+- **`Tool.skills` and `Evaluation.build_suite`'s `persistence`** take the object, not a handle id, and `stream_handle` is removed.
+- **Host functions** of a workflow step, graph node and side effect receive a JSON object.
+- **Warnings of ish** are written to stderr unless the program sets its own `tracing` subscriber. A close that fails is raised to its caller or reported as such a warning. See [warnings on stderr](./interceptors/observability#warnings-on-stderr).
+- **A loop left early** closes the stream in Python, TypeScript, Go and C#; a loop whose event cannot be decoded raises `decode_failed` and closes it.
+- **`Agent.delete_session`** deletes a stored session.
+
+### Upgrading
+
+- **0.2.0 databases** are copied to `<file>.before-0.2.1` before they are changed, and `ish-server` imports its sessions. See [upgrading from 0.2.0](./migration#021-upgrading).
+
 ### Documentation
 
 - New pages for the `coding` preset, shell and jobs, the output cap, compaction, reasoning and effort, retries and timeouts, events and sessions, HTTP routes and error codes, and the `ish code` section.
