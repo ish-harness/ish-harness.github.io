@@ -38,6 +38,9 @@ Within that rule:
   folder it skips binary files and `.git`, `.hg` and `.svn`. It stops at 20,000 files, 256 MiB or 30 seconds. A file in a
   folder that is larger than what is left of the 256 MiB is left out; a file you name is searched up to the limit. A last
   line in brackets says what was skipped or where it stopped. `case_sensitive` (default true) set to false ignores case.
+- A recursive `glob` pattern (`**`, or one with `/`) stops after 20,000 files and folders or 30 seconds, leaves out
+  `.git`, `.hg` and `.svn` and, when the search starts at `/`, also `/proc`, `/sys` and `/dev`. Its result says what was
+  left out and where it stopped. In a container or an application's sandbox the time limit needs the `timeout` program.
 - `glob` matches by path segment: `*` and `?` stay within one segment, `**` spans any number, `[a-z]` and `[!a]` are
   character classes, and `{a,b}` gives alternatives. `path` names the folder to search; without it, the workspace. A
   pattern may have 1,024 characters, braces nested 8 deep and 256 brace combinations; a larger one is refused.
@@ -47,6 +50,9 @@ Within that rule:
 - On Windows, a path that names a device (`CON`, `NUL`, `COM1`, `LPT1` and the like, with any extension) is refused. So is
   a path to a network share or a device (`\\server\share`, `\\?\`, `\\.\`), before it is opened, unless the run is isolated or the
   workspace is on that share.
+- On Windows, a path relative to the current folder of a drive, such as `C:name`, is refused. Give a full path or a
+  relative one.
+- A tool call's arguments must be a JSON object. Anything else fails with `invalid_argument` and the tool does not run.
 
 `bash` is different. It runs with the operating-system permissions of the user running ish and can read, write and
 delete anything that user can, in a workspace or outside it, isolated or not. ish promises no filesystem containment for

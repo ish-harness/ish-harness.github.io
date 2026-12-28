@@ -175,6 +175,16 @@ everywhere:
 | **Rooted Artifacts** | `write_file`, `read_file`, `check_storage_path`, `storage_directory()` | Writes and reads files confined lexically and via canonical symlink resolution inside the configured `storage_dir`. |
 | **Agent Tools** | `Agent(context=...)` | Passing the object as the agent's `context` member gives the run the Rust-backed context tools (`context_get`, `context_set`, `context_patch`, `context_document_*`, and artifact tools when enabled) and the context prompt block; Rust runs each tool call against the store. |
 
+## Limits
+
+- `grep` takes `context_lines` (default 2, at most 100 on each side) and `max_matches` (default 20, at most 1,000). A
+  result over 4 MiB is refused with a message that says how to narrow the search.
+- The `grep` of the model's `blackboard` and `grep_context` tools returns at most 64 KiB, says when it was cut and gives
+  each context line once.
+- Context tool calls may not make a store hold more than 1,000 keys or 64 MiB.
+- `read_file` refuses a file over 10 MiB.
+- `inspect` keeps to `max_output_chars`.
+
 ## Portability
 
 Store JSON-compatible payloads with `set`. Values cross the C ABI, pass between

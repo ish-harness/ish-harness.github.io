@@ -289,6 +289,22 @@ public final class BigReport {
 
 ## Your own tools
 
-The cap covers ish's own sandbox tools and [MCP tools](../integrations/protocols/mcp). The result of a tool you write
-yourself reaches the model whole, whatever its length. Keep it short, or write the whole of it to a file and return its
-path.
+The rule above, with its full-output file, covers ish's own sandbox tools; [MCP tools](../integrations/protocols/mcp) are
+capped the same way. The result of a function you give the agent (a tool, a host subagent or a workflow) is capped too,
+but the whole text is kept in the run's archive instead of a file:
+
+- A result over **12,000 characters** reaches the model as its first third and its last two thirds of the limit (4,000
+  and 8,000 characters), with a line between them that says how to read the rest.
+- The model reads the rest with the tool `ish_read_context_archive`.
+- `max_tool_result_chars` on the agent changes the limit; `max_result_chars` on a tool changes it for that tool. `0`
+  turns the cut off.
+- Secrets are masked before the cut.
+- A tool of your own named `ish_read_context_archive` takes that name, and then nothing is cut.
+
+```text
+… the first 4,000 characters …
+[… 38000 characters omitted; for the full result call `ish_read_context_archive` with `archive_id` $SOURCE_DATA:ish_context_archive_…, and `char_offset` to start further on]
+… the last 8,000 characters …
+```
+
+The example above runs with the default limit, so it prints the line that says how much was left out.
