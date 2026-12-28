@@ -105,6 +105,7 @@ mode it mounts `read`, `grep` and `glob`.
 | :--- | :--- |
 | `readonly` | Mounts only `read`, `grep` and `glob`. No shell, no `edit`, `write` or `delete`. |
 | `ask` | Interactive sessions ask before `bash`, `write`, `edit` and `delete`. Headless runs have no terminal and refuse `ask`. |
+| `plan` | Interactive and ACP sessions: read-only tools, and the agent presents a plan for approval. |
 | `auto` | Every tool runs without asking. Use a disposable workspace for untrusted tasks. |
 
 `readonly` is the only mode that keeps the agent from changing files. The workspace boundary covers ish's own file

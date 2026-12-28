@@ -51,7 +51,7 @@ variables (`PATH`, `HOME`, `LANG`, `TERM` and toolchain variables; no proxy vari
 
 ## Network
 
-The `ish` process opens no connection except to the model. The shell can reach whatever the host allows; the `coding`
+ish itself opens no connection except to the model and to the MCP servers that your settings files name. The shell can reach whatever the host allows; the `coding`
 prompt asks the model not to download upstream sources or answers for the task, but ish cannot enforce that, and the
 [settings record](./headless-and-ci#settings-record) says so.
 
