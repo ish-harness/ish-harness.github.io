@@ -960,7 +960,7 @@ These changes can break code, settings or a deployment that worked with 0.2.0. E
 | `Model.generate` with a chunk function ends with an error when the stream breaks after some text; it used to start again and repeat the text. | Call it again and drop the text you already have. |
 | A Chat Completions reply that ends with `[DONE]`, no finish reason and a cut-off tool call is retried, and the call never runs. | Nothing. |
 | The token counts of `Model.generate` include billed attempts that failed. | Expect higher counts after a retry. |
-| A temperature other than 1 is not sent to an Anthropic model that accepts only 1 (warning `temperature_dropped`). | Remove the setting. |
+| A temperature other than 1 is not sent to Claude Opus 4.7 and later, or to a Claude name ish does not know: they accept only 1 (warning `temperature_dropped`). Claude 4.5 and 4.6 accept another value only without thinking; with an effort set as well, both are sent and the provider's error is returned. 0.2.0 sent a temperature to every Anthropic model. | Remove the setting, or leave out the effort on Claude 4.5 and 4.6. |
 | The details of `UnclassifiedError` are typed (`UnclassifiedDetails`) instead of a map. | Read `input_tokens` and `output_tokens`, set when a failed `model.decide` was billed. |
 
 See [retries and timeouts](./integrations/retries-and-timeouts) and
@@ -1029,7 +1029,7 @@ See [choose the database file](./persistence/sqlite-wal#choose-the-database-file
 | `readOnlyHint` counts only for servers the host configured, not for those an HTTP client names. | Expect a question for each such tool in mode `ask`; it is not offered in `readonly`. |
 | An "always" decision about an MCP tool belongs to that tool of that server. Decisions saved by 0.2.0 no longer apply. | Answer once more. |
 | The values of a session server's `env` and `headers` are not saved. Loading a session without them is `invalid_request`. | Pass `mcp_servers` again when you load the session. |
-| 0.2.1 erases such values from a session database of 0.2.0 when it first opens it. This needs free disk space of about twice the size of the database. | Stop every 0.2.0 process first, and start one 0.2.1 process alone. |
+| A session database does not keep what looks like a credential in a server's `url` or `args`: the parts left out are replaced or dropped. | Put credentials in `env` and `headers`; the rest of a `url` and of `args` is saved as given. |
 
 See [MCP](./integrations/protocols/mcp).
 
@@ -1074,29 +1074,12 @@ See [the control plane](./integrations/control-plane).
 
 ### Further changes in 0.2.1 \{#021-further}
 
+These changes are not in the tables above. Methods are named as in Python and Rust; TypeScript and Java write
+`prepare_side_effect` as `prepareSideEffect`, and Go and C# as `PrepareSideEffect`.
+
+#### Agents, tools and runs
+
 - **A tool cannot be bound to an object by its handle id.** No SDK gives the id out, so `operation=` with `base_payload={"handle": ...}` cannot be filled in by hand. Write a function tool that calls the object's method. Go: `ish.Tool{Name: "recall", Description: "Search memory.", Parameters: "query: string", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) { return memory.Search(args["query"].(string)) }}`. Java: `new Tool("recall", "Search memory.", "query: string", (args, cancel) -> memory.search(args.get("query").asText()))`.
-- **A pause approved with `POST /api/approvals/{id}/resolve` can now be resumed, once.** In 0.2.0 the approved run could not be resumed. A rejected pause still cannot be. Saving a snapshot over one that was already approved or rejected now fails.
-- **`ish-server` approvals and side effects:** `POST /api/approvals/{id}/resolve` answers 409 when the approved run is being resumed, was already resumed, or must be reconciled first (0.2.0 answered 200). It and `POST /api/side-effects/{id}/reconcile` answer 500 when the database fails (0.2.0 answered 404 and 409). Error bodies carry `error`. The change and its audit entry are saved together, so a refused request leaves no audit entry.
-- **A side effect's result is tied to the worker that ran it.** When `Persistence.prepare_side_effect` tells the caller to execute a `status_lookup` side effect, it also answers `claim_token`. Pass it to `finish_side_effect`: the result is refused once another worker has the claim. A `finish_side_effect` without it is checked against the claim of its `Persistence` object, so it cannot tell apart two workers that share the object. `SideEffect.execute` passes the token itself.
-- Each failed tool call appears in the run's trace as a span of its own that says it failed. In 0.2.0 it was not filed under the run's trace.
-- **Links in a folder of skills stay in it.** `Skills.add_search_path` and `skill_paths` do not load a skill folder or `SKILL.md` that a link takes outside the search path, and a workspace's skill folders may link
-  anywhere in that workspace, not out of it (0.2.0 followed every link). `add_search_path` names what it left out, and why, in `diagnostics`. A run or a session turn whose `skill_paths` or workspace skills leave one out
-  carries the warning `skill_not_loaded` with the path and the reason, as does a `skill_paths` entry that is not a folder or cannot be read (0.2.0 said nothing). `ish-server`, which follows no link in its workspace, warns at start of each
-  link that leads out of it to a skill.
-- **`SecretMasker.register_capability` refuses an empty `allowed_targets` or `allowed_argument_paths`** with `invalid_argument`; leave the member out to allow any. A value that is not a list of strings, and a
-  `secret`, `provenance`, `calling_principal` or `ttl_secs` of the wrong type (`register` too), is `invalid_type`. 0.2.0 dropped such a value and read an empty list as "any", which could lift the restriction.
-- **An event bus limits the inbox messages that wait for their agent.** It keeps its last 10,000 events for `history` and the inboxes (0.2.0 kept every event), and a message an agent has not read stays in its inbox until it is read. One inbox
-  holds at most 1,000 waiting messages and 10 MiB of payloads (the default limits of a mailbox), and all the inboxes of a bus together at most 10,000 messages and 64 MiB. A publish over a limit (`publish`,
-  `publish_batch`, the `send_message` and `publish_event` tools) fails with the error of a full mailbox (`Queue capacity reached`), and nothing is kept or delivered; a batch is published whole or not at all.
-  A message stops waiting when it is handed to its agent: `inbox` returns it (unread only, `check_inbox`; every message; or those since a time, only the ones returned), `poll` takes it from a subscription whose pattern
-  is exactly `inbox.<agent>`, or `callback_plan` is asked for that topic while a callback is registered for exactly that pattern. Wider patterns (`*`, `inbox.*`), `history`, and messages still in a subscription's buffer
-  or dropped by a lagging one hand over nothing. A message handed over and not read stays unread; of those older than the events the bus keeps, the oldest are dropped when an inbox holds more than 1,000 or 10 MiB of them,
-  or the bus more than 10,000 or 64 MiB. 0.2.0 had no limit. In the Rust crate `ish_storage`, `EventBus::publish`, `publish_event`, `publish_batch` and `publish_batch_with_source` return a `Result`, and `subscribe` and
-  `subscribe_with_id` return a `Subscription` (`recv`, `try_recv`) instead of a `tokio` receiver.
-- A durable mailbox keeps its tenant's backlog count right while messages are sent, removed and the mailbox is opened at the same time. 0.2.0 could count too little and let a tenant pass its byte limit.
-  `max_tenant_backlog_bytes` counts the tenant's mailboxes that this process has open, with the rows of all processes in them; a mailbox that only another
-  process has open is not counted. Beside its database (and SQLite's `-wal` and `-shm` files) a durable mailbox with a `tenant_id` now has
-  `<file>.send-lock`, with the database's access rights.
 - **A tool without a function.** A `Tool` built with no function (`None`, `undefined`, `null`, `nil`, or a builder that sets none) is the same in every SDK: a `Tool` with an `operation` and no function is run by
   Rust (in Python, TypeScript, Java and C# it was reported as a host function, so the operation was not run). Rust refuses a tool or workflow with
   neither a function nor an operation before the model is asked (`no callback registered for tool 'x'`), a `Subagent` without a function, and a
@@ -1104,18 +1087,36 @@ See [the control plane](./integrations/control-plane).
   function.
 - **A cancelled run waits for its file calls.** The built-in file tools stop at their next safe point and the run ends only then (within 10 s, as for a tool that changes state), so nothing is still at work in the workspace once the result is returned; a change that was already made is reported as the call's result. A `bash` call is ended by its job supervisor, as before.
 - **A provider failure of `model.generate` is `model_failure`**, as in `agent.run`, with `kind`, `message` and `retry_after_seconds` in its details; a call that ran out its `timeout` is one of these. In 0.2.0 it was `unclassified_error`.
-- **`AcpServer` is removed**; `Agent.serve_acp()` runs the ACP server on stdin/stdout, `Agent.serve_http(options)` serves the session API over HTTP, and `Agent.start_session` / `Agent.load_session` return
-  an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 54 to 57 (`AgentSession`, `AgentHttpServer`,
-  `SessionEventStream` and `SandboxBackend` added, `AcpServer` removed).
-- **Session subagents:** a subagent's finished run is one `subagent` event of its session (`SubagentEnded`: `tool_call_id`, `name`, `task`, `content`,
-  `stop_reason`, and `compactions` when its conversation was compacted); what it did is told by the events under its tool call, not repeated. An agent
-  stream's `subagent` event keeps `history` and `events` (`StreamSubagent`).
-- **Session prompts** are `PromptPart`s, both ways (`type`, and `text`, `media_type`, `data`, `uri`, `name`, `description`, `mime_type`, `blob`
-  where the kind has them): `prompt_parts`, `enqueue` and `update_queued` take them, and `turn_start`, `queue_changed`,
-  `checkpoint_restored`, `queue`, `update_queued` and `restore_checkpoint` tell them, so what a session tells can be sent back as it is. The
-  kinds are `text`, `image`, `resource_link` and `resource`; another kind (`reasoning` too) and a member a kind does not have are refused with
-  `invalid_request`. `ContentPart` is the type of model messages. New text with an image, in Python:
-  `session.prompt_parts([{"type": "text", "text": "What is this?"}, {"type": "image", "media_type": "image/png", "data": png_base64}])`.
+- **A `Model` sends what its constructor was given** in Rust, Python and C#: `messages`, `tools`, `timeout` and `model_config` were ignored. `model_config` beside `model` is now refused with `invalid_argument`, and a call's own option replaces the constructor's.
+- **A member of a run that cannot be read:** a `data_plane_policy`, `known_secrets` or `max_total_tokens` of the wrong type, and every other plainly read member of a run, a fleet's job
+  or an async job, is refused with `invalid_argument` and its name before any model call (`max_total_tokens must be a non-negative integer`). 0.2.0 dropped it
+  silently, so the run went on without its data policy, its secrets or its token limit.
+- **A schema no reply can be checked against is refused.** A structured-output schema that follows more than 64 `$ref`, `allOf`, `anyOf` and `oneOf` in a row without a step into the value is refused when it is given: no reply could be
+  checked against it.
+- **Warnings of ish on stderr:** what ish could not do and nobody was waiting for (an approval webhook that was not sent, a failed OTel
+  export, a rejected MCP tool, a handle whose release failed) is written to stderr as one line, `ish: warning: ...`, with secrets hidden,
+  unless the program sets its own `tracing` subscriber, which then gets it. 0.2.0 said nothing without a subscriber.
+- **Links in a folder of skills stay in it.** `Skills.add_search_path` and `skill_paths` do not load a skill folder or `SKILL.md` that a link takes outside the search path, and a workspace's skill folders may link
+  anywhere in that workspace, not out of it (0.2.0 followed every link). `add_search_path` names what it left out, and why, in `diagnostics`. A run or a session turn whose `skill_paths` or workspace skills leave one out
+  carries the warning `skill_not_loaded` with the path and the reason, as does a `skill_paths` entry that is not a folder or cannot be read (0.2.0 said nothing). `ish-server`, which follows no link in its workspace, warns at start of each
+  link that leads out of it to a skill. A `SKILL.md` over 256 KiB is not loaded.
+- **Instruction files stay in the workspace.** `ish code` and `preset: "coding"` read `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` only when each is a regular file in that workspace folder once every link is
+  resolved, and take its first 256 KiB at most (0.2.0 followed any link and read the whole file). A link within the folder, such as `AGENTS.md` to `CLAUDE.md`, works as before. The warnings `instructions_not_loaded` and
+  `instructions_cut` name a file that is left out or cut.
+- **`AgentsMd` reads a file of its own.** It reads only a regular file, at most 1 MiB of it, and leaves a file it did not read whole as it is. For a file named from the current folder (without `..`) a link that leads out of that
+  folder is not followed (0.2.0 read and wrote whatever the name led to). `append_pitfall` raises when `AGENTS.md` cannot be read as UTF-8 text or cannot be written; it ignored the failure, and replaced a file it could not read.
+- **`SecretMasker.register_capability` refuses an empty `allowed_targets` or `allowed_argument_paths`** with `invalid_argument`; leave the member out to allow any. A value that is not a list of strings, and a
+  `secret`, `provenance`, `calling_principal` or `ttl_secs` of the wrong type (`register` too), is `invalid_type`. 0.2.0 dropped such a value and read an empty list as "any", which could lift the restriction.
+- A tool argument takes a secret by its name only when it takes text and the name ends in a word for one (`password`, `api_key`, `ssh_key`, `access_token`, `cookie`, `auth_header`). In a path such as `auth.value` the last part decides. In 0.2.0 any part with such a word marked it.
+- A grep of the shared context returns at most 100 lines on each side of a match and 1,000 matches; a tool call that asks for more is refused by its schema.
+- `Context.read_file` of an artifact over 10 MiB is an error.
+- A context tool call that would make the store hold more than 1,000 keys or 64 MiB is refused.
+- `eval_code`: `sorted`, `min` and `max` of lists that do not compare answer with a `TypeError` instead of ending the host process, and the arguments of one call together are held to the size limit of a value.
+- Each failed tool call appears in the run's trace as a span of its own that says it failed. In 0.2.0 it was not filed under the run's trace.
+- A tool failure no longer ends the run because its text holds `FATAL:`, `ApprovalRequired`, `SecurityPolicyError` or another such word.
+
+#### Sessions and streams
+
 - **Streams:** `StreamEvent.attempt` on token and reasoning chunks (1 for the first attempt); the new `stream_retry` event (a model reply asked again) carries the new
   attempt's number, counted from 1, so the first retry is 2. Closing or dropping the `AgentStream` of an agent run cancels the run (that of a session turn, from `AgentSession.prompt` or `prompt_parts`, cancels nothing: `cancel()` or closing the session does), and `result()` on a closed stream raises
   `stream_closed`. In every SDK a pull that fails (the stream itself, not the run) surfaces its error once and closes the stream; a run that fails
@@ -1123,69 +1124,36 @@ See [the control plane](./integrations/control-plane).
   `iter.Seq2[event, error]` (`for event, err := range stream.Events()`): a pull error comes once, with the zero event, and ends the loop.
   Generated tool-call ids are `call_` and 24 hex digits, unique in the run. A blocking pull made while an earlier pull of the same stream still waits for the same event
   loop thread is refused in every SDK with `invalid_argument` ("await that pull first"), TypeScript's `next()` included.
-- **`temperature` and Anthropic models:** models from Claude Opus 4.7 on, and a Claude name ish does not know, accept only temperature 1, so another value is not
-  sent and the result carries the warning `temperature_dropped`. Claude 4.5 and 4.6 accept another value only without thinking: with an effort set as well, both
-  are sent and the provider's error is returned, so set the temperature to 1 or leave one of the two out. 0.2.0 sent the temperature (0.7 when none was set) to every Anthropic model.
-- Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
-  a command) changed while it was being edited, and writes nothing.
-- The user's settings file is used only when nobody but the user and the system's administrator can change it, since it can start programs. On Unix it may be written by
-  its group only when that is the user's private group (named after the user, their primary group, with nobody else in it) and no access list adds others; on macOS an
-  access list that lets others write is refused too. On Windows its owner and access list are checked. Where this cannot be told, the file is refused.
-- Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
-  be put in one does not start.
-- A login or logout that the system's credential store did not answer stays pending: a later change of the same key waits for it and fails, saying so, until the
-  store has answered, so a late answer cannot bring back a key that was removed.
-- **`readOnlyHint` is believed only for MCP servers the host configured** (the SDK's and ACP's sessions). The tools of a server that a client of
-  the HTTP API put in `mcp_servers` (`POST /api/sessions` and `.../load`) all count as tools that change things: they are asked about in `ask`
-  mode and are not offered in `readonly` mode, whatever the server says about them. Before, any server's hint was believed. A session imported
-  from 0.2.0 has no such servers.
-- **A session's "always" decision about an MCP tool is about that tool of that server.** It is kept under the server (name, transport, command
-  and arguments or URL) and the tool's own name, not under the offered `mcp__<server>__<tool>` name, so after a load with other servers a
-  different server's tool of the same name does not inherit it. 0.2.0 saved no such decisions.
-- **The values of a session MCP server's environment variables and headers are not saved.** The session database keeps their names only. A
-  server `url` is saved without its user information, query, fragment and any segment of its path that looks like a key (`ish-not-saved` stands in
-  their place), and a credential in a server's `args` (the value of a flag or name that says it is one, also inside one argument as in `--header=Authorization: Bearer …`, or what looks like a key, behind any name) is left out the
-  same way. Such a session is loaded with its `mcp_servers` like one with `env` or `headers`. Put credentials in `env` and `headers`: the rest of a
-  `url` and of `args` is saved as given. Start the first 0.2.1 process while no other process uses the database. Load a
-  saved session whose servers have `env` or `headers` with its `mcp_servers` (`Agent.load_session(id, mcp_servers=...)`, ACP `session/load`,
-  `POST /api/sessions/{id}/load`); without them the load fails with `invalid_request` and a message that names each server and the variables and
-  headers it needs. 0.2.0 saved no sessions of this kind. Only a session database written by a build of 0.2.1 before its release can hold such values: before they are
-  erased, an untouched copy of the database is kept beside it (`sessions.db.before-0.2.1`, never written again; without it nothing is erased and the database does not
-  open). The values are then erased from the database's files and are not used. **The copy still holds them**: once you have checked that you have the credentials
-  elsewhere and the upgrade is good, remove the copy yourself.
-- **A member of a run that cannot be read:** a `data_plane_policy`, `known_secrets` or `max_total_tokens` of the wrong type, and every other plainly read member of a run, a fleet's job
-  or an async job, is refused with `invalid_argument` and its name before any model call (`max_total_tokens must be a non-negative integer`). 0.2.0 dropped it
-  silently, so the run went on without its data policy, its secrets or its token limit.
-- **Warnings of ish on stderr:** what ish could not do and nobody was waiting for (an approval webhook that was not sent, a failed OTel
-  export, a rejected MCP tool, a handle whose release failed) is written to stderr as one line, `ish: warning: ...`, with secrets hidden,
-  unless the program sets its own `tracing` subscriber, which then gets it. 0.2.0 said nothing without a subscriber.
-- **An option a method does not declare** (`agent.run("x", bogus=True)`) raises `IshError` with code `state_unexpected` in Python (was `TypeError`), as in TypeScript.
-- **A member no one declares** (`A2aRouter(max_mesages=5)`, `Agent(modle="x")`, `new ish.Agent({ modle: "x" })`, an unknown key of a request or of a rule) is refused with `state_unexpected`, `option <name> is unknown`, in Python and TypeScript alike; Rust refuses it, before anything else of the call. 0.2.0 and earlier builds of 0.2.1 ignored some of these silently, and a rule or policy with an unknown member was `invalid_argument`.
-- **A data type given a member it does not have** is refused by Rust (Python raised `TypeError`). `ModelConfig` is refused where it is made, in Python and TypeScript alike (`types.ModelConfig(modle=1)`, `new ish.ModelConfig({ modle: 1 })`): `invalid_argument`, `unknown option 'modle'; options are [...]`. Every other Python data type is refused when the value is sent, also in what a handler answers: `state_unexpected`, `option modle is unknown`.
-- **Only the declaration makes a function asynchronous** in Python: `async def`, `AsyncTool` or `AsyncSubagent`. An `is_async` attribute set on a function is ignored.
-- **A `Model` sends what its constructor was given** in Rust, Python and C#: `messages`, `tools`, `timeout` and `model_config` were ignored. `model_config` beside `model` is now refused with `invalid_argument`, and a call's own option replaces the constructor's.
-- **Text is sent as it is.** In TypeScript, Go, C# and Rust, a text or a member name such as `"\0ish:NaN\0"` was rewritten on the way to Rust; it no longer is.
-- **A property of a handle** (`warnings()`, `close_warnings()`, `id()`) is read in Python and TypeScript from the answer Rust keeps, as in the other SDKs: each read is a new value, and a change to a list read before is not seen by the next read.
-- **TypeScript callbacks** of `on_event`, `on_lifecycle`, a model handler and a storage connector get their request as its declared type, as in the other SDKs: a member Rust sent as null and the type calls optional is `undefined` (`chunk` of a lifecycle request was `null`).
-- **Instruction files stay in the workspace.** `ish code` and `preset: "coding"` read `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` only when each is a regular file in that workspace folder once every link is
-  resolved, and take its first 256 KiB at most (0.2.0 followed any link and read the whole file). A link within the folder, such as `AGENTS.md` to `CLAUDE.md`, works as before. The warnings `instructions_not_loaded` and
-  `instructions_cut` name a file that is left out or cut.
-- **A schema no reply can be checked against is refused.** A structured-output schema that follows more than 64 `$ref`, `allOf`, `anyOf` and `oneOf` in a row without a step into the value is refused when it is given: no reply could be
-  checked against it.
-- **`AgentsMd` reads a file of its own.** It reads only a regular file, at most 1 MiB of it, and leaves a file it did not read whole as it is. For a file named from the current folder (without `..`) a link that leads out of that
-  folder is not followed (0.2.0 read and wrote whatever the name led to). A `SKILL.md` over 256 KiB is not loaded.
-- **Permission rules apply to the built-in tools under their 0.2.1 names.** `Permissions.check_tool_call` and `check_file_tool` map `read`, `ls`,
+- **Session prompts** are `PromptPart`s, both ways (`type`, and `text`, `media_type`, `data`, `uri`, `name`, `description`, `mime_type`, `blob`
+  where the kind has them): `prompt_parts`, `enqueue` and `update_queued` take them, and `turn_start`, `queue_changed`,
+  `checkpoint_restored`, `queue`, `update_queued` and `restore_checkpoint` tell them, so what a session tells can be sent back as it is. The
+  kinds are `text`, `image`, `resource_link` and `resource`; another kind (`reasoning` too) and a member a kind does not have are refused with
+  `invalid_request`. `ContentPart` is the type of model messages. New text with an image, in Python:
+  `session.prompt_parts([{"type": "text", "text": "What is this?"}, {"type": "image", "media_type": "image/png", "data": png_base64}])`.
+- **Session subagents:** a subagent's finished run is one `subagent` event of its session (`SubagentEnded`: `tool_call_id`, `name`, `task`, `content`,
+  `stop_reason`, and `compactions` when its conversation was compacted); what it did is told by the events under its tool call, not repeated. An agent
+  stream's `subagent` event keeps `history` and `events` (`StreamSubagent`).
+- **A session whose folder is gone is loaded with another `cwd`.** `load_session(id, cwd=...)` (over HTTP the member `cwd` of `POST /api/sessions/{id}/load`, over ACP the `cwd` every `session/load` names) is checked as the one of
+  `start_session` and saved with the session; a refused load changes nothing. A session that is live moves too: its next turns work there, its MCP servers start again there, and the other handles to it see the move.
+  Without `cwd` the saved folder is used. A session imported from 0.2.0 has none: it works in the folder of the host that loads it.
+
+#### Permissions, files, shells and the sandbox
+
+- **Built-in tool names.** Rules apply to the built-in tools under their 0.2.1 names. `Permissions.check_tool_call` and `check_file_tool` map `read`, `ls`,
   `glob` and `grep` to the operation `read`, `write`, `edit` and `delete` to `write`, and `bash` and `eval_code` to `execute`, so a deny rule for one of these
   operations now stops the renamed tools. The 0.2.0 names (`read_file`, `write_file`, `edit_file`, `execute`) are no longer built-in tools. `check_tool_call`
   checks every other tool name as an operation of that name: a rule for that name or for `*` decides it, else the default mode, so with the default mode
   `deny` a tool of your own needs a rule that allows it (0.2.0 allowed it without looking at the rules). `check_file_tool` always returns the same
   decision (0.2.0 returned none for a tool that is not built in). A `path`, `command`, `code` or `pattern` that the call is judged by and that is not a
   string fails `check_tool_call` (0.2.0 read it as absent); what an argument the tool is not judged by holds does not matter.
-- **A `Persistence` or approval resume call refuses a value of the wrong type** with `invalid_type` and writes nothing; `None` or `null` still means not given.
-  In 0.2.0 the value was replaced by the default: `save_message` stored an empty message for a `content` that is not a string, filed one under an empty id
-  for such a `session_id`, `path` of `Persistence` gave a store in memory, and a resume dropped an `expected_revision` that is not an integer.
-- **`fetch_page` refuses a `timeout_seconds`** that is zero, negative, not a number or too large to be a length of time with `invalid_argument`. In 0.2.0 a
-  value of about 1.8e19 or more made the call panic, and the other refusals were `unclassified_error`.
+- A deny rule with `*` matches a command or path that holds a `*` at that place: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Before, such a text passed the rule.
+- `grep`, `glob` and `ls` of the workspace folder are refused by a deny rule with an absolute path only when the rule can match something in the workspace. Before, any deny rule, `/etc/**` too, refused them.
+- A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written.
+- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing.
+- **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
+- A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
+- Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
+  a command) changed while it was being edited, and writes nothing.
 - **`Sandbox.execute` leaves nothing running behind a closed sandbox.** Its command runs under the job supervisor, as `Sandbox.bash`'s does. It returns when the
   command ends; before, a background process that kept the output open held the call until its timeout. `Sandbox.close()` ends what a command left running (a
   process in a session of its own too, and on Windows), names what it could not end in `close_warnings()`, and ends a command that still runs, whose call then
@@ -1194,10 +1162,57 @@ See [the control plane](./integrations/control-plane).
   ended. On macOS, and on a Linux without pidfds, a process is signalled by its number after a look that it is still the same one, with a short window between
   the two. A process ish did not start, such as one a daemon starts for a command, is never signalled.
   On Windows `execute` now needs the job supervisor and fails where that cannot start.
-- **Stores of 0.2.0 are converted when 0.2.1 opens them**, and 0.2.0 cannot use them afterwards: upgrade every instance that shares a store together. A copy of the store as it was is kept beside it first
-  (see [Upgrading from 0.2.0](#021-upgrading)). Stored session messages
-  keep text, images and reasoning. In Rust, `save_session_message`, `RunnerSessionMessage.content` and `SessionMessageRow` hold `MessagePart` values.
-- **A loaded session takes the agent definition's option values**, except the options the client set with `set_config`. A session imported from 0.2.0 takes the definition's values.
+- Shells that ish starts (the `bash` tool, hooks, sandboxes) get a character set in which `bash` reads a line as ish checked it: the user's when it is UTF-8 or `C`, else `LC_CTYPE=C`. The other language settings stay.
+- **`fetch_page` refuses a `timeout_seconds`** that is zero, negative, not a number or too large to be a length of time with `invalid_argument`. In 0.2.0 a
+  value of about 1.8e19 or more made the call panic, and the other refusals were `unclassified_error`.
+- Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
+  be put in one does not start.
+
+#### Persistence, approvals, events and jobs
+
+- **A pause approved with `POST /api/approvals/{id}/resolve` can now be resumed, once.** In 0.2.0 the approved run could not be resumed. A rejected pause still cannot be. Saving a snapshot over one that was already approved or rejected now fails.
+- **A side effect's result is tied to the worker that ran it.** When `Persistence.prepare_side_effect` tells the caller to execute a `status_lookup` side effect, it also answers `claim_token`. Pass it to `finish_side_effect`: the result is refused once another worker has the claim. A `finish_side_effect` without it is checked against the claim of its `Persistence` object, so it cannot tell apart two workers that share the object. `SideEffect.execute` passes the token itself.
+- **A `Persistence` or approval resume call refuses a value of the wrong type** with `invalid_type` and writes nothing; `None` or `null` still means not given.
+  In 0.2.0 the value was replaced by the default: `save_message` stored an empty message for a `content` that is not a string, filed one under an empty id
+  for such a `session_id`, `path` of `Persistence` gave a store in memory, and a resume dropped an `expected_revision` that is not an integer.
+- With a host storage connector, a save of an approval snapshot that crosses a resume of it is refused, or the resume is.
+- An approval snapshot whose `data_handles` cannot be read is refused when it is resumed.
+- A store of async jobs in memory keeps the latest 1,000 jobs that ended, and every running one.
+- **An event bus limits the inbox messages that wait for their agent.** It keeps its last 10,000 events for `history` and the inboxes (0.2.0 kept every event), and a message an agent has not read stays in its inbox until it is read. One inbox
+  holds at most 1,000 waiting messages and 10 MiB of payloads (the default limits of a mailbox), and all the inboxes of a bus together at most 10,000 messages and 64 MiB. A publish over a limit (`publish`,
+  `publish_batch`, the `send_message` and `publish_event` tools) fails with the error of a full mailbox (`Queue capacity reached`), and nothing is kept or delivered; a batch is published whole or not at all.
+  A message stops waiting when it is handed to its agent: `inbox` returns it (unread only, `check_inbox`; every message; or those since a time, only the ones returned), `poll` takes it from a subscription whose pattern
+  is exactly `inbox.<agent>`, or `callback_plan` is asked for that topic while a callback is registered for exactly that pattern. Wider patterns (`*`, `inbox.*`), `history`, and messages still in a subscription's buffer
+  or dropped by a lagging one hand over nothing. A message handed over and not read stays unread; of those older than the events the bus keeps, the oldest are dropped when an inbox holds more than 1,000 or 10 MiB of them,
+  or the bus more than 10,000 or 64 MiB. 0.2.0 had no limit.
+- A durable mailbox keeps its tenant's backlog count right while messages are sent, removed and the mailbox is opened at the same time. 0.2.0 could count too little and let a tenant pass its byte limit.
+  `max_tenant_backlog_bytes` counts the tenant's mailboxes that this process has open, with the rows of all processes in them; a mailbox that only another
+  process has open is not counted. Beside its database (and SQLite's `-wal` and `-shm` files) a durable mailbox with a `tenant_id` now has
+  `<file>.send-lock`, with the database's access rights.
+
+#### Errors and values, by language
+
+- **A member no one declares** (`A2aRouter(max_mesages=5)`, `Agent(modle="x")`, `new ish.Agent({ modle: "x" })`, an option a
+  method does not have, as in `agent.run("x", bogus=True)`, an unknown key of a request or of a rule, or an unknown member of a data type)
+  is refused by Rust before anything else of the call, with `state_unexpected` and `option <name> is unknown`, in Python and
+  TypeScript alike. Python raised `TypeError` for some of these, others were ignored, and a rule or policy with an unknown member was
+  `invalid_argument`. An unknown member of `ModelConfig` is `invalid_argument` (see [upgrading](#021-upgrading)).
+- A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped (Python dropped it only at construction, TypeScript only for an error it had received; the others sent it on). An error whose message cannot be read keeps its details.
+- An error a handler raises without a message is named by its class in every SDK; Java sent an empty message, and so did Python, TypeScript, Go and Rust.
+- The `host_callback_failed` error of a tool failure reported without a `code` no longer carries the report's `details`.
+- **Only the declaration makes a function asynchronous** in Python: `async def`, `AsyncTool` or `AsyncSubagent`. An `is_async` attribute set on a function is ignored.
+- **Text is sent as it is.** In TypeScript, Go, C# and Rust, a text or a member name such as `"\0ish:NaN\0"` was rewritten on the way to Rust; it no longer is.
+- **A property of a handle** (`warnings()`, `close_warnings()`, `id()`) is read in Python and TypeScript from the answer Rust keeps, as in the other SDKs: each read is a new value, and a change to a list read before is not seen by the next read.
+- **TypeScript callbacks** of `on_event`, `on_lifecycle`, a model handler and a storage connector get their request as its declared type, as in the other SDKs: a member Rust sent as null and the type calls optional is `undefined` (`chunk` of a lifecycle request was `null`).
+- A text with a lone surrogate is refused with the same message in Python, TypeScript, C# and Java, in a request and in what a handler answers; the message no longer gives a position. A handler's error whose message holds one is reported with U+FFFD in its place (the call could go unanswered).
+- Debug text of a C# or Java value no longer hides an error of the SDK's native library: only what the serializer itself cannot write, and what Rust refuses, is shown as the placeholder.
+
+#### Servers and `ish code`
+
+- **`ish-server` approvals and side effects:** `POST /api/approvals/{id}/resolve` answers 409 when the approved run is being resumed, was already resumed, or must be reconciled first (0.2.0 answered 200). It and `POST /api/side-effects/{id}/reconcile` answer 500 when the database fails (0.2.0 answered 404 and 409). Error bodies carry `error`. The change and its audit entry are saved together, so a refused request leaves no audit entry.
+- `/stream` of the agent server answers 405 with `Allow: GET, POST` to any other method; it ran the agent for `PUT` or `DELETE`, and answered `HEAD` with 404.
+- A login or logout that the system's credential store did not answer stays pending: a later change of the same key waits for it and fails, saying so, until the
+  store has answered, so a late answer cannot bring back a key that was removed.
 - **The interactive session of `ish code`** is a client of a stored session, like an editor over ACP:
   - The conversation is stored (`sessions.db`, in `--config-dir` when it is given) and `ish code --resume ID` goes on with it; before, it ended with the process. Delete it with `session/delete` over ACP.
   - `/clear` starts a new session and leaves the old one stored; before, the messages were gone.
@@ -1207,32 +1222,6 @@ See [the control plane](./integrations/control-plane).
   - A command refuses words after it that it does not take (`/status now`); before, they were ignored. `/clear`, `/help` and `/history` still ignore them.
   - Each turn starts with a new context store and `--planner` plan, so `/context` shows what a turn starts with.
   - The log of a background job is in ish's temporary folder for jobs, not beside the `--db` database.
-- **A session whose folder is gone is loaded with another `cwd`.** `load_session(id, cwd=...)` (over HTTP the member `cwd` of `POST /api/sessions/{id}/load`, over ACP the `cwd` every `session/load` names) is checked as the one of
-  `start_session` and saved with the session; a refused load changes nothing. A session that is live moves too: its next turns work there, its MCP servers start again there, and the other handles to it see the move.
-  Without `cwd` the saved folder is used. A session imported from 0.2.0 has none: it works in the folder of the host that loads it.
-- A grep of the shared context returns at most 100 lines on each side of a match and 1,000 matches; a tool call that asks for more is refused by its schema.
-- A deny rule with `*` matches a command or path that holds a `*` at that place: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Before, such a text passed the rule.
-- `grep`, `glob` and `ls` of the workspace folder are refused by a deny rule with an absolute path only when the rule can match something in the workspace. Before, any deny rule, `/etc/**` too, refused them.
-- Shells that ish starts (the `bash` tool, hooks, sandboxes) get a character set in which `bash` reads a line as ish checked it: the user's when it is UTF-8 or `C`, else `LC_CTYPE=C`. The other language settings stay.
-- `eval_code`: `sorted`, `min` and `max` of lists that do not compare answer with a `TypeError` instead of ending the host process, and the arguments of one call together are held to the size limit of a value.
-- With a host storage connector, a save of an approval snapshot that crosses a resume of it is refused, or the resume is.
-- A store of async jobs in memory keeps the latest 1,000 jobs that ended, and every running one.
-- An approval snapshot whose `data_handles` cannot be read is refused when it is resumed.
-- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing.
-- A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written.
-- **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
-- A tool argument takes a secret by its name only when it takes text and the name ends in a word for one (`password`, `api_key`, `ssh_key`, `access_token`, `cookie`, `auth_header`). In a path such as `auth.value` the last part decides. In 0.2.0 any part with such a word marked it.
-- A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
-- `AgentsMd.append_pitfall` raises when `AGENTS.md` cannot be read as UTF-8 text or cannot be written; it ignored the failure, and replaced a file it could not read.
-- A tool failure no longer ends the run because its text holds `FATAL:`, `ApprovalRequired`, `SecurityPolicyError` or another such word. A Rust `ToolBackend` returns `ToolCallError::Fatal` from `call_classified` instead, and `HostSubagentInvoker::invoke` returns `Result<String, ToolCallError>`.
-- `/stream` of the agent server answers 405 with `Allow: GET, POST` to any other method; it ran the agent for `PUT` or `DELETE`, and answered `HEAD` with 404.
-- The `host_callback_failed` error of a tool failure reported without a `code` no longer carries the report's `details`.
-- `Context.read_file` of an artifact over 10 MiB is an error.
-- A context tool call that would make the store hold more than 1,000 keys or 64 MiB is refused.
-- A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped (Python dropped it only at construction, TypeScript only for an error it had received; the others sent it on). An error whose message cannot be read keeps its details.
-- An error a handler raises without a message is named by its class in every SDK; Java sent an empty message, and so did Python, TypeScript, Go and Rust.
-- A text with a lone surrogate is refused with the same message in Python, TypeScript, C# and Java, in a request and in what a handler answers; the message no longer gives a position. A handler's error whose message holds one is reported with U+FFFD in its place (the call could go unanswered).
-- Debug text of a C# or Java value no longer hides an error of the SDK's native library: only what the serializer itself cannot write, and what Rust refuses, is shown as the placeholder.
 
 ### `ish-code` is now `ish code`
 
