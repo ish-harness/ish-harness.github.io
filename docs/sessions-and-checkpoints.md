@@ -26,7 +26,7 @@ and inspect their file changes before restoring files, conversation or both. Res
 with edits made by the user or another session. Check the result for unavailable or unattributed
 changes. The CLI's `/undo` uses the same session checkpoint mechanism, including after a restart.
 Old Git references under `refs/ish/undo/` are not used or removed by 0.2.1. A folder without Git
-with more than 20,000 folders or files, or whose folders take more than 10 seconds to list, is not
+with more than 20,000 folders, or whose folders take more than 10 seconds to list, is not
 watched across commands.
 
 ## MCP servers

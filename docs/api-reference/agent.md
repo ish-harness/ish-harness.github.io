@@ -362,8 +362,11 @@ a time, `demand(n)` to request more events, `result()` (which fails with
 `stream_not_finished` before the last event), and `close()` to stop the run
 early. Closing a stream, or dropping it so that it is garbage-collected, cancels its
 run; `result()` on a closed stream fails with `stream_closed`. Leaving a `for` loop
-early does not close the stream: close it (`with`, `using`, `defer`,
-try-with-resources) when a loop may stop before the end. Each `StreamEvent` has an
+early closes the stream in Python, TypeScript, Go and C#. In Java, use
+try-with-resources or `close()`; in Rust, dropping the stream closes it. A loop whose
+pull fails, also for an event that cannot be decoded (`decode_failed`), closes the
+stream and raises one error; when the close fails too, that failure is its cause. A
+loop over a closed stream fails with `stream_closed`. Each `StreamEvent` has an
 `event_type` and `data`, and token and reasoning chunks carry the reply `attempt`
 they belong to; see [Types and errors](./types). `RemoteAgent` runs a prompt on a remote ISH
 server and returns that run's result. A response over 8 MiB is an error, and the

@@ -284,11 +284,11 @@ single run as a per-run option.
 | --- | --- |
 | `max_turns` | Maximum number of model/tool cycles |
 | `max_total_tokens` and `max_cost_usd` | Optional run budgets |
-| `context_window_tokens` | The model's window, used by [compaction](../context/conversation-compaction), which is on by default |
+| `context_window_tokens` | The model's window, used by [compaction](../context/conversation-compaction), which is on by default. A `model_config` takes it too |
 | `compaction` and `compaction_ceiling` | Turns compaction off, or compacts earlier at a fixed ceiling |
 | `tool_toggles` | Turns on the built-in tools the [`coding` preset](../coding/preset) leaves off |
 
-Large results of sandbox and MCP tools are capped and stored whole; a tool of your own is not capped. See [the output cap](../context/tool-output-management).
+Large tool results are cut for the model and kept whole, those of your own tools too; `max_tool_result_chars` changes the limit for your functions. See [the output cap](../context/tool-output-management).
 
 See the [API reference](../api-reference/agent) for the run, stream, and
 per-run options.
@@ -301,7 +301,8 @@ pull. The stream is a synchronous and an asynchronous iterator of
 `StreamEvent` values; `result()` returns the final `AgentRunResponse` (it fails
 with `stream_not_finished` before the last event) and `close()` stops the run
 early. A stream that is closed or garbage-collected cancels its run, and `result()`
-on a closed stream fails with `stream_closed`.
+on a closed stream fails with `stream_closed`. So does leaving a `for` loop early in
+Python, TypeScript, Go and C#; in Java use try-with-resources or `close()`.
 
 The runtime enriches each event with a monotonic per-run `sequence`,
 `trace_id`, optional `session_id`, `event_id` (`"<trace_id>:<16-hex sequence>"`),
@@ -477,6 +478,8 @@ The `code` of the error says what failed:
 | `guardrail_configuration`, `cost_configuration`, `structured_output_configuration` | The settings for guardrails, cost or the output schema are not valid |
 | `structured_output_invalid` | The answer never matched the schema, repairs included |
 | `approval_required` | Nothing: the run waits for an [approval](../persistence/state-snapshots) |
+| `sandbox_unavailable`, `sandbox_gone` | A container or an application's [sandbox](../integrations/sandboxes) cannot be reached, or was lost with its files |
+| `stream_cancelled` | A function of your own sandbox reported that it was cancelled |
 | `host_callback_failed` | One of your own functions, such as a tool when `tool_errors` is `raise`, and no other code fits |
 | `tool_dispatch_error` | A call could not be made, for example one that would unfold into more than `max_unfolded_calls` calls |
 | `lifecycle_hook_failed` | One of your lifecycle hooks |
@@ -488,6 +491,23 @@ The `code` of the error says what failed:
 | `subagent_cycle`, `subagent_depth_exceeded` | A [delegation](./subagents#host-subagents-and-delegation) broke the cycle or depth rule |
 
 A failed turn of a session has the same `code` and `details` in its `error` event.
+
+### Unknown and unreadable options
+
+A call refuses what it cannot read instead of ignoring it, before any model call:
+
+- A member or option that a constructor, value or method does not declare fails with `state_unexpected`
+  (`option <name> is unknown`).
+- An unknown key of a `model_config` fails with `invalid_argument` (`unknown option 'modle'; options are [...]`),
+  wherever the configuration is read. `model` is still read as `name`. Put members this version does not list under
+  `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, is refused.
+- A member of a run of the wrong type, such as `max_total_tokens`, `known_secrets` or `data_plane_policy`, fails with
+  `invalid_argument` and its name.
+- An unknown `preset` or a misspelled choice, such as a permission `mode`, fails with `invalid_argument` and the
+  accepted names.
+
+A `model_config` takes `context_window_tokens`, the model's context window (at least 4), in place of the one ish knows
+for the model. The agent's own `context_window_tokens` counts before it.
 
 Durable runner checkpoints bind the saved run to a fingerprint of its tools,
 instructions, and settings. Set `checkpoint_run_id` (and `resume_checkpoint` to

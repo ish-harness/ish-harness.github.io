@@ -31,7 +31,7 @@ tokens.
 
 Where the window comes from, in order:
 
-1. what you set (`--context-window` in `ish code`, `context_window_tokens` on an agent),
+1. what you set (`--context-window` in `ish code`, `context_window_tokens` on an agent, else on its `model_config`),
 2. a table of known model ids built into ish (no network),
 3. otherwise unknown. With no window the only trigger is a `compaction_ceiling`, if you set one. Without it, ish
    compacts only after the provider rejects a request for length ("overflow recovery").
