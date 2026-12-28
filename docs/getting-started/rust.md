@@ -110,12 +110,14 @@ cargo run -p ish-core --example tool_agent
 
 ## Cargo features
 
-`ish-core` enables two features by default:
+The `ish-harness` crate forwards these features to `ish-core`; all but `rustls-tls` are on by default:
 
 | Feature | What it adds |
 | --- | --- |
 | `wasm` | WASI execution in the sandbox. |
 | `server` | The in-process control plane behind the `control_plane.start`, `control_plane.status`, and `control_plane.stop` operations. |
+| `native-tls` | TLS for HTTPS calls (model providers, MCP over HTTP, webhooks) through the platform library. |
+| `rustls-tls` | The same calls through rustls, compiled in. |
 
 The `server` feature pulls in the `ish-server` library and serves plain HTTP,
 so it adds no TLS stack. Every SDK, including this crate, wraps these
@@ -123,10 +125,10 @@ operations as `ControlPlaneServer`. See
 [Control Plane](../integrations/control-plane) for how to start it.
 
 To leave the control plane out, depend on `ish-harness` (or `ish-core`) with
-`default-features = false` (add back `features = ["wasm"]` if you need WASI).
-The `control_plane.*` operations then fail with the error code
-`feature_disabled`. The `ish-harness` crate forwards both features to
-`ish-core`, and both are on by default.
+`default-features = false` and name a TLS feature again, for example
+`features = ["native-tls"]`, since a build with neither TLS feature makes no
+HTTPS calls. Add `"wasm"` if you need WASI. The `control_plane.*` operations then
+fail with the error code `feature_disabled`.
 
 The standalone `ish-server` binary is optional. It runs the same control plane
 as its own process, also over plain HTTP; put it behind a TLS-terminating
