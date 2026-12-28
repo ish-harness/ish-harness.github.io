@@ -93,6 +93,8 @@ The default request carries exactly four tools: `bash`, `read`, `edit` and `writ
 | `ish code eval <jsonl>` | Run a JSONL task set. |
 | `ish code serve-acp` | The Agent Client Protocol server over stdio, for editors ([guide](./ish-code/ide-integration)). |
 | `ish code serve-mcp` | An MCP stdio server that exposes a `run` tool. |
+| `ish code login`, `logout`, `status` | Store, remove or show the key of a provider ([sign in](#sign-in)). |
+| `ish code trust [path]` | Show what a folder's `.ish/settings.json` asks for and accept or decline it; `--remove` takes the answers back. See [permissions and settings](./permissions-and-settings). |
 
 The generic `ish run` command (a headless runner without the coding preset) stays beside `ish code`; in read-only
 mode it mounts `read`, `grep` and `glob`.

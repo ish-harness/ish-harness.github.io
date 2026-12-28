@@ -45,6 +45,8 @@ Each setting is a flag and an environment variable with the same meaning. The fl
 | `--trajectory PATH` | `ISH_TRAJECTORY` | none; `/logs/agent/trajectory.json` when isolated | The ATIF trajectory, brought up to date after every tool result and every step. |
 | `--log-dir PATH` | `ISH_LOG_DIR` | none; `/logs/agent` when isolated | Logs are written to files here, never through `tee`. |
 | `--isolated` | none | off | The host's statement that the run is inside a container or VM that exists for this task. See below. |
+| `--sandbox MODE` | `ISH_SANDBOX` | `off` for `run` and `eval` (`workspace` for the interactive session, `serve-acp` and `serve-mcp`) | `off`, `workspace`, `workspace_network`, `container` or `container_network`. See [sandboxing and safety](./sandboxing-and-safety). |
+| `--sandbox-image IMAGE` | `ISH_SANDBOX_IMAGE` | `buildpack-deps:bookworm` | The image of the `container` modes. |
 | `--workspace`, `-w` | none | current directory | Root of the workspace tools. |
 | `--mode` | none | `auto` | `auto` or `readonly`. `ask` needs a terminal and is refused. |
 | `--output-format` | none | `text` | `json` prints one line, the JSON result. |
@@ -69,7 +71,7 @@ names docker, containerd, kubepods or podman. Use `--isolated=force` for a VM it
 ## Result and exit status
 
 With `--output-format json`, standard output holds one line, the JSON result, and nothing else. The result holds the
-answer, the stop reason, the number of turns and the usage.
+answer, the stop reason, the number of turns, the usage and the warnings.
 
 With the default `text` format, the answer streams to standard output. When there is no log dir (the default when not
 isolated), the same one-line JSON result is the last line on standard error. With a log dir, the result is written to
