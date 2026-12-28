@@ -383,6 +383,14 @@ Expose your own tools over stdio, or embed request handling in your own server. 
 | `serve_stdio(tools)` | Reads JSON-RPC from stdin and writes responses to stdout until the input closes. |
 | `handle(request, tools)` | Answers one JSON-RPC request in process, for example from your own HTTP server. |
 
+An MCP client asks and decides itself, so `McpServer` refuses a tool that sets `requires_approval`, `requires_skill`
+or `skills` with `invalid_argument`, naming the member. Put a check the server must make inside the function. A tool
+with `exposed_to_model` false is refused too: do not register a tool that a client must not see. These members of a
+`Tool` have no effect on a served one: `operation`, `base_payload`, `arguments_field`, `secret_inputs`,
+`raw_handles`, `read_only`, `return_direct`, `max_result_chars`, `parallel_safe`, `mutates`, `staged`, `unfoldable`,
+`unfold_strategy`, `result_text_field`, `result_parts_field`, `entity_type` and `output_schema`. The names are the
+Python and TypeScript ones; the other SDKs spell them in their own case.
+
 A tool function receives the call's arguments object. Go decodes a whole number in those arguments as `int64` and a number with a fraction as `float64`.
 
 The first example is the `mcp_server.py` program that the client examples above start:

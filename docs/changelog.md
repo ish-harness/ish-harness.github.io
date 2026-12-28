@@ -88,7 +88,7 @@ A release about how an agent behaves by default, what a user interface can drive
 
 ### Refusals and limits
 
-- **Unknown and unreadable members are refused:** an undeclared member or option is `state_unexpected`, an unknown `model_config` key or a run member of the wrong type is `invalid_argument`. See [unknown and unreadable options](./primitives/agents#unknown-and-unreadable-options).
+- **Unknown and unreadable members are refused:** an undeclared member or option is `invalid_argument` (`unknown option '<name>'`), and so is a run member of the wrong type. See [unknown and unreadable options](./primitives/agents#unknown-and-unreadable-options).
 - **`ModelConfig` takes `context_window_tokens`.**
 - **Temperature and Claude 4.5 and 4.6:** a temperature other than 1 with an effort set is sent, and the provider's error is returned. See [no default temperature](./integrations/reasoning-and-effort#no-default-temperature).
 - **Results of your own tools** over 12,000 characters are cut and kept whole in the run's archive. See [the output cap](./context/tool-output-management#your-own-tools).

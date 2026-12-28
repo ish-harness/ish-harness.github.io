@@ -132,7 +132,9 @@ collection.
 
 `storage_dir` is still only the rooted file area; it does not select the state
 database. Context values must be JSON; a value that is not JSON-serializable is
-rejected with Rust's `invalid_argument` error.
+rejected with Rust's `invalid_argument` error. So is a line range, pattern, JSON path, section, content or size
+that the context store or a document index cannot take, such as a grep result over its byte limit, a value over the
+key's ceiling or a full store.
 
 For example, this persists context values in `./agent-state.sqlite3`. Reopen
 that same file and use the same namespace after a restart to restore them:

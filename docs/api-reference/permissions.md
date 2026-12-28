@@ -84,8 +84,9 @@ command is not looked at; use a sandbox to keep commands away from files.
 - A rule for a folder such as `/data/**` does not allow the share `\\data\...`;
   name the share (`//server/share/**`) to allow it. A deny rule covers both.
 - On Windows a rule written with `\` means what it means with `/`.
-- On Linux and macOS `\` and `c:` in a path are ordinary characters of a name. A deny rule written with `\`
-  covers both readings, as a character of a name and as a separator; an allow rule covers only the literal one.
+- On Linux and macOS `\` and `c:` in a path are ordinary characters of a name. A rule that denies, asks or
+  rejects and is written with `\` covers both readings, as a character of a name and as a separator; a rule that
+  allows covers only the literal one.
 - On Windows a path relative to the current folder of a drive, such as `C:name`,
   is denied when a rule names the operation, and a path rule written that way is
   refused.
@@ -93,8 +94,8 @@ command is not looked at; use a sandbox to keep commands away from files.
 
 ### What is refused
 
-A rule with an unknown member fails with `state_unexpected`, and a misspelled
-`mode` with `invalid_argument`. So does a `check_tool_call` whose arguments are
+A rule with an unknown member fails with `invalid_argument`
+(`unknown option '<name>'`), and so does a misspelled `mode`. So does a `check_tool_call` whose arguments are
 not an object. A `path`, `command`, `code` or `pattern` that the call is judged by
 and that is not a string fails the check.
 

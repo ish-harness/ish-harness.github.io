@@ -1120,7 +1120,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - **Streams:** `StreamEvent.attempt` on token and reasoning chunks (1 for the first attempt); the new `stream_retry` event (a model reply asked again) carries the new
   attempt's number, counted from 1, so the first retry is 2. Closing or dropping the `AgentStream` of an agent run cancels the run (that of a session turn, from `AgentSession.prompt` or `prompt_parts`, cancels nothing: `cancel()` or closing the session does), and `result()` on a closed stream raises
   `stream_closed`. In every SDK a pull that fails (the stream itself, not the run) surfaces its error once and closes the stream; a run that fails
-  ends the loop normally, and `result()` reports the failure. A loop over a closed stream fails with `stream_closed`, as `next` does. When the close after a failed pull fails too, its failure is the cause of the one error raised. In Go, `AgentStream.Events()` and `SessionEventStream.Events()` are
+  ends the loop normally, and `result()` reports the failure. A loop over a closed stream, one released by its handle id included, fails with `stream_closed`, as `next` does. When the close after a failed pull fails too, its failure is the cause of the one error raised. A stream that fails to start raises that error (`spawn_failed`, for one), and a failed close of it is a warning. In Go, `AgentStream.Events()` and `SessionEventStream.Events()` are
   `iter.Seq2[event, error]` (`for event, err := range stream.Events()`): a pull error comes once, with the zero event, and ends the loop.
   Generated tool-call ids are `call_` and 24 hex digits, unique in the run. A blocking pull made while an earlier pull of the same stream still waits for the same event
   loop thread is refused in every SDK with `invalid_argument` ("await that pull first"), TypeScript's `next()` included.
@@ -1149,7 +1149,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - A deny rule with `*` matches a command or path that holds a `*` at that place: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Before, such a text passed the rule.
 - `grep`, `glob` and `ls` of the workspace folder are refused by a deny rule with an absolute path only when the rule can match something in the workspace. Before, any deny rule, `/etc/**` too, refused them.
 - A deny rule that names a folder through a link holds for the folder, by either name. Allow rules are compared as written.
-- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing. On Linux and macOS `\` and `c:` are ordinary characters of a name: a deny rule written with `\` covers both readings, an allow rule only the literal one.
+- On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing. On Linux and macOS `\` and `c:` are ordinary characters of a name: a rule that denies, asks or rejects and is written with `\` covers both readings (`secret\**` denies `secret/key`), a rule that allows only the literal one. In 0.2.0 `x\y/../secret/key` passed a deny rule for `secret/**`.
 - **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
 - A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
 - Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
@@ -1194,9 +1194,17 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 
 - **A member no one declares** (`A2aRouter(max_mesages=5)`, `Agent(modle="x")`, `new ish.Agent({ modle: "x" })`, an option a
   method does not have, as in `agent.run("x", bogus=True)`, an unknown key of a request or of a rule, or an unknown member of a data type)
-  is refused by Rust before anything else of the call, with `state_unexpected` and `option <name> is unknown`, in Python and
-  TypeScript alike. Python raised `TypeError` for some of these, others were ignored, and a rule or policy with an unknown member was
-  `invalid_argument`. An unknown member of `ModelConfig` is `invalid_argument` (see [upgrading](#021-upgrading)).
+  is refused by Rust before anything else of the call, with `invalid_argument` and `unknown option '<name>'`, in Python and
+  TypeScript alike. The details have the `name` and, where the member is nested, its `path`. Python raised `TypeError` for some of
+  these, and others were ignored. A workflow node or condition with an unknown member was already `invalid_argument`, with another
+  message. A `ModelConfig` message also lists the options (see [upgrading](#021-upgrading)).
+- **A gated tool is not served to an MCP client.** `McpServer` refuses a tool that sets `requires_approval`, `requires_skill` or
+  `skills`, or `exposed_to_model` false, with `invalid_argument`. 0.2.0 served it and ran it without the gate. See
+  [serve tools](./integrations/protocols/mcp#serve-tools).
+- A `*_handle` member of a run or tool written as JSON that is not a string is `invalid_argument`; it was read as absent.
+- A range, pattern, path, section, content or size that the context store or a document index cannot take is `invalid_argument`
+  (0.2.0: `unclassified_error`).
+- In Go, a closed object that a request holds, such as a `Skills` on a `Tool`, fails the call with `handle_closed`.
 - A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped (Python dropped it only at construction, TypeScript only for an error it had received; the others sent it on). An error whose message cannot be read keeps its details.
 - An error a handler raises without a message is named by its class in every SDK; Java sent an empty message, and so did Python, TypeScript, Go and Rust.
 - The `host_callback_failed` error of a tool failure reported without a `code` no longer carries the report's `details`.

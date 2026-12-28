@@ -301,8 +301,9 @@ pull. The stream is a synchronous and an asynchronous iterator of
 `StreamEvent` values; `result()` returns the final `AgentRunResponse` (it fails
 with `stream_not_finished` before the last event) and `close()` stops the run
 early. A stream that is closed or garbage-collected cancels its run, and `result()`
-on a closed stream fails with `stream_closed`. So does leaving a `for` loop early in
-Python, TypeScript, Go and C#; in Java use try-with-resources or `close()`.
+on a closed stream fails with `stream_closed`, and so does a loop over one, also a stream released by its handle id.
+Leaving a `for` loop early closes the stream in Python, TypeScript, Go and C#; in Java use try-with-resources or
+`close()`.
 
 The runtime enriches each event with a monotonic per-run `sequence`,
 `trace_id`, optional `session_id`, `event_id` (`"<trace_id>:<16-hex sequence>"`),
@@ -496,13 +497,13 @@ A failed turn of a session has the same `code` and `details` in its `error` even
 
 A call refuses what it cannot read instead of ignoring it, before any model call:
 
-- A member or option that a constructor, value or method does not declare fails with `state_unexpected`
-  (`option <name> is unknown`).
+- A member or option that a constructor, value, method or request does not declare fails with `invalid_argument`
+  (`unknown option '<name>'`). The details have the `name` and, where the member is nested, its `path`.
 - An unknown key of a `model_config` fails with `invalid_argument` (`unknown option 'modle'; options are [...]`),
   wherever the configuration is read. `model` is still read as `name`. Put members this version does not list under
   `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, is refused.
 - A member of a run of the wrong type, such as `max_total_tokens`, `known_secrets` or `data_plane_policy`, fails with
-  `invalid_argument` and its name.
+  `invalid_argument` and its name. So does a `*_handle` member of a run or tool written as JSON that is not a string.
 - An unknown `preset` or a misspelled choice, such as a permission `mode`, fails with `invalid_argument` and the
   accepted names.
 

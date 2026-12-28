@@ -282,7 +282,7 @@ result before resuming.
 | Policy denial | `errors.DataPlanePolicyViolationError` | `Error::DataPlanePolicyViolation` | `*errors.DataPlanePolicyViolationError` | `DataPlanePolicyViolationError` |
 | Background job that could not be ended | `errors.JobNotEndedError` | `Error::JobNotEnded` | `*errors.JobNotEndedError` | `JobNotEndedError` |
 | Host model function's stream chunk refused | `errors.ChunkRefusedError` | `Error::ChunkRefused` | `*errors.ChunkRefusedError` | `ChunkRefusedError` |
-| Option or member that is not declared (code `state_unexpected`) | `errors.NativeCallError` | `Error::NativeCall` | `*errors.NativeCallError` | `NativeCallError` |
+| Option or member that is not declared (code `invalid_argument`) | `errors.InvalidArgumentError` | `Error::InvalidArgument` | `*errors.InvalidArgumentError` | `InvalidArgumentError` |
 | Closed handle | `errors.HandleClosedError` | `Error::HandleClosed` | `*errors.HandleClosedError` | `HandleClosedError` |
 | Loop over a closed stream | `errors.StreamClosedError` | `Error::StreamClosed` | `*errors.StreamClosedError` | `StreamClosedError` |
 | Container or application sandbox unreachable, or lost | `errors.SandboxUnavailableError`, `errors.SandboxGoneError` | `Error::SandboxUnavailable`, `Error::SandboxGone` | `*errors.SandboxUnavailableError`, `*errors.SandboxGoneError` | `SandboxUnavailableError`, `SandboxGoneError` |
