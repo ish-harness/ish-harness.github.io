@@ -173,7 +173,7 @@ server's clients started or loaded (reason `server_closed`), but not a session a
 | `PUT /api/sessions/{id}/mode` | Set the mode with `{mode}`. |
 | `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. |
 | `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
-| `DELETE /api/sessions/{id}` | Close the session. Its log stays in the store, see [sessions and replay](./events-and-sessions#sessions-and-replay). |
+| `DELETE /api/sessions/{id}` | Close the session. Its log stays in the store, see [sessions and replay](./events-and-sessions#sessions-and-replay). With `?stored=true` the stored session is deleted, where the server allows it (`allow_session_delete`, `ISH_ALLOW_SESSION_DELETE`). |
 
 A session names at most 16 MCP servers. More are answered 400 with `details.max_mcp_servers`.
 

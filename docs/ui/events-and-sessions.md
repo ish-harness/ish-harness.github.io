@@ -36,6 +36,7 @@ session produce one continuous series.
 | `config_changed` | A config option of the session changed. |
 | available commands | Slash commands the session offers. |
 | `background_job_started`, `background_job_ended` | A [background job](../coding/shell-and-jobs#background-jobs) started or ended (job id, pid, command, exit code, signal). |
+| `subagent` | A subagent's run ended: `tool_call_id`, `name`, `task`, `content`, `stop_reason` and, when its conversation was compacted, `compactions`. |
 | `compaction` | The history was [compacted](../context/conversation-compaction). |
 | `stream_retry` | A model reply was [retried](../integrations/retries-and-timeouts); chunks of the failed attempt are superseded. |
 | `warning` | A code and message, for example `thinking_skipped`, `thinking_dropped`, `temperature_dropped`, `usage_missing`, `supervisor_fallback`, `small_window`. |
@@ -216,8 +217,11 @@ warning `store_not_private`.
 **A stored session stays until you delete it.** ish never deletes one on its own, however old it is, so the store grows
 with every session. Closing a session, also with `DELETE /api/sessions/{id}` or because it was idle, keeps its log.
 
-To delete one session, send [`session/delete`](../integrations/protocols/acp#what-is-supported) over ACP to an agent that
-uses the same store. The SDK classes and the HTTP API have no call for it. To remove all sessions at once, stop every
+To delete one session, call `agent.delete_session(session_id)` (`deleteSession` in TypeScript and Java,
+`DeleteSession` in Go and C#), send [`session/delete`](../integrations/protocols/acp#what-is-supported) over ACP to an
+agent that uses the same store, or send `DELETE /api/sessions/{id}?stored=true` where the server allows it
+(`allow_session_delete`, `ISH_ALLOW_SESSION_DELETE` on `ish-server`). Deleting removes the log, the conversation,
+checkpoints, file copies and tool output, and cannot be undone. To remove all sessions at once, stop every
 process that uses the store and delete the database file with its `-wal` and `-shm` files. When the store is the agent's
 `persistence` database, that also removes everything else kept there.
 
@@ -236,6 +240,10 @@ Loading a session reads that log:
 - The **history** a loaded session carries is that rebuilt view, without superseded chunks.
 
 Loading gives both, then continues live from the next `sequence`.
+
+A session belongs to the agent that made it: another agent over the same store does not find it by its id. A stored
+session is loaded only by an agent whose tools work where the session's did (this machine, a container or a sandbox of
+your application). Any other is refused with `conflict` and `details.reason` `sandbox`, and nothing stored changes.
 
 A loaded session takes its options, such as the model or the effort, from the agent that loads it. Only the options a client
 changed with `set_config` keep their stored value, as long as the agent still accepts it.
@@ -453,6 +461,13 @@ public final class ReplaySession {
   </TabItem>
 </Tabs>
 
+### Leaving a loop early
+
+A `for` loop over a stream that you leave early closes the stream in Python, TypeScript, Go and C#; a session's turn goes
+on, and a closed stream of an agent run cancels the run. Java does not tell the stream that a loop was left: use
+try-with-resources or `close()`. In Rust, dropping the stream closes it. A loop whose pull fails, also for an event that
+cannot be decoded (`decode_failed`), closes the stream and raises one error.
+
 ### Resuming a dropped stream
 
 Over SSE, every event is sent with an `id:` line equal to its `sequence`. Reconnect with `Last-Event-ID: n` and you get
@@ -465,7 +480,7 @@ The same operations exist in all three adapters (`AgentSession` methods in the S
 
 | Control | Effect |
 | :--- | :--- |
-| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes text and image parts. An image that cannot be decoded is refused at the call with [`invalid_argument`](./http-routes-and-errors#error-codes): no turn starts and nothing is stored. |
+| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes `PromptPart`s of the kinds `text`, `image`, `resource_link` and `resource`; another kind, or a member a kind does not have, is `invalid_request`. An image that cannot be decoded is refused at the call with [`invalid_argument`](./http-routes-and-errors#error-codes): no turn starts and nothing is stored. |
 | `cancel()` | Stop the turn in progress. The result has stop reason `cancelled`, no tool call starts afterwards, and the session stays usable. |
 | `answer_permission(request_id, option_id)` | Answer a permission request that paused the turn; the same turn then continues. |
 | `set_mode(mode)` | `auto`, `ask` or `readonly`. |
@@ -721,7 +736,7 @@ An unknown option id is an error and the request stays pending. A cancel withdra
 
 - `auto`: every tool runs.
 - `ask`: the turn pauses for permission before `bash`, `write`, `edit`, `delete` and any host or MCP tool that is not
-  read-only. An MCP server says which of its tools are read-only (`readOnlyHint`). ish believes this only for servers that
+  declared read-only. An MCP server says which of its tools are read-only (`readOnlyHint`). ish believes this only for servers that
   your program configured or an ACP client named. Every tool of a server that an HTTP client named counts as one that
   changes things.
 - `readonly`: only [read-only tools](../coding/shell-and-jobs#read-only-mode) are mounted.
@@ -735,11 +750,12 @@ A session starts its own MCP servers (stdio and HTTP) from the list you give whe
 session closes and never share tools with another session. When you load a session, an absent list starts the servers
 saved with it, an empty list starts none, and a list replaces the saved ones.
 
-The values of a server's `env` and `headers` are not saved, because they can be credentials; only their names are. The user
-information and the query of a server's `url` are not saved either. So a session with such a server needs its
-`mcp_servers` again when you load it: without them the load fails with `invalid_request`, and the message names each server
-and the variables and headers it needs. The path of a `url` and the `args` of a command are saved as you give them; put
-credentials in `env` and `headers`.
+The values of a server's `env` and `headers` are not saved, because they can be credentials; only their names are. A
+server's `url` is saved without its user information, query, fragment and any segment of its path that looks like a key,
+and a credential in a command's `args` (the value of a flag or name that says it is one, or what looks like a key) is
+left out too. So a session with such a server needs its `mcp_servers` again when you load it: without them the load fails
+with `invalid_request`, and the message names each server and what it needs. The rest of a `url` and of `args` is saved as
+you give it; put credentials in `env` and `headers`.
 
 The servers of a session start together, so a slow one does not hold up the others. `timeout` on a server's entry sets how
 long each request to it may take. See [MCP](../integrations/protocols/mcp#timeouts-and-cancelled-requests).
