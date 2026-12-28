@@ -369,12 +369,17 @@ ish hides an argument that takes a secret from events, hooks, permission request
 session. It reads this from the argument's name, only when the argument takes text (never a boolean, number or list).
 The name, split into words at `_`, `-` and camel case, has to end in one of these:
 
-- `secret`, `password`, `passwd`, `passphrase`, `pwd`, `credential`, `jwt`, `cookie`, `auth`, `authorization`,
-  `auth_header` or `authorization_header` (`secret`, `password`, `credential` and `cookie` also in the plural);
-- `token`, unless the word before it is a counting or paging word such as `max`, `count`, `page`, `next`, `cursor`,
+- `secret`, `password`, `passwd`, `passphrase`, `pass_phrase`, `pwd`, `credential`, `jwt`, `cookie`, `auth`,
+  `authorization`, `auth_header` or `authorization_header` (`secret`, `password`, `credential` and `cookie` also in
+  the plural);
+- `token`, unless an earlier word of the name counts or places it, such as `max`, `count`, `page`, `next`, `cursor`,
   `sync`, `resume`, `stop`, `start`, `pad` or `mask`;
 - `key` or `keys` right after `api`, `access`, `secret`, `private`, `auth`, `signing`, `encryption`, `client`, `ssh`,
-  `account`, `consumer`, `hmac`, `deploy`, `license`, `storage`, `shared`, `master` or `service`.
+  `account`, `consumer`, `hmac`, `deploy`, `license`, `storage`, `shared`, `master` or `service`;
+- one word such as `apikey`, `accesstoken`, `secretkey` or `clientsecret`.
+
+An argument whose type the schema does not say is not taken for a secret when an earlier word of its name makes it a
+flag, such as `require`, `show`, `is`, `has` or `use`.
 
 In a path such as `auth.value` the last part decides. A part before it counts only when the last is `value`, `text`,
 `data` or `content`. For any other name, mark the argument with `x-ish-secret-input` in the schema or list it in
