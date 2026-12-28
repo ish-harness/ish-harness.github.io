@@ -29,6 +29,18 @@ flowchart LR
     Budget -->|Limit reached| Stop["Stop or summarize, as configured"]
 ```
 
+## Warnings on stderr
+
+What ish could not do and nobody was waiting for is written to stderr as one line, `ish: warning: ...`, with secrets
+hidden. Examples are an approval webhook that was not sent, a failed OTel export, a rejected MCP tool, and a close or
+release whose error no caller can read. A program that sets its own Rust `tracing` subscriber gets these there
+instead.
+
+A failure to close at the end of a scope or loop never replaces what the body raised. C# `Dispose`, a `using` block and
+a stream loop left early report it as a warning; `Close` raises it. Python makes it the `__cause__` of what a `with`
+block raised, Java adds it as suppressed, TypeScript's `using` throws a `SuppressedError`, and a loop left early
+reports it as a warning in every SDK.
+
 ## Control repeated calls
 
 A run that keeps making the same tool call with the same result is told so: the model gets one note in the tool result, and the run goes on. To stop such a run, call a `CycleDetector` in your own code or set `max_turns`. Use cost limits when the model or provider supplies enough pricing information to estimate spend; ISH rejects incomplete or invalid cost data rather than treating it as zero.

@@ -83,6 +83,12 @@ calls the close function once. When an agent run, session or call still uses the
 store, it is flushed and closed after the last of them ends, and your close
 function is then called on a background thread.
 
+A close function that fails is reported to the caller of close, with its code and
+message, and the store is closed all the same. Only an explicit close waits for
+the function: when a garbage-collected object held the last share of the store,
+the function runs afterwards and a failure is written as a warning. A store given
+no close function is asked nothing when it closes.
+
 ## PostgreSQL with `pg`
 
 The following pattern uses a JSONB record table with a unique `(collection, record_key)` key. `put_if` uses one statement so insert and revision checks remain atomic.
