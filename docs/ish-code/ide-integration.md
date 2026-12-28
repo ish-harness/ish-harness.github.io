@@ -56,7 +56,8 @@ key. From a terminal, use `ish code login`, `ish code status` and `ish code logo
 ## MCP: `ish code serve-mcp`
 
 `ish code serve-mcp` runs an MCP server over stdio that exposes a `run` tool, so another agent or an IDE with MCP
-support can hand ish a task.
+support can hand ish a task. A client that closes its input still gets its answers; SIGINT or SIGTERM cancels the
+running call and ends the server.
 
 ```sh
 ish code serve-mcp --workspace . --model my-model

@@ -179,7 +179,8 @@ Every call has a blocking form and an asynchronous form. Options that apply to
 one run only (`history`, `session_id`, `checkpoint_run_id`, `cancellation`, or
 any agent member to override) are named options of `run` and `stream`; Go and
 Rust pass them as a `types.AgentRunRequest` to the `With` form, and Java as the
-last argument. The agent itself is not changed.
+last argument. The agent itself is not changed. A `null` (TypeScript) or `None` (Python) among these options counts as
+not given, so the agent's value stays; for another value in one run, give it (`{ tools: [] }` for no tools).
 
 | Language | Run | Asynchronous run | Stream | Remote ISH endpoint |
 | --- | --- | --- | --- | --- |

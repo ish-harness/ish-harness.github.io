@@ -180,7 +180,8 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 
 `Evaluation.build_suite` takes the `Persistence` object as its `persistence` option (`buildSuite` in TypeScript and Java,
 `BuildSuite` in Go and C#), not a handle id. A case whose `expected` has a misspelt member or a value of the wrong type is
-refused; a `null` assertion is not made.
+refused; a `null` assertion is not made. With `captures`, `Evaluation.suite` takes its cases as they are declared, with the
+assertions under `expected` and `tags` beside it.
 
 Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history. Stored messages keep their text, images and reasoning.
 

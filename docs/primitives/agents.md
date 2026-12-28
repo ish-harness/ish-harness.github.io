@@ -504,6 +504,9 @@ A call refuses what it cannot read instead of ignoring it, before any model call
   `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, is refused.
 - A member of a run of the wrong type, such as `max_total_tokens`, `known_secrets` or `data_plane_policy`, fails with
   `invalid_argument` and its name. So does a `*_handle` member of a run or tool written as JSON that is not a string.
+- Some calls report a wrong type as `invalid_type`: the `Persistence` and approval resume calls (which then write
+  nothing), `SecretMasker` registrations, and a `persistence_handle` or `namespace` of `context.create` or
+  `memory.create` that is not a string. A `null` value there counts as not given.
 - An unknown `preset` or a misspelled choice, such as a permission `mode`, fails with `invalid_argument` and the
   accepted names.
 

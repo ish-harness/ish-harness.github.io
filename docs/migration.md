@@ -35,7 +35,7 @@ and the same defaults.
 
 **A cancellation a sandbox function reports.** `stream_cancelled` from a function of a `SandboxBackend` keeps its code: a call of the `Sandbox` fails with it, and a run whose tool call gets it ends with it. Before, the code was dropped: the call was `unclassified_error`, and a run gave the model the text and went on.
 
-**A failing `storage_close`.** Closing a `Persistence` whose `storage_close` raises now raises that failure, with its code and message (0.2.0 only logged it). The store is closed all the same, and a second close does nothing. A host that opens the connector through the C ABI must answer the request `__ish_storage_close`.
+**A failing `storage_close`.** Closing a `Persistence` whose `storage_close` raises now raises that failure, with its code and message (0.2.0 only logged it). The store is closed all the same, and a second close does nothing. One failure is told once: a close that raises it writes no warning, and one nobody can receive (a `Dispose`, a finalizer, a release) is one warning. A store or a sandbox backend with host functions that nobody closes is released when it is collected. A host that opens the connector through the C ABI must answer the request `__ish_storage_close`.
 
 **A store with no `storage_close`.** Rust asks it nothing when it closes: no `__ish_storage_close` is sent, and the close is done at once. A host that opens the connector through the C ABI and has nothing to do at the close says so with `"close_function": false` in the open options; without that member it is asked, as before.
 
@@ -81,7 +81,7 @@ and the same defaults.
 
 **A loop over a stream that fails.** In Go the stream is closed when the loop reads the error, also for an event that cannot be decoded (before, it was still open there). The Rust SDK now closes the stream for an event it cannot decode (before, it stayed open until dropped). So does every SDK (in Java the stream stayed open before): the loop raises `decode_failed`, the stream is closed once, and a failure of that close is a warning.
 
-**When a call into the library itself fails.** It is reported as a failure, not as an answer. In Go, a status the library could not be asked is that error, not a refusal; an error of opening the library is worded by the library that opened; and a closed or cancelled state, an error's cause and a run's token no longer fall back to a zero value or to the parent's. Without a loaded library no warning is written: the first call that needs the library raises the load error. The Rust SDK's asynchronous stream loop closes its stream when the pull's call fails (before, it stayed open until dropped). The debug text of a secret is `<redacted>` in every SDK when the library cannot be asked (before: empty in Go, an exception in C# and Java).
+**When a call into the library itself fails.** It is reported as a failure, not as an answer. In Go, a status the library could not be asked is that error, not a refusal; a library that answers nothing to its ABI check fails to load with the SDK's own wording and is never asked for it (before, the call waited for ever); and a closed or cancelled state, an error's cause and a run's token no longer fall back to a zero value or to the parent's. Without a loaded library no warning is written: the first call that needs the library raises the load error. The Rust SDK's asynchronous stream loop closes its stream when the pull's call fails (before, it stayed open until dropped). The debug text of a secret is `<redacted>` in every SDK when the library cannot be asked (before: empty in Go, an exception in C# and Java).
 
 **A `Cancellation` in Go.** `Cancel()` returns an error. `OnCancel(fn)` returns the unsubscribe function and an error, and the unsubscribe function returns an error (before: neither). `IsCancelled()` is a plain `bool` and cannot fail.
 
@@ -92,7 +92,8 @@ and the same defaults.
 **What happens to your data.** Before 0.2.1 changes a database that an earlier release wrote (a `Persistence` database, the control database of `ish-server`), it
 keeps an untouched copy beside it, `<file>.before-0.2.1`, with the file's permissions. The copy is made once and never written again; if the database was
 restored and upgraded once more with other content, a further copy is made (`.before-0.2.1.2`). When the copy cannot be made (no permission to write in the
-folder, a full disk) the database is not changed and opening it fails with the reason. ish deletes neither the database nor a copy.
+folder, a full disk) the database is not changed and opening it fails with the reason. ish deletes neither the database nor a copy. A database that cannot be written opens as it is: nothing is erased, no copy is made, and
+the store says so in a warning.
 
 `ish-server` 0.2.0 listed the messages of its control database as sessions. 0.2.1 keeps sessions in `sessions.db` beside that database, and imports them when it
 starts: each keeps its id and its messages, and appears in the session list, search, load, history and fork. The control database stays as the source. A session is
@@ -1123,7 +1124,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - A grep of the shared context returns at most 100 lines on each side of a match and 1,000 matches; a tool call that asks for more is refused by its schema.
 - `Context.read_file` of an artifact over 10 MiB is an error.
 - A context tool call that would make the store hold more than 1,000 keys or 64 MiB is refused.
-- `eval_code`: `sorted`, `min` and `max` of lists that do not compare answer with a `TypeError` instead of ending the host process, and the arguments of one call together are held to the size limit of a value.
+- `eval_code`: the arguments of one call together are held to the size limit of a value.
 - Each failed tool call appears in the run's trace as a span of its own that says it failed. In 0.2.0 it was not filed under the run's trace.
 - A tool failure no longer ends the run because its text holds `FATAL:`, `ApprovalRequired`, `SecurityPolicyError` or another such word.
 
@@ -1164,9 +1165,9 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - On Windows a permission rule written with `\` means what it means with `/`. In 0.2.0 `secret\**` matched nothing. On Linux and macOS `\` and `c:` are ordinary characters of a name: a rule that denies, asks or rejects and is written with `\` covers both readings (`secret\**` denies `secret/key`), a rule that allows only the literal one. In 0.2.0 `x\y/../secret/key` passed a deny rule for `secret/**`.
 - **Windows:** a path such as `C:name` is refused; give a full or a relative path. An allow rule for `/data/**` does not allow the share `\\data\...`.
 - A permission check judges `//path`, and on Windows a `\\?\` or `\\.\` form, as the file it opens. With a deny rule, a device path, or a share outside the workspace, is refused, and so is any path of more than 2,048 segments.
-- An empty environment variable that names a folder (`HOME`, `XDG_CACHE_HOME`, `ISH_CACHE_DIR`, `APPDATA`, `XDG_RUNTIME_DIR` and the like) counts as unset. Before, it named the current folder, and files such as caches or the database of `~/…` could be written there.
+- An empty `HOME` counts as unset. In 0.2.0 a database path that starts with `~` then named a folder under the current one.
 - On Windows a link whose target is written `\\?\C:\…`, and a relative link in a folder of a share, lead a permission check to the file they open, so a deny rule about that file holds. 0.2.0 judged only the written path and followed no link at all.
-- On Windows a permission check keeps the root of a drive (`C:\`) a root, as the workspace folder, as a rule's path and as the target, and a `glob` pattern such as `C:\*` names that root, which is searched where the workspace holds it. Before, it became `C:`, the current folder of the drive.
+
 - **Security:** a permission check judges what the file tools open: one function resolves a path for both, links followed in the order the system follows them, and a `glob` pattern is split into folder and rest once for both. `link/../x` is judged where it leads, `glob` with `/secret/*` as `secret/*` under the call's `path` (a leading `/` says nothing there), and on Windows `\ws\secret\key` on the workspace's drive. The path as written is judged too. 0.2.0 followed no link and did not look at a glob pattern. The check follows the links of the machine it runs on: for a sandbox elsewhere (a container, one your app supplies) only the text is judged, so what must not be read there is better left out of that sandbox.
 - **Security:** a rule's pattern is read like a path (`.`, `..`, empty parts). A rule without `paths`, and a rule for no commands whose pattern no path can match (`../x`, `a/*/../b`), are refused with `invalid_argument`. In 0.2.0 they were accepted and denied nothing, as did `secret//**`.
 - A `glob` pattern's literal folder (`vendor/lib/*.rs`) is entered also when it is a link; `**` follows none.
@@ -1217,12 +1218,19 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 
 #### Errors and values, by language
 
-- **A member no one declares** (`A2aRouter(max_mesages=5)`, `Agent(modle="x")`, `new ish.Agent({ modle: "x" })`, an option a
-  method does not have, as in `agent.run("x", bogus=True)`, an unknown key of a request or of a rule, or an unknown member of a data type)
-  is refused by Rust before anything else of the call, with `invalid_argument` and `unknown option '<name>'`, in Python and
-  TypeScript alike. The details have the `name` and, where the member is nested, its `path`. Python raised `TypeError` for some of
-  these, and others were ignored. A workflow node or condition with an unknown member was already `invalid_argument`, with another
-  message. A `ModelConfig` message also lists the options (see [upgrading](#021-upgrading)).
+- **Debug text hides credentials** (0.2.0 hid none). Members that hold a credential, or an object that can hold one, are shown by their names with `<redacted>`: also model configurations, subagents, MCP servers and their `url`, `webhook_url`, and the
+  agent inside a session or run request. `base_url`, a remote agent's `url`, an OTLP `endpoint` and an MCP server's `command` and `args` are still shown, so keep credentials out of them. What is sent does not change.
+- **A member no one declares** (`A2aRouter(max_mesages=5)`, `Agent(modle="x")`, `new ish.Agent({ modle: "x" })`, an unknown key of a request or of a rule) is refused with `invalid_argument`, `unknown option '<name>'`, in Python and TypeScript alike; Rust refuses it, before anything else of the call. The error's details have the `name` and, where the member is nested, its `path`; the message goes on with `; options are [...]` where the list of names is a public one (a model configuration, a host tool or sub-agent toggle). 0.2.0 ignored some of these silently; a Python keyword or class member it did not declare raised `TypeError`. A workflow node or condition with an unknown member was already `invalid_argument` in 0.2.0, with another message (`node has an unknown member`, `condition has an unexpected member`); all of them now start `unknown option '<name>'`.
+- **`null` no longer resets an agent's setting for one run** (TypeScript, in plain JavaScript or without `strictNullChecks`; no declared type allows it).
+  0.2.0 laid a `null` of the run's options over the agent's value: `agent.run(prompt, { model: null })` ran with Rust's default model instead of the
+  agent's, likewise `model_config: null` and `max_turns: null` (20 turns), and `tools: null` threw a `TypeError`. 0.2.1 reads `null` as not given, so
+  the agent's value stays. For another value in one run, give it (`{ max_turns: 20 }`, `{ tools: [] }` for no tools); for the default, use an agent
+  built without the setting. Python (`None`), Go, C#, Java and Rust never sent a `null`: nothing changes there. The layers of the C ABI
+  (`agent.request.layer`) are read the same way: a `null` in a member the request declares is left out. A member it does not declare, such as
+  `temperature` or `source_data`, is kept as written, `null` included, so it still replaces the lower layer's; a run reads neither.
+- **`eval.suite` with `captures`** (`Evaluation.suite` in the SDKs) takes its cases as they are declared, with the assertions under `expected` and
+  `tags` beside it. 0.2.0 refused `expected` and `tags` there, and took assertions only beside `input`, which the declared case does not have; those are now
+  refused. Assertions beside `input` belong to `eval.run.prepare`.
 - **A gated tool is not served to an MCP client.** `McpServer` refuses a tool that sets `requires_approval`, `requires_skill` or
   `skills`, or `exposed_to_model` false, with `invalid_argument`. 0.2.0 served it and ran it without the gate. See
   [serve tools](./integrations/protocols/mcp#serve-tools).
@@ -1231,15 +1239,14 @@ These changes are not in the tables above. Methods are named as in Python and Ru
   (0.2.0: `unclassified_error`). The refusal of a value over a key's ceiling now ends `Write less to this key: split the
   content over several keys.`
 - In Go, a closed object that a request holds, such as a `Skills` on a `Tool`, fails the call with `handle_closed`. Where the agent and a run's options both hold a closed object, the agent's is reported.
-- A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped (Python dropped it only at construction, TypeScript only for an error it had received; the others sent it on). An error whose message cannot be read keeps its details.
-- An error a handler raises without a message is named by its class in every SDK; Java sent an empty message, and so did Python, TypeScript, Go and Rust.
+- A typed error a handler raises reports the same details in every SDK: the members of its code's class, so a wrongly typed or unlisted member is dropped. An error whose message cannot be read keeps its details.
+- An error a handler raises without a message is named by its class in every SDK.
 - The `host_callback_failed` error of a tool failure reported without a `code` no longer carries the report's `details`.
 - **Only the declaration makes a function asynchronous** in Python: `async def`, `AsyncTool` or `AsyncSubagent`. An `is_async` attribute set on a function is ignored.
 - **Text is sent as it is.** In TypeScript, Go, C# and Rust, a text or a member name such as `"\0ish:NaN\0"` was rewritten on the way to Rust; it no longer is.
 - **A property of a handle** (`warnings()`, `close_warnings()`, `id()`) is read in Python and TypeScript from the answer Rust keeps, as in the other SDKs: each read is a new value, and a change to a list read before is not seen by the next read.
 - **TypeScript callbacks** of `on_event`, `on_lifecycle`, a model handler and a storage connector get their request as its declared type, as in the other SDKs: a member Rust sent as null and the type calls optional is `undefined` (`chunk` of a lifecycle request was `null`).
-- A text with a lone surrogate is refused with the same message in Python, TypeScript, C# and Java, in a request and in what a handler answers; the message no longer gives a position. A handler's error whose message holds one is reported with U+FFFD in its place (the call could go unanswered).
-- Debug text of a C# or Java value no longer hides an error of the SDK's native library: only what the serializer itself cannot write, and what Rust refuses, is shown as the placeholder.
+- A text with a lone surrogate is refused with the same message in Python, TypeScript, C# and Java, in a request and in what a handler answers. A handler's error whose message holds one is reported with U+FFFD in its place.
 
 #### Servers and `ish code`
 

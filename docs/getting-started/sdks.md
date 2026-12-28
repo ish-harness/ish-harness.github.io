@@ -111,8 +111,9 @@ on macOS, `libish_core.so` on Linux, and `ish_core.dll` on Windows.
 The bundled builds cover Linux x86-64, Linux ARM64, macOS ARM64, and Windows
 x86-64. On any other platform, build the library from source and set
 `ISH_NATIVE_LIBRARY`. Every non-Rust SDK looks for the library in the same order: the
-`ISH_NATIVE_LIBRARY` environment variable comes first, then the bundled copy,
-then the system loader.
+`ISH_NATIVE_LIBRARY` environment variable comes first (an absolute path to the file), then the bundled copy. The system
+loader is never searched by file name. In Java, a library in a folder whose name is not ASCII is found only when the
+JVM runs with a UTF-8 locale (for example `LC_ALL=C.UTF-8`); otherwise loading fails with `library_not_found`.
 
 Java and Go extract the library to `ish/native/<ABI version>-<SHA-256>/` under the user's cache folder (`ISH_CACHE_DIR`
 when set, otherwise `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux). The
