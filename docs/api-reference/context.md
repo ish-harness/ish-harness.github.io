@@ -183,7 +183,7 @@ everywhere:
   each context line once.
 - Context tool calls may not make a store hold more than 1,000 keys or 64 MiB.
 - `read_file` refuses a file over 10 MiB.
-- `inspect` keeps to `max_output_chars`.
+- `DocumentIndex.inspect` and the `inspect` of the `blackboard` tool keep to `max_output_chars`.
 
 ## Portability
 
