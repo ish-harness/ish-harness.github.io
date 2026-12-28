@@ -445,12 +445,15 @@ public final class DomainAndMasking {
 outbound traffic. `SecretMasker.register` returns the `[SECRET:...]` reference
 and `mask` returns the masked text.
 
-A secret placeholder expires only when it was given a time (`ttl_secs`).
+A secret placeholder expires only when it was given a time: `ttl_secs` of
+`register_capability`, or `default_ttl_secs` of the masker.
 `register_capability` refuses an empty `allowed_targets` or
 `allowed_argument_paths` with `invalid_argument` (leave the member out to allow
-any), and a value that is not a list of strings with `invalid_type`. A secret
-under a JSON key that names one, such as `{"password": "..."}`, is masked too,
-and a secret whose token is revoked stays masked.
+any), and a value that is not a list of strings with `invalid_type`. The masker
+also masks a value of eight characters or more that stands, quoted, after a name
+that ends in `api_key`, `apikey`, `secret`, `password` or `token`, also when the
+name is a JSON key, as in `{"password": "..."}`. A secret whose token is revoked
+stays masked.
 
 See [Deterministic guardrails](../interceptors/guardrails) for `Permissions`
 filesystem rules across all six SDKs, and each SDK README for error types and
