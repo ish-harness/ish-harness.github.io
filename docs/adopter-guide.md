@@ -967,8 +967,8 @@ named arguments), the async model, error wrappers, and cleanup syntax are
 the only differences between the SDKs; the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
 lists them. The [changelog](./changelog) lists names renamed or removed by
-each release, and the [migration guide](./migration) shows the `0.1.x` to `0.2.0`
-changes side by side.
+each release, and the [migration guide](./migration) covers upgrading to `0.2.1`
+and the change from `0.1.x`.
 
 ## Safety before production
 
