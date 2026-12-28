@@ -489,7 +489,10 @@ client you write by hand must too:
   `Transfer-Encoding` other than one `chunked`, is 400. So is an HTTP/1.0 request with `Transfer-Encoding`.
 - `Expect: 100-continue` is answered `100 Continue` only after the token, the browser checks and the declared length have
   passed. Any other `Expect` is 417.
-- A client that stops sending inside a head or a body and closes its side is answered 400.
+- A client that stops sending inside a head or a body and closes its side is answered 400. A client that closes only
+  its sending side after a whole request is still answered. Its run is cancelled when the connection is reset or a write
+  to it fails; to find that out, such a client now and then gets a `100 Continue` response, a comment line in an event
+  stream or a space before the next NDJSON record.
 - The head of a request is checked first, then the bearer token, and only then the rest: a malformed head is 400 or 431
   even without a token, and every other problem of a request without the token is 401.
 - A `HEAD` request gets the response head only, with the `Content-Length` of the full response. No route of either
@@ -531,5 +534,8 @@ client keeps reading.
 ## Approval webhooks
 
 Every SDK's HTTP server supports an optional approval webhook URL and public base URL: the `webhook_url` and `public_base_url` options of the server (`WebhookUrl` and `PublicBaseUrl` of `HttpServerOptionsInit` in Go, `withWebhookUrl` and `withPublicBaseUrl` of `HttpServerOptionsInit` in Java, `webhookUrl` and `publicBaseUrl` in C#). Rust builds the canonical approval notification and delivers it with a bounded timeout and concurrency.
+
+A run that pauses for approval is answered 202 also when `on_approval_required` or the webhook fails; the failure is
+written as a [warning](../interceptors/observability#warnings-on-stderr). The webhook is sent after the answer.
 
 A `202 approval_required` response includes `resume_url`. Rust builds it from the configured public base URL and the approval snapshot identifier, so the approval can be resumed through the server API.

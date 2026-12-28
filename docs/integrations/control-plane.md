@@ -371,6 +371,10 @@ The server exposes authenticated routes under `/api/`. Common route groups inclu
 | Decisions | `POST /api/decide` | Run one structured decision. See [Decisions](#decisions). |
 | OpenTelemetry trace ingest | `POST /api/otel/v1/traces`, `POST /api/public/otel/v1/traces` | Accept authenticated trace data in the common OpenTelemetry HTTP/JSON format. The `/public/` route is an SDK path alias, not an unauthenticated endpoint. |
 
+A pause approved with `POST /api/approvals/{id}/resolve` can be resumed once; a rejected pause cannot be. The route
+answers 409 when the approved run is being resumed, was already resumed, or must be reconciled first. It and
+`POST /api/side-effects/{id}/reconcile` answer 500 when the database fails. Error bodies carry `error`.
+
 Authentication accepts a bearer token or `X-Ish-Key`. Keys map to a tenant and a role (`admin`, `developer`, or `auditor`):
 
 | Key | May call |

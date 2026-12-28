@@ -186,6 +186,10 @@ You can see it happen:
   then the retried reply. Over ACP, which cannot retract a chunk, the retry arrives as an `_ish/session_event`
   notification. The stored history and the final result hold only the final attempt.
 
+A provider that answers 200 with one JSON body instead of an event stream is asked once. In a cascade, a model that
+answers 401, 402 or 403 is passed over for the next one. An API key that is not a valid HTTP header value, such as one
+with a line break at its end, is a configuration error.
+
 A **redirect** (any 3xx answer) is a final error. ish does not follow it, because the request carries your provider key.
 The error says where the redirect goes; set `base_url` to that location. The same holds for
 [decisions](./models#decisions-api-modeldecide) and for [MCP servers over HTTP](./protocols/mcp).
