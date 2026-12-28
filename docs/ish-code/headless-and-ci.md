@@ -89,6 +89,9 @@ When the run fails, the result has an `error` with a `code` and a `message`.
 A run that stops at `max_turns` or `length_error` is still a finished run with status 0, so a script should read
 `stop_reason` from the JSON line to tell a finished task from a capped one.
 
+`ish code eval`, `serve-mcp` and the interactive session use the same statuses for a bad configuration (2), and `eval`
+also for a provider failure (3) and a context overflow (4). A failed turn ends neither a session nor the server.
+
 ```sh
 # Run, then read the stop reason without parsing logs.
 ish code run --task-file ./task.md --output-format json > result.json
