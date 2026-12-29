@@ -287,7 +287,9 @@ A bus keeps its last 10,000 events (at most 64 MiB of payloads) for `history` an
 read stays in its inbox until it is read. Messages that wait for their agent are limited: one inbox holds at most 1,000
 waiting messages and 10 MiB of payloads, and all inboxes together at most 10,000 messages and 64 MiB. A publish over a
 limit fails with `Queue capacity reached`, and nothing is kept or delivered; `publish_batch` publishes all of its events
-or none.
+or none. `publish_batch` refuses a member an event draft does not have (`event_id`, `source`, `timestamp`) with
+`invalid_argument`. To publish an event read from the history again, pass its `topic` and its `payload` as
+`payload_text`.
 
 A message stops waiting when it is handed to its agent: `inbox` returns it, `poll` takes it from a subscription whose
 pattern is exactly `inbox.<agent>`, or `callback_plan` is asked for that topic while a callback is registered for exactly

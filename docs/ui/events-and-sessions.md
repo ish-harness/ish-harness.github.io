@@ -480,7 +480,7 @@ The same operations exist in all three adapters (`AgentSession` methods in the S
 
 | Control | Effect |
 | :--- | :--- |
-| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes `PromptPart`s of the kinds `text`, `image`, `resource_link` and `resource`; another kind, or a member a kind does not have, is `invalid_request`. An image that cannot be decoded is refused at the call with [`invalid_argument`](./http-routes-and-errors#error-codes): no turn starts and nothing is stored. |
+| `prompt(text)`, `prompt_parts(parts)` | Start a turn; returns a stream. `prompt_parts` takes `PromptPart`s of the kinds `text`, `image`, `resource_link` and `resource`; another kind is `invalid_request`, and a member a kind does not have is `invalid_argument`. An image that cannot be decoded is refused at the call with [`invalid_argument`](./http-routes-and-errors#error-codes): no turn starts and nothing is stored. |
 | `cancel()` | Stop the turn in progress. The result has stop reason `cancelled`, no tool call starts afterwards, and the session stays usable. |
 | `answer_permission(request_id, option_id)` | Answer a permission request that paused the turn; the same turn then continues. |
 | `set_mode(mode)` | `auto`, `ask` or `readonly`. |
@@ -781,6 +781,16 @@ you give it; put credentials in `env` and `headers`.
 
 The servers of a session start together, so a slow one does not hold up the others. `timeout` on a server's entry sets how
 long each request to it may take. See [MCP](../integrations/protocols/mcp#timeouts-and-cancelled-requests).
+
+A member of a server's entry that nothing declares is refused with `invalid_argument`.
+
+## What a session refuses when it opens
+
+A session reads and checks its agent as `agent.run` does, before anything opens, so `start_session`, a load, `serve_http`
+and `serve_acp` answer with the run's code and message: a value of the wrong type, a member that nothing declares, a cost
+cap or price that cannot be used, a model of a sub-agent or draft that a run would refuse. A member of one run
+(`history`, `approved_actions`, `spent`, `user_prompt`, or a checkpoint, stream or trace member) is refused with
+`invalid_argument` in a session's agent; give it to the call that runs.
 
 ## Errors keep the session
 

@@ -23,6 +23,8 @@ untrusted commands. They check text only: images in a prompt or a tool result
 are not inspected.
 :::
 
+An empty or blank entry of `denied_commands` or `blocked_keywords` is refused with `invalid_argument`.
+
 ## Block commands and keywords
 
 Set the `guardrails` member of the `Agent` to configure the Rust guardrail

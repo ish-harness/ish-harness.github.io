@@ -358,7 +358,12 @@ The server speaks HTTP/1.1 only and has fixed limits:
 
 ## Operational API
 
-The server exposes authenticated routes under `/api/`. Common route groups include:
+The server exposes authenticated routes under `/api/`. A body member that a route does not declare is refused with 400
+(`unknown option '<name>'; options are [...]`), and a body that is not JSON is answered 400. The OpenTelemetry ingest routes
+ignore members they do not know. `POST /api/policy/test-mask` refuses a `patterns` that is not empty, and a trace score
+keeps its `source`.
+
+Common route groups include:
 
 | Area | Routes | Purpose |
 | --- | --- | --- |

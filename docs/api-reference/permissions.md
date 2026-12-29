@@ -102,6 +102,11 @@ command is not looked at; use a sandbox to keep commands away from files.
 - A rule for a folder such as `/data/**` does not allow the share `\\data\...`;
   name the share (`//server/share/**`) to allow it. A deny rule covers both.
 - On Windows a rule written with `\` means what it means with `/`.
+- On Windows a rule written from the root without a drive, such as `/etc/**` or `/**`, holds on every drive when it
+  denies, and in a `grep`, `glob` or `ls` walk of a folder on any drive. When it allows, it holds on the drive of the
+  workspace folder only; without a workspace folder it allows only a path written without a drive. A rule that names a
+  drive (`C:/etc/**`) is for that drive; a deny rule of this kind also covers `/etc/...` when no workspace folder says which
+  drive such a path is on.
 - On Linux and macOS `\` and `c:` in a path are ordinary characters of a name. A rule that denies, asks or
   rejects and is written with `\` covers both readings, as a character of a name and as a separator; a rule that
   allows covers only the literal one.

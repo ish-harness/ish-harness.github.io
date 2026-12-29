@@ -482,7 +482,7 @@ The `code` of the error says what failed:
 | `budget_exceeded` | `max_total_tokens` or `max_cost_usd` was reached and `on_budget_exceeded` is `raise` (the default, `summarize_and_exit`, ends the run with a result) |
 | `model_usage_error` | The cost of a call is unknown or not valid, for example a call without a price under `max_cost_usd` |
 | `guardrail_violation` | A guardrail refused a prompt, call, result or answer |
-| `guardrail_configuration`, `cost_configuration`, `structured_output_configuration` | The settings for guardrails, cost or the output schema are not valid |
+| `cost_configuration`, `structured_output_configuration` | The settings for cost or the output schema are not valid |
 | `structured_output_invalid` | The answer never matched the schema, repairs included |
 | `approval_required` | Nothing: the run waits for an [approval](../persistence/state-snapshots) |
 | `sandbox_unavailable`, `sandbox_gone` | A container or an application's [sandbox](../integrations/sandboxes) cannot be reached, or was lost with its files |
@@ -504,7 +504,9 @@ A failed turn of a session has the same `code` and `details` in its `error` even
 A call refuses what it cannot read instead of ignoring it, before any model call:
 
 - A member or option that a constructor, value, method or request does not declare fails with `invalid_argument`
-  (`unknown option '<name>'`). The details have the `name` and, where the member is nested, its `path`.
+  (`unknown option '<name>'`). The details have the `name` and, where the member is nested, its `path`. This holds for
+  the request of every operation and for a member at the top of an agent. `model_config.extra` takes members for the
+  provider; the run options have no `extra`.
 - An unknown key of a `model_config` fails with `invalid_argument` (`unknown option 'modle'; options are [...]`),
   wherever the configuration is read. `model` is still read as `name`. Put members this version does not list under
   `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, `host` or `extra`, is refused.

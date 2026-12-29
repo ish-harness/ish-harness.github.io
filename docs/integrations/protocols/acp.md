@@ -201,6 +201,9 @@ Events with no ACP counterpart (background jobs, compaction, per-call usage and 
 update, or between turns as an extension notification, `_ish/session_event {sessionId, event}`. A client that ignores
 `_meta` and unknown `_` notifications loses only those. The exact ish stop reason is always in `_meta.ish.stop_reason`.
 
+A member that nothing declares is refused in an `_ish/...` request with `invalid_argument`. ACP's own messages ignore a
+member they do not know, as the protocol is extended through `_meta`.
+
 ### Stop reasons
 
 | ish | ACP `stopReason` |

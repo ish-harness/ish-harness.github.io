@@ -175,6 +175,9 @@ server's clients started or loaded (reason `server_closed`), but not a session a
 | `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
 | `DELETE /api/sessions/{id}` | Close the session. Its log stays in the store, see [sessions and replay](./events-and-sessions#sessions-and-replay). With `?stored=true` the stored session is deleted, where the server allows it (`allow_session_delete`, `ISH_ALLOW_SESSION_DELETE`). |
 
+A member of a request body or a query that nothing declares, also in an entry of `mcp_servers` or in a prompt part, is
+refused with 400 `invalid_argument` (`unknown option '<name>'; options are [...]`).
+
 A session names at most 16 MCP servers. More are answered 400 with `details.max_mcp_servers`.
 
 The MCP servers and the `cwd` a client chose are checked against the server's options at every load, also when they come
