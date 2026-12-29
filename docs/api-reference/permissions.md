@@ -113,8 +113,8 @@ command is not looked at; use a sandbox to keep commands away from files.
 ### What is refused
 
 A rule with an unknown member fails with `invalid_argument`
-(`unknown option '<name>'`), and so does a misspelled `mode`. So does a `check_tool_call` whose arguments are
-not an object. A `path`, `command`, `code` or `pattern` that the call is judged by
+(`unknown option '<name>'`), and so does a misspelled `mode`. A value of the wrong type fails with `invalid_type`,
+as does a `check_tool_call` whose arguments are not an object. A `path`, `command`, `code` or `pattern` that the call is judged by
 and that is not a string fails the check.
 
 `Permissions` also refuses, with `invalid_argument`, a rule without `paths`, and a

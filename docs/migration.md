@@ -27,6 +27,22 @@ and the same defaults.
 
 **Unset and empty values.** A zero value on a plain member (an empty text, `0`, `false`) is not sent and means "not set", so Rust applies its default (for example the configured default model: `model: ""`). This holds in every SDK for an empty text. A value read from the environment that must be present is checked before the configuration is built: an empty one is left out, not refused. Where the empty value is valid with another meaning, or leaving it out would permit more than the caller asked (an empty allow list, an empty token, an empty folder of a sandbox), the member is not plain: a pointer in Go (`new("")`), an `Option` in Rust, and sent as given in every SDK. An empty value of such a member that Rust used to never see is now read or refused by Rust.
 
+**A value of the wrong type.** A caller's value of another type than the operation declares is refused with `invalid_type`, at any depth: `allowed_domains[1] must be a string`. Before, 0.2.0 left some of them out of a list or read the default in their place, among them entries of a guardrail's `denied_commands` and `blocked_keywords`, which then blocked less, and a `bm25` or sanitize setting. Where an operation already refused such a value with `invalid_argument`, the code is now `invalid_type`. A whole number written as a float (`5.0`) is read as the integer where an integer is declared.
+
+**The codes that change.** For a value of the wrong type these now answer `invalid_type`: a member of `model_config`, a `*_handle` of a run, `data_plane_policy` and its members, tool descriptor members (`tool.execution_metadata.normalize` too), `permissions.check_tool_call`'s `input_payload`, the handles of `agent.request.compose`, and an evaluation case's `expected` and its members (before: `invalid_argument` or `unclassified_error`). A model configuration value of the right type that is not accepted, such as `timeout: -1`, is `invalid_argument` (before: `unclassified_error`). No refusal repeats the value.
+
+**More values that are refused.** With `invalid_type`: a `model_config` or a `workflows` entry that is no object, the tool members `operation`, `base_payload`, `arguments_field`, `result_text_field`, `result_parts_field`, `max_result_chars`, `entity_type`, `inputSchema` and `output_schema`, a `host_persistence` or its `hooks`, the models and children of sub-agent definitions, `context_host_entries`, an `extra` that is no object, and the options of `agent.options.validate`, which now refuses what a run refuses by its form. A keyword of a `structured_output_schema` that cannot be read (`required: "name"`, `maxLength: "3"`) is a structured-output configuration error.
+
+**Schemas from a generator.** A `structured_output_schema` may carry `x-` keywords, `$comment`, `discriminator`, `contentEncoding` and `contentMediaType`: they only annotate, and no reply is checked against them (before: refused). A whole number may be written `5.0`, and `exclusiveMinimum` and `exclusiveMaximum` may be booleans. Any other keyword that a reply would not be checked against (`not`, `if`, `prefixItems`) is still refused.
+
+**A caller's mistake has a code.** A wrong value or a missing argument is `invalid_argument`, and a wrong type is `invalid_type` (before: `unclassified_error` for many of them). Among them: an id that names no open handle, a `timeout` or `timeout_seconds` that is not above zero, an unknown `host_persistence` hook, a duplicate tool or sub-agent name, a `context_window_tokens` below 4, a custom mask pattern that is no regular expression, a `run_id` of the wrong form, an id of a job, checkpoint, approval snapshot or side-effect intent that the store does not have, and an evaluation case or artifact that is not valid. A member `delegation` does not have is refused, and a wrong member is `invalid_delegation` naming it. `agent.options.validate` refuses a `delegation`, a `structured_output_schema` and a `host_persistence` as the run does (before: it answered valid).
+
+**What cannot be decoded.** A decode error is `invalid_argument` only for what the call was given; stored data that does not decode, such as a saved approval snapshot, is `unclassified_error` (before: `invalid_argument`).
+
+**A refused path is `permission_denied`.** `sandbox.resolve` and the context storage operations answer a path that leaves their folder as the other file operations do (before: `unclassified_error`).
+
+**A quoted secret ends at its own quote.** The value after `password=`, `token:` and the like is masked up to the first quote of the kind that opened it that is not escaped (before: up to any quote, so a value that held one was shown from there on). The guardrails' secret masking does the same for a password (before: up to the first space or quote), finds a password or an API key in a JSON member, and keeps the closing quote it used to remove: `password="[REDACTED_PASSWORD]"`. Text between an opening such as `token="` and the next quote of its kind counts as the value, so a piece of source code can be masked there, and a command that never closes the quote can stop appearing live after 64 KiB (its final result is complete).
+
 **A misspelled member of `model_config`.** A plain `model_config` with a key that `ModelConfig` does not have (`{"modle": 1}`) is refused with `invalid_argument`, `unknown option 'modle'; options are [...]`, where the configuration is read: a run or stream, a sub-agent, a draft model, a cascade member, a session, `Model.generate` and an agent's configuration. Before, it was ignored. `model` is still read as `name` (`max_tokens` also in a sub-agent's or draft model's configuration), and the options of a host model provider are its own. A member you want carried that this version does not list goes under `extra` (the built-in providers ignore what they do not know; add provider request fields with `extra_body`). A key of `extra` that names a member of `ModelConfig`, or `model`, is refused: neither value silently wins.
 
 **`ModelConfig` has `context_window_tokens`.** The context window of the model in tokens (at least 4), in place of the one Rust knows for it. 0.2.0 read the key of a plain configuration, and the typed `ModelConfig` of no SDK had it; now all six do. An agent's own `context_window_tokens` counts before it.
@@ -659,6 +675,8 @@ the difference between omitted and false.
 - Compaction events include `context_used_before` and `archive_id`.
   Session MCP servers accept a `timeout` in seconds, greater than zero and
   at most 86400. The default is 30 seconds for requests and 300 for tool calls.
+  A `timeout` that is not a number fails with `invalid_type`, and a number outside
+  that range with `invalid_argument`.
 - The sandbox's `bash` and its background jobs now honor kernel isolation.
   An isolated sandbox's jobs can outlive the session. End jobs explicitly
   when they should stop with the session.
@@ -1101,8 +1119,9 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - **A cancelled run waits for its file calls.** The built-in file tools stop at their next safe point and the run ends only then (within 10 s, as for a tool that changes state), so nothing is still at work in the workspace once the result is returned; a change that was already made is reported as the call's result. A `bash` call is ended by its job supervisor, as before.
 - **A provider failure of `model.generate` is `model_failure`**, as in `agent.run`, with `kind`, `message` and `retry_after_seconds` in its details; a call that ran out its `timeout` is one of these. In 0.2.0 it was `unclassified_error`.
 - **A `Model` sends what its constructor was given** in Rust, Python and C#: `messages`, `tools`, `timeout` and `model_config` were ignored. `model_config` beside `model` is now refused with `invalid_argument`, and a call's own option replaces the constructor's.
-- **A member of a run that cannot be read:** a `data_plane_policy`, `known_secrets` or `max_total_tokens` of the wrong type, and every other plainly read member of a run, a fleet's job
-  or an async job, is refused with `invalid_argument` and its name before any model call (`max_total_tokens must be a non-negative integer`). 0.2.0 dropped it
+- **A member of a run that cannot be read:** `data_plane_policy`, `known_secrets`, `max_total_tokens` and every other plainly read member of a run, a fleet's job
+  or an async job is refused with its name before any model call. A `known_secrets` or `max_total_tokens` of the wrong type is `invalid_type` (`max_total_tokens must be
+  an integer`); a wrong value of the right type is `invalid_argument`. 0.2.0 dropped it
   silently, so the run went on without its data policy, its secrets or its token limit.
 - **A schema no reply can be checked against is refused.** A structured-output schema that follows more than 64 `$ref`, `allOf`, `anyOf` and `oneOf` in a row without a step into the value is refused when it is given: no reply could be
   checked against it.
@@ -1189,7 +1208,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
   the two. A process ish did not start, such as one a daemon starts for a command, is never signalled.
   On Windows `execute` now needs the job supervisor and fails where that cannot start.
 - Shells that ish starts (the `bash` tool, hooks, sandboxes) get a character set in which `bash` reads a line as ish checked it: the user's when it is UTF-8 or `C`, else `LC_CTYPE=C`. The other language settings stay.
-- **`fetch_page` refuses a `timeout_seconds`** that is zero, negative, not a number or too large to be a length of time with `invalid_argument`. In 0.2.0 a
+- **`fetch_page` refuses a `timeout_seconds`** that is zero, negative or too large to be a length of time with `invalid_argument`, and one that is not a number with `invalid_type`. In 0.2.0 a
   value of about 1.8e19 or more made the call panic, and the other refusals were `unclassified_error`.
 - Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
   be put in one does not start.
@@ -1234,7 +1253,7 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - **A gated tool is not served to an MCP client.** `McpServer` refuses a tool that sets `requires_approval`, `requires_skill` or
   `skills`, or `exposed_to_model` false, with `invalid_argument`. 0.2.0 served it and ran it without the gate. See
   [serve tools](./integrations/protocols/mcp#serve-tools).
-- A `*_handle` member of a run or tool written as JSON that is not a string is `invalid_argument`; it was read as absent.
+- A `*_handle` member of a run or tool written as JSON that is not a string is refused with `invalid_type`; it was read as absent.
 - A range, pattern, path, section, content or size that the context store or a document index cannot take is `invalid_argument`
   (0.2.0: `unclassified_error`). The refusal of a value over a key's ceiling now ends `Write less to this key: split the
   content over several keys.`

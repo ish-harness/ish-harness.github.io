@@ -473,6 +473,7 @@ The `code` of the error says what failed:
 | `context_overflow` | The request does not fit the model's context window, even after a [compaction](../context/conversation-compaction) |
 | `auth_required` | The provider's API key is missing; `details.variables` names the environment variables that can hold it |
 | `invalid_argument` | An option or the history; no model request was made for it |
+| `invalid_type` | A value of the wrong type; no model request was made for it |
 | `budget_exceeded` | `max_total_tokens` or `max_cost_usd` was reached and `on_budget_exceeded` is `raise` (the default, `summarize_and_exit`, ends the run with a result) |
 | `model_usage_error` | The cost of a call is unknown or not valid, for example a call without a price under `max_cost_usd` |
 | `guardrail_violation` | A guardrail refused a prompt, call, result or answer |
@@ -502,11 +503,14 @@ A call refuses what it cannot read instead of ignoring it, before any model call
 - An unknown key of a `model_config` fails with `invalid_argument` (`unknown option 'modle'; options are [...]`),
   wherever the configuration is read. `model` is still read as `name`. Put members this version does not list under
   `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, is refused.
-- A member of a run of the wrong type, such as `max_total_tokens`, `known_secrets` or `data_plane_policy`, fails with
-  `invalid_argument` and its name. So does a `*_handle` member of a run or tool written as JSON that is not a string.
-- Some calls report a wrong type as `invalid_type`: the `Persistence` and approval resume calls (which then write
-  nothing), `SecretMasker` registrations, and a `persistence_handle` or `namespace` of `context.create` or
-  `memory.create` that is not a string. A `null` value there counts as not given.
+- A value of another type than the call declares fails with `invalid_type`, at any depth, and the message says where:
+  `TypeError: allowed_domains[1] must be a string`. Nothing is left out of a list or replaced by its default. This
+  covers, among others, the members of a run and of a `model_config`, a `data_plane_policy`, `known_secrets`, tool
+  descriptors, and a `*_handle` member of a run or tool written as JSON.
+- A value of the right type that is not accepted fails with `invalid_argument`, for example `-1` for
+  `max_total_tokens`.
+- A whole number written as a float (`5.0`) is accepted where an integer is declared, and a `null` member counts as
+  not given. The `Persistence` and approval resume calls write nothing when they refuse a value.
 - An unknown `preset` or a misspelled choice, such as a permission `mode`, fails with `invalid_argument` and the
   accepted names.
 
