@@ -241,7 +241,8 @@ for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
 of its budgets). `details` is absent (`None`, `undefined`, `null` or a nil pointer; an `Option` in Rust) when a member
 the class requires is missing or of the wrong kind, so test it before you read it. The raw object is `raw_details` in
 Python, `rawDetails` in TypeScript, `RawDetails` in C#, `RawDetails()` in Go (it returns the map and an error),
-`raw_details()` in Rust and `getRawDetails()` in Java, on every error class. An error that your own code builds with a code outside the
+`raw_details()` in Rust (an owned map) and `getRawDetails()` in Java, on every error class and on the base error. In Go,
+assigning a typed error's `Details` replaces its record, and that is what is reported. An error that your own code builds with a code outside the
 catalogue keeps that code.
 
 | SDK | Base error | Typed error for `approval_required` |
