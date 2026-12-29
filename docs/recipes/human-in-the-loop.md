@@ -86,9 +86,9 @@ try:
     except errors.ApprovalRequiredError as pause:
         # A run that reaches a requires_approval tool stops with ApprovalRequiredError.
         details = pause.details
-        action = details.action
-        assert details.snapshot_id is not None and action is not None
-        snapshot_id = details.snapshot_id
+        if details is None or details.snapshot_id is None or details.action is None:
+            raise
+        snapshot_id, action = details.snapshot_id, details.action
         print(f"[PAUSED] Snapshot ID: {snapshot_id}")
         print(f"[PAUSED] Pending action: {action['name']} {action['arguments']}")
 
@@ -168,7 +168,8 @@ try {
   } catch (error) {
     // A run that reaches a requires_approval tool stops with ApprovalRequiredError.
     if (!(error instanceof errors.ApprovalRequiredError)) throw error;
-    const { snapshot_id: snapshotId, action } = error.details;
+    const snapshotId = error.details?.snapshot_id;
+    const action = error.details?.action;
     if (snapshotId === undefined || action === undefined) throw error;
     console.log(`[PAUSED] Snapshot ID: ${snapshotId}`);
     console.log("[PAUSED] Pending action:", action.name, action.arguments);
@@ -255,7 +256,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(result) => result,
         // A run that reaches a requires_approval tool stops with ApprovalRequired.
         Err(Error::ApprovalRequired(pause)) => {
-            let details = pause.details;
+            let details = pause.details.clone().ok_or("the approval pause carries no details")?;
             let snapshot_id = details.snapshot_id.clone();
             let action = details.action.clone().ok_or("the approval pause names no action")?;
             println!("[PAUSED] Snapshot ID: {snapshot_id}");
@@ -354,6 +355,9 @@ func main() {
 	// A run that reaches a RequiresApproval tool stops with ApprovalRequiredError.
 	if pause, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
 		details := pause.Details
+		if details == nil || details.SnapshotID == nil || details.Action == nil {
+			panic(err)
+		}
 		fmt.Println("[PAUSED] Snapshot ID:", *details.SnapshotID)
 		fmt.Println("[PAUSED] Pending action:", details.Action.Name, details.Action.Arguments)
 
@@ -436,7 +440,7 @@ try
 {
     result = agent.Run(Prompt);
 }
-catch (ApprovalRequiredError pause)
+catch (ApprovalRequiredError pause) when (pause.Details is { SnapshotId: not null, Action: not null })
 {
     // A run that reaches a RequiresApproval tool stops with ApprovalRequiredError.
     var details = pause.Details!;
@@ -513,6 +517,9 @@ try {
 } catch (ApprovalRequiredError pause) {
   // A run that reaches a requiresApproval tool stops with ApprovalRequiredError.
   var details = pause.getDetails();
+  if (details == null || details.getSnapshotId() == null || details.getAction() == null) {
+    throw pause;
+  }
   System.out.println("[PAUSED] Snapshot ID: " + details.getSnapshotId());
   System.out.println("[PAUSED] Pending action: " + details.getAction().getName() + " " + details.getAction().getArguments());
 

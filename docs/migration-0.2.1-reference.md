@@ -308,6 +308,8 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | all | `AgentStreamResultResponse.warnings` | a list of `Warning` (`code`, `message`), like `AgentRunResponse.warnings` |
 | all | `CancelledError()`, `InvalidArgumentError()`, `UnclassifiedError()` | the constructor takes the message and a details record: `CancelledDetails`, `InvalidArgumentDetails`, `UnclassifiedDetails`. `InvalidRequestError` is new and takes `InvalidRequestDetails` |
 | Go, Rust | `CancelledError.details`, `InvalidArgumentError.details`, `UnclassifiedError.details` | the field has the type of the details record (was `map[string]any`, `serde_json::Map<String, Json>`) |
+| all | `details` of an error class with documented members | can be absent (`None`, `undefined`, `null`, a nil pointer, `Option`): a member the class requires is missing or of the wrong kind. Test it before you read it |
+| all | `details` as the raw object | `raw_details` (Python), `rawDetails` (TypeScript), `RawDetails` (C#, was `IshException.Details`), `RawDetails()` (Go, was the field `errors.Error.Details`; returns the map and an error), `raw_details()` (Rust, returns a `Cow`), `getRawDetails()` (Java) |
 | TypeScript | `ApprovalRequiredDetails`, `ModelFailureDetails` | `ApprovalRequiredDetails.history` is `ChatMessage[]` and it has `spent`; `ModelFailureDetails` has `stop_reason`, `event` and `ext` |
 | all | `SandboxGrepRequest.query` | `pattern` |
 | Python, TypeScript, Go, C#, Rust | `Permissions.check_file_tool` | always returns a decision, so the result is no longer optional |

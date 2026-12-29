@@ -59,9 +59,9 @@ try:
     result = agent.run("Suspend account A-104.")
     print(result.content, result.total_tokens)
 except errors.ApprovalRequiredError as error:
-    print(f"Approval required: {error.details.reason}")
+    print(f"Approval required: {error.details and error.details.reason}")
 except errors.BudgetExceededError as error:
-    print(f"Budget exceeded: {error.details.reason}")
+    print(f"Budget exceeded: {error.details and error.details.reason}")
 ```
 
   </TabItem>
@@ -83,9 +83,9 @@ try {
   console.log(result.content, result.total_tokens);
 } catch (error) {
   if (error instanceof errors.ApprovalRequiredError) {
-    console.log(`Approval required: ${error.details.reason}`);
+    console.log(`Approval required: ${error.details?.reason}`);
   } else if (error instanceof errors.BudgetExceededError) {
-    console.log(`Budget exceeded: ${error.details.reason}`);
+    console.log(`Budget exceeded: ${error.details?.reason}`);
   } else {
     throw error;
   }
@@ -115,8 +115,8 @@ fn main() -> Result<(), Error> {
     let agent = Agent::new().model("openai:gpt-4o-mini").tools([&tool]);
     match agent.run("Suspend account A-104.") {
         Ok(result) => println!("{} {:?}", result.content, result.total_tokens),
-        Err(Error::ApprovalRequired(error)) => println!("Approval required: {}", error.details.reason),
-        Err(Error::BudgetExceeded(error)) => println!("Budget exceeded: {}", error.details.reason),
+        Err(Error::ApprovalRequired(error)) => println!("Approval required: {}", error.details.map(|details| details.reason).unwrap_or_default()),
+        Err(Error::BudgetExceeded(error)) => println!("Budget exceeded: {}", error.details.map(|details| details.reason).unwrap_or_default()),
         Err(other) => return Err(other),
     }
     Ok(())
@@ -151,9 +151,9 @@ func main() {
 	}
 	agent := ish.Agent{Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}}
 	result, err := agent.Run("Suspend account A-104.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil {
 		fmt.Println("Approval required:", approval.Details.Reason)
-	} else if budget, ok := errors.AsType[*isherrors.BudgetExceededError](err); ok {
+	} else if budget, ok := errors.AsType[*isherrors.BudgetExceededError](err); ok && budget.Details != nil {
 		fmt.Println("Budget exceeded:", budget.Details.Reason)
 	} else if err != nil {
 		panic(err)
@@ -220,9 +220,9 @@ try {
     var result = agent.run("Suspend account A-104.");
     System.out.println(result.getContent() + " " + result.getTotalTokens());
 } catch (ApprovalRequiredError error) {
-    System.out.println("Approval required: " + error.getDetails().getReason());
+    System.out.println("Approval required: " + (error.getDetails() == null ? "" : error.getDetails().getReason()));
 } catch (BudgetExceededError error) {
-    System.out.println("Budget exceeded: " + error.getDetails().getReason());
+    System.out.println("Budget exceeded: " + (error.getDetails() == null ? "" : error.getDetails().getReason()));
 }
 ```
 
@@ -232,19 +232,22 @@ try {
 ## Results, approvals, runtime errors
 
 Every Rust failure reaches the host as one base error type that carries a
-stable `code`, `details`, and Rust's message. Each code in Rust's error
+stable `code`, a raw details object, and Rust's message. Each code in Rust's error
 catalogue (`crates/ish-core/schemas/error-codes.json`) also has a typed error
 class in the `errors` namespace, so you can catch an approval interrupt or a
-budget stop directly. A typed error's `details` member holds its typed details;
+budget stop directly. A class with documented details members also has `details`, which holds them typed;
 for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
 `source_data`, `inherited_source_data` and `spent` (what the paused run had used
-of its budgets). An error that your own code builds with a code outside the
+of its budgets). `details` is absent (`None`, `undefined`, `null` or a nil pointer; an `Option` in Rust) when a member
+the class requires is missing or of the wrong kind, so test it before you read it. The raw object is `raw_details` in
+Python, `rawDetails` in TypeScript, `RawDetails` in C#, `RawDetails()` in Go (it returns the map and an error),
+`raw_details()` in Rust and `getRawDetails()` in Java, on every error class. An error that your own code builds with a code outside the
 catalogue keeps that code.
 
 | SDK | Base error | Typed error for `approval_required` |
 | --- | --- | --- |
-| Python | `IshError` subclasses (`code`, `message`, `details`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
-| TypeScript | `IshError` subclasses of `Error` (`code`, `message`, `details`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
+| Python | `IshError` subclasses (`code`, `message`, `raw_details`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
+| TypeScript | `IshError` subclasses of `Error` (`code`, `message`, `rawDetails`, `cause`) | `errors.ApprovalRequiredError` (`error.details.reason`) |
 | Rust | `errors::Error`, one variant per class | `Error::ApprovalRequired(error)` (`error.details.reason`) |
 | Go | `Error` and one wrapper struct per class | `*errors.ApprovalRequiredError` through `errors.AsType` (`error.Details.Reason`) |
 | C# | `IshException` subclasses | `ApprovalRequiredError` in `Ish.Harness.Errors` (`error.Details.Reason`) |

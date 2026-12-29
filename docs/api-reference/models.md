@@ -110,8 +110,9 @@ System.out.println(new Model("openai:gpt-4o-mini").generate("Say hello."));
 ## Provider cascades (`ModelConfig.providers`)
 
 A cascade lists providers in fallback order in the `providers` member of the
-model configuration. Each entry (a `types.ModelProvider`) has a `provider` and
-a `model` (and may carry its own `base_url`, `api_key`, and retry settings).
+model configuration. Each entry (a `types.ModelProvider`, always an object) has a `provider` and
+a `model` (and may carry its own `base_url`, `api_key`, `timeout` and retry settings). Nothing else stands beside
+`providers`, and the agent's `timeout` limits each entry that sets none.
 The Rust runtime evaluates it:
 
 <Tabs groupId="language">

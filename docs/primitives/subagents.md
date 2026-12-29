@@ -262,6 +262,10 @@ flowchart LR
 
 A child that Rust runs can use the parent tools named in its `tools`. Without `tools` it gets every parent tool except `task`; an empty list gives it none. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
 
+A child's model is read as the run's model is: a string such as `anthropic:claude-sonnet-4-6` names the provider and the
+model, and without a `base_url` or `api_key` of its own the child uses the environment's. A child that sets no
+`timeout` takes the run's. A speculative draft model is read the same way.
+
 A child that Rust runs and that stops early is a failed `task` call, not an empty answer. The parent is told why: the child reached its turn limit, its reply was cut off at the length limit, or it ended with an empty reply.
 
 For background work, a `Fleet` launches, checks, lists, and cancels jobs.

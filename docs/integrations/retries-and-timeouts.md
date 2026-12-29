@@ -28,8 +28,9 @@ attempt, the waits between attempts and the reply. When it passes, the call ends
 `request exceeded the configured deadline of N s` and is not retried. A retry whose wait would end after the deadline is
 not started.
 
-In a [cascade](./models#provider-architecture), set these options on each entry of `providers`. Options next to
-`providers` are not used.
+In a [cascade](./models#provider-architecture), set these options on each entry of `providers`; an option next to
+`providers` is refused with `invalid_argument`. The agent's `timeout` limits each entry that sets none: it is a limit
+per entry, not one for the cascade as a whole.
 
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>

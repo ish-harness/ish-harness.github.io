@@ -46,7 +46,7 @@ agent = Agent(name="cleaner", model="openai:gpt-4o-mini", tools=[tool], persiste
 try:
     print(agent.run("Remove the temporary report.").content)
 except errors.ApprovalRequiredError as error:
-    print(f"Review the pending action for snapshot {error.details.snapshot_id}")
+    print(f"Review the pending action for snapshot {error.details and error.details.snapshot_id}")
 ```
 
   </TabItem>
@@ -64,7 +64,7 @@ try {
   console.log(agent.run("Remove the temporary report.").content);
 } catch (error) {
   if (!(error instanceof errors.ApprovalRequiredError)) throw error;
-  console.log(`Review the pending action for snapshot ${error.details.snapshot_id}`);
+  console.log(`Review the pending action for snapshot ${error.details?.snapshot_id}`);
 }
 ```
 
@@ -94,7 +94,7 @@ fn main() -> Result<(), Error> {
     match agent.run("Remove the temporary report.") {
         Ok(result) => println!("{}", result.content),
         Err(Error::ApprovalRequired(error)) => {
-            println!("Review the pending action for snapshot {:?}", error.details.snapshot_id)
+            println!("Review the pending action for snapshot {:?}", error.details.map(|details| details.snapshot_id))
         }
         Err(error) => return Err(error),
     }
@@ -133,8 +133,8 @@ func main() {
 	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	agent := ish.Agent{Name: new("cleaner"), Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}, Persistence: persistence}
 	result, err := agent.Run("Remove the temporary report.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
-		fmt.Println("Review the pending action for snapshot", approval.Details.SnapshotID)
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil && approval.Details.SnapshotID != nil {
+		fmt.Println("Review the pending action for snapshot", *approval.Details.SnapshotID)
 	} else if err != nil {
 		panic(err)
 	} else {
@@ -193,7 +193,7 @@ public final class Main {
         try {
             System.out.println(agent.run("Remove the temporary report.").getContent());
         } catch (ApprovalRequiredError error) {
-            System.out.println("Review the pending action for snapshot " + error.getDetails().getSnapshotId());
+            System.out.println("Review the pending action for snapshot " + (error.getDetails() == null ? "" : error.getDetails().getSnapshotId()));
         }
     }
 }

@@ -24,6 +24,8 @@ server address. ACP names beginning with `_ish/` are extensions advertised in `i
 | Add or remove a workspace folder | `session.register_folder(path)`, `session.unregister_folder(path)` | `POST /api/sessions/{id}/folders`, `POST /api/sessions/{id}/folders/remove` | `_ish/session/folders/add`, `_ish/session/folders/remove` |
 | Inspect or remove permission rules | `session.rules()`, `session.delete_rule(rule_id)` | `GET /api/sessions/{id}/rules`, `DELETE /api/sessions/{id}/rules/{rule_id}` | `_ish/session/rules/list`, `_ish/session/rules/remove` |
 
+A session of an agent whose model is a provider cascade has no `model` option: setting it is `invalid_argument`.
+
 Config changes apply to the next turn. Mode changes can also affect the running turn. A project settings file
 can request servers, hooks and permission rules. Inspect the trust response and pass its content hash when
 recording a decision. A changed file needs a new decision. Enable `settings_files` at session start to read

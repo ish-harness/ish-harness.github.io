@@ -366,8 +366,12 @@ A `base_url` starts with `http://` or `https://`; anything else is a configurati
 ish does not follow a redirect from a model endpoint, so set `base_url` to the final URL. The Gemini key is sent in the
 `x-goog-api-key` header; a proxy in front of Gemini must pass that header on.
 
-`ModelConfig.providers` accepts an ordered list of these providers. Set options such as `timeout` or `retry_attempts` on
-each entry: options next to `providers` are not used. The agent's `reasoning_effort` applies to every entry. The runtime applies
+`ModelConfig.providers` accepts an ordered list of these providers. Every entry is an object: a string, a number or
+`null` in the list is refused with `invalid_type`, and an empty list or a cascade inside a cascade with
+`invalid_argument`. Nothing else stands beside `providers`: a member there, `extra` included, is refused with
+`invalid_argument`, so set options such as `timeout` or `retry_attempts` on each entry. The agent's `timeout` limits each
+entry that sets none, and its `reasoning_effort` applies to every entry. A session of such an agent has no `model`
+config option. The runtime applies
 the configured retry and fallback policy; a cascade cannot guarantee that a
 provider remains available. Context-overflow, length (`length_error`), and room-too-small
 errors, and a request the provider refuses as invalid (400 or 422, for example), stop the cascade and keep their own error codes instead of falling through or being
