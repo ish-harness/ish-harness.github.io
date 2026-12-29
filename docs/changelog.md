@@ -411,7 +411,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - C#: cancelling the token of an `await foreach` over a stream that has already ended does not close the stream, so `Result()` still answers.
 - A value an SDK holds in `extra` cannot replace a member or name a declared one.
 - A caller's value of another type than an operation declares is refused with `invalid_type` and where it is, at any depth; no operation drops it or takes a default in its place. A value an SDK cannot write or read is `encode_failed` or `decode_failed` and where it is. None of them quotes the value. A whole number written as a float (`5.0`) is accepted where an integer is declared.
-- The same holds for what an agent request keeps as plain JSON: `model_config`, tool and workflow descriptors (their `max_result_chars` and `base_payload` among them), `host_persistence`, the models and children of sub-agent definitions, `context_host_entries` and `extra`. `agent.options.validate` refuses what a run refuses by its form, and a `delegation`, `structured_output_schema` or `host_persistence` that a run refuses, with the run's code and message.
+- The same holds for what an agent request keeps as plain JSON: `model_config`, tool and workflow descriptors (their `max_result_chars` and `base_payload` among them), `host_persistence`, the models and children of sub-agent definitions, `context_host_entries` and `extra`. `agent.options.validate` refuses what a run refuses by its form (except the members of `model_config`, which only the run checks, because a model handler of yours may define its own), and a `delegation`, `structured_output_schema` or `host_persistence` that a run refuses, with the run's code and message.
 - What a caller gave wrongly is `invalid_argument` or `invalid_type` where it was `unclassified_error`: a missing argument, a value out of range, an id that names no open handle or nothing in a store (a job, a snapshot, a side-effect intent), a duplicate tool or sub-agent name, an evaluation case or artifact that is not valid, a timeout that is not above zero, an unknown `host_persistence` hook. A message about a wrong type now begins `TypeError: `.
 - A path that leaves a sandbox or a storage directory is `permission_denied` in `sandbox.resolve` and the context storage operations too, where it was `unclassified_error`.
 - A member that `delegation` does not have is refused; a wrong member of it is named in the `invalid_delegation` message.
@@ -420,7 +420,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - A decode error of stored data, such as a saved approval snapshot, is no longer `invalid_argument`.
 - The live output of a command no longer shows the end of a long quoted secret (`token="..."`) that the final result masks.
 - Java: a class's handle id is private; `handleId()` and the `HandleOwner` interface are gone, as in the other SDKs.
-- A model configuration member of the wrong type (a price as `"3"`, `store` as `"true"`, `context_window_tokens` as text) is refused, naming the member and the type (`ModelConfigurationError: store must be true or false`); it was dropped without a word.
+- A model configuration member of the wrong type (a price as `"3"`, `store` as `"true"`, `context_window_tokens` as text) is refused, naming the member and the type (`model_config.store must be a boolean`); it was dropped without a word.
 - An OpenAI Responses stream that sends its text only in the message item, without `response.output_text.delta`, reads as that text; it read as an empty reply.
 
 ### Release and CI
