@@ -27,6 +27,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - A tool call's arguments that are not an object (`permissions.check_tool_call`) and `known_secrets` that are not an array of strings (`known_secrets[0] must be a string`) are refused with `invalid_type`. Before, no deny rule matched such arguments, and such a secret was not masked. Pass them as an object and an array of strings.
 - A data policy with a member it does not have, rules that are not an array of objects, or a member of the wrong type is refused, with `invalid_type` for a value of the wrong type (`rules must be an array`) and `invalid_argument` for an unknown member. It could become a policy that allows every agent. Check your data policies.
 - A `policy_handle` that names nothing (unknown or closed) is refused with `Invalid data policy handle`. In 0.2.0 `unmask` and `resolve` then returned secrets without the policy's check.
+- On Windows a deny rule written from the root without a drive (`/etc/**`, `/**`) now holds on every drive. In 0.2.0 a path with a drive (`C:\etc\hosts`) passed it. An allow rule written so holds on the workspace's drive only.
 - A permission rule for a path that starts with `!` no longer allows access when its `mode` is misspelled.
 - `security.check_domain` refuses an entry of the allow list that is not text. 0.2.0 dropped it, which, with `default_allow`, could leave an empty list that allows every domain. Check what you pass as the list.
 - A deny rule or a blocked pattern with `*` now also matches a command or path that holds a `*` itself there: `rm *` denies `rm *.txt`, `*.env` denies `*x.env`. Such a text passed 0.2.0.
@@ -82,6 +83,9 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - A cancelled agent run returns a result with `stop_reason` `cancelled` instead of raising `stream_cancelled`.
 - `AcpServer` and the `acp.*` operations are removed.
 - A context tool call that names no key reads and writes the entry `document` (was the name of a benchmark).
+- `ish-server` refuses a body member a route does not declare (400, `unknown option '<name>'; options are [...]`); 0.2.0 ignored it, so a misspelled `role` issued a developer key. A body that is not JSON is 400 on every route.
+- The session API (`ish-server` and `serve_http`), the `_ish/...` requests of ACP and `prompt_parts` refuse a member nothing declares with the same words and `invalid_argument`, a member of an MCP server in `mcp_servers` included, which 0.2.0 ignored over HTTP.
+- `POST /api/policy/test-mask` refuses a `patterns` that is not empty, which it ignored; a trace score keeps its `source`.
 - `ish-server` no longer has `POST /api/chat/stream`. Use the session API under `/api/sessions`. `POST /api/chat` stays; it keeps no history between calls.
 - ish-studio's chat does not work with `ish-server` 0.2.1 until Studio is updated, because `/api/chat/stream` was removed; use Studio with 0.2.0.
 - The Rust crate `ish-caps` no longer exports `ProcessGroupLauncher`; `bash` runs under the job supervisor unless the caller sets its own launcher.
@@ -142,6 +146,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - A database path must name a regular file, and ish does not change the mode of a file it reaches through a symbolic link. A store whose files ish cannot make private reports the warning `store_not_private`. A `file:` URI is treated like a plain path, and with `mode=rw` or `mode=ro` a missing file is an error.
 - A database of asynchronous jobs that 0.2.0 created from a URI or a path with `~` lies under a folder named `file:` or `~`: move it to the path the URI names, or to your home folder.
 - The control-plane server's `--db` takes a path or a `file:` URI; an in-memory database is refused.
+- An evaluation artifact stored by 0.2.0 is still taken by save, replay, the quality gate, diff and aggregate: a message whose `content` is text is read as one text part, and one without `content` as no parts. The artifact is not rewritten and its hashes stay as they are.
 - A claim of an evaluation run in a host storage connector lasts 24 hours. A claim left by 0.2.0 has no end: release it with `Evaluation.release_run_claim` (new). `eval.run.finish` without `run_handle` now releases no claim and answers `released: false`.
 - `context.create` and `memory.create` refuse a `persistence_handle` or `namespace` that is not a string (`invalid_type`). Before, it was read as absent, which gave a store that is not kept.
 - A bus, evaluation run or timer handle that is not text is refused with `invalid_type`; it was read as absent.
@@ -324,6 +329,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - On a storage connector, a logger made later (a restarted process) or beside another adds to a session's messages; its counter began at 1 again and overwrote stored ones. A message's key is now `<session id>:<number>`, taken with `put_if`, and traces and spans are listed by the time they were first written, whichever logger wrote them, then by logger and its write number; between machines that order is only as good as their clocks. A new trace or span is one `put_if` call.
 - A tiered store on a storage connector goes on after a failed write: what the connector took is not written again. Every later flush used to fail.
 - A tiered store with `overflow_policy` `block` writes its full buffer out and goes on, where the writer used to wait for ever.
+- `publish_batch` refuses a member an event draft does not have (`event_id`, `source`, `timestamp`): `invalid_argument`, unknown option. 0.2.0 ignored them. To publish an event read from the history again, pass its `topic` and its `payload` as `payload_text`; it gets a new `event_id`.
 - A durable mailbox keeps its tenant's backlog count right while messages are sent, removed and the mailbox is opened at the same time. 0.2.0 could count too little and let a tenant pass its byte limit.
 - A parameter or definition of a tool schema named `title`, `$schema` or `description` is no longer removed when the schema is minified, and the values of `default`, `enum`, `const` and `examples` are sent as written (`schema.minify`, tool definitions).
 - The checkpoint fingerprint no longer leaves out `max_tokens`, `max_output_tokens`, `author` and other names that only contain a credential word: two such configurations have two fingerprints. A checkpoint that an earlier build saved under a derived fingerprint of such a configuration does not match; an explicit `execution_fingerprint` is not affected.
@@ -368,6 +374,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 
 ### Coding CLI (`ish code`)
 
+- `ish code` says after 3 seconds that it is waiting for the system's key store, and how to go on without it; before, it waited up to 30 seconds (reading) or 2 minutes (changing) without a word.
 - `ish code` is the coding agent of the separate `ish-code` binary, now part of `ish`. Coming from `ish-code` 0.2.0: subagents and planning are off unless asked for (`--subagents`, `--planner`); there is no turn limit unless `--max-turns` is given (it was 25); `run` does not expand `@path` mentions; `--output-format json` prints one line with the run's result, not the whole `AgentResult`; and `--mode` no longer takes `allow` or `safe`.
 - `ish code run` runs one task headless: no prompts, the task passed as written, `--task-file` (or `-` for standard input), and `--output-format json` for a one-line JSON result. A prompt that begins with `-` goes after `--`.
 - The settings of the model, the trajectory and log files, the configuration folder and the sandbox each have a flag and an `ISH_*` variable. Exit statuses: 0 finished, 1 the run failed for another reason, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
@@ -420,7 +427,12 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - A decode error of stored data, such as a saved approval snapshot, is no longer `invalid_argument`.
 - A session's `model` option chooses a model of the agent's provider: a prefix of that provider is taken, one of another is refused (`invalid_argument`) where it is set, a stored or settings-file one is not kept, and no key or endpoint ever changes. Blank names, silent refusals of a settings file's model and a `""` value the option refused are fixed. A sub-agent's or draft's `"model": null` or `""` is unset; a bad one is refused when a session is opened or served. `model.provider.normalize` refuses `max_tokens`, `extra` may not say `host`, and a host draft in `RunnerConfig::from_json` is refused.
 - A wrong entry of `model_config.providers` (a string, a number, null) and a model configuration that is no object are refused (`invalid_type`), as are an empty cascade and a cascade in a cascade (`invalid_argument`); they ran `gpt-4o-mini`. Sub-agent and draft models are read as the run's model is, take its `timeout` when they set none, and a draft string such as `anthropic:claude-x` is split into provider and model. A member beside `providers` is refused. A run's `timeout` limits each member of a cascade that sets none, and a session of a cascade has no `model` option. `speculative_draft_model.host` is a boolean, and beside `true` only `model` and `images` are taken.
-- A `speculative_draft_model` that is not accepted is `invalid_argument` where it was `guardrail_configuration`. In a Rust `RunnerConfig::from_json`, so is a wrong `preset`; only guardrails that cannot be read are `guardrail_configuration`.
+- The code `guardrail_configuration` is gone, with `GuardrailConfigurationError` in every SDK. A `speculative_draft_model` that is not accepted is `invalid_argument`, and so is, in a Rust `RunnerConfig::from_json`, a wrong `preset` or guardrails that cannot be read. A run and a session refuse a value of the wrong type in `guardrails` with `invalid_type`, when the session is opened.
+- A session's agent that holds a member of one run (`history`, `approved_actions`, `spent`, `user_prompt`, a checkpoint, stream or trace member) is refused (`invalid_argument`); `approved_actions` applied again at every turn, so an approval meant for one call ran its tool once a turn without an ask.
+- A member at the top of an agent or run request that nothing declares is refused (`unknown option '<name>'`), and the `extra` member of the run options is gone.
+- The request of every operation is closed: a member it does not declare is refused (`unknown option '<name>'`), and the request types of the SDKs lose `extra`. Responses stay open.
+- A `host_persistence` with no hooks asks for nothing, where it was refused.
+- An empty or blank entry of a guardrail's `denied_commands` or `blocked_keywords` is refused where the request is read; it blocked every input.
 - A structured output with a key that `patternProperties` matches is no longer checked against `additionalProperties` too, which refused valid replies.
 - The live output of a command no longer shows the end of a long quoted secret (`token="..."`) that the final result masks.
 - Java: a class's handle id is private; `handleId()` and the `HandleOwner` interface are gone, as in the other SDKs.
