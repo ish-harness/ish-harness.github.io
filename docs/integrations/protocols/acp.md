@@ -159,7 +159,8 @@ response and did not follow the spec. See the [0.2.1 migration notes](../../migr
 - `session/cancel`, which stops only the running turn.
 - `session/list`, which returns the agent's own stored sessions that have a working folder, most recently used first and 100
   per page. `cwd` limits the list to one folder, and `cursor` takes the `nextCursor` of the page before.
-- `session/set_mode` with `current_mode_update`, and session config options.
+- `session/set_mode` with `current_mode_update`, and session config options. The `model` option chooses a model of the
+  [agent's own provider](../../ui/events-and-sessions#the-sessions-model): a client cannot move a session to another one.
 - `session/request_permission` during a turn.
 - `session/close`, which cancels the running turn, ends the session's background jobs (unless the run is
   [isolated](../../coding/shell-and-jobs#isolation)) and stops its MCP servers. The session's log stays, so

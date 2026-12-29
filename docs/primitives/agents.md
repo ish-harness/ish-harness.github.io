@@ -502,7 +502,7 @@ A call refuses what it cannot read instead of ignoring it, before any model call
   (`unknown option '<name>'`). The details have the `name` and, where the member is nested, its `path`.
 - An unknown key of a `model_config` fails with `invalid_argument` (`unknown option 'modle'; options are [...]`),
   wherever the configuration is read. `model` is still read as `name`. Put members this version does not list under
-  `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, is refused.
+  `extra`; a key of `extra` that names a member of `ModelConfig`, or `model`, `host` or `extra`, is refused.
 - A value of another type than the call declares fails with `invalid_type`, at any depth, and the message says where:
   `TypeError: allowed_domains[1] must be a string`. Nothing is left out of a list or replaced by its default. This
   covers, among others, the members of a run and of a `model_config`, a `data_plane_policy`, `known_secrets`, tool

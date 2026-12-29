@@ -171,7 +171,7 @@ server's clients started or loaded (reason `server_closed`), but not a session a
 | `POST /api/sessions/{id}/cancel` | Cancel the turn in progress. |
 | `POST /api/sessions/{id}/permissions/{request_id}` | Answer a permission request with `{option_id}`. |
 | `PUT /api/sessions/{id}/mode` | Set the mode with `{mode}`. |
-| `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. |
+| `GET /api/sessions/{id}/config`, `PATCH /api/sessions/{id}/config` | Read the options, or set one with `{key, value}`. The `model` option stays with the [agent's provider](./events-and-sessions#the-sessions-model). |
 | `GET /api/sessions/{id}/jobs`, `DELETE /api/sessions/{id}/jobs/{job_id}` | List or end background jobs. |
 | `DELETE /api/sessions/{id}` | Close the session. Its log stays in the store, see [sessions and replay](./events-and-sessions#sessions-and-replay). With `?stored=true` the stored session is deleted, where the server allows it (`allow_session_delete`, `ISH_ALLOW_SESSION_DELETE`). |
 
@@ -218,7 +218,8 @@ hexadecimal digits; anything else is 400.
 
 `ish-server` has the same routes, and its sessions have no `Agent` object behind them, so `POST /api/sessions` options
 also carry the model, provider settings and workspace tools, read from the server's configured credentials and never
-from a key in the body. `serve_http` rejects those members with `invalid_request`.
+from a key in the body. `serve_http` rejects those members with `invalid_request`. In `ish-server` a model is a name:
+it is sent to the configured provider as written, a colon included, and a blank one is refused.
 
 Five settings of the `ish-server` operator bound what a session request may ask for. The first three are off by default:
 

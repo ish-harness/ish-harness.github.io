@@ -484,10 +484,32 @@ The same operations exist in all three adapters (`AgentSession` methods in the S
 | `cancel()` | Stop the turn in progress. The result has stop reason `cancelled`, no tool call starts afterwards, and the session stays usable. |
 | `answer_permission(request_id, option_id)` | Answer a permission request that paused the turn; the same turn then continues. |
 | `set_mode(mode)` | `auto`, `ask` or `readonly`. |
-| `set_config(key, value)`, `config()` | Read and set options such as the model id or effort; the next request reflects it. |
+| `set_config(key, value)`, `config()` | Read and set options such as the [model](#the-sessions-model) or effort; the next request reflects it. |
 | `jobs()`, `end_job(job_id)` | List and end the session's background jobs. An unknown id fails with `job_not_found`, and a job that could not be ended with `job_not_ended`. `ish-server` sessions run no background jobs, so their list is empty. |
 | `events(after_sequence?)` | Stored events after a sequence, then live ones, until the session closes. |
 | `close()` | Close the session. A non-isolated session ends its jobs first. |
+
+### The session's model
+
+The `model` option changes only the name of the model, from the next turn. The agent's definition fixes where the model
+is called: the provider, the base URL, the key and the headers.
+
+- A name is always a model of the agent's provider: `claude-sonnet-4-6` set on an OpenAI agent is sent to OpenAI.
+- A prefix of the agent's provider is accepted: `openai:`, and `openai_chat:` or `openai_responses:` to choose the wire.
+- A prefix of another provider (`openai`, `openai_chat`, `openai_responses`, `anthropic` or `gemini`) is refused with
+  `invalid_argument` where it is set, in process, over ACP and over HTTP. Other text before a colon is part of the name,
+  as in `llama3:8b`.
+- A blank name is refused. An agent without a model reports `gpt-4o-mini`, the one it calls.
+- A stored choice or a settings file's `model` that names another provider is not kept: a `config_changed` event carries
+  the model in force. Other providers' entries of a settings file's `models` list are left out of the option's values.
+  A `warning` with the code `settings_file_invalid` reports a settings file model that is not used.
+- The session of an agent whose model is a [provider cascade](../integrations/models) has no `model` option.
+- A host model (`model_handler`) gets the string as written.
+
+Through this option no client and no settings file can move a session to another provider, or use another provider's
+key from the environment. To run a session on another provider, load it with an agent of that provider, or serve the
+model from your application with a host model. In `ish-server` and `ish code` a model is only a name: it is sent to the
+configured provider as written, a colon included.
 
 A session in `ask` mode pauses on a tool call until you answer. This program answers the first session's request with
 `reject_once` and cancels the second one, which returns a result whose stop reason is `cancelled`; then it switches the mode:

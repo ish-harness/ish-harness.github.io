@@ -43,6 +43,8 @@ When a turn fails, the session goes on. The conversation keeps what the turn did
 | `/skills` | Show the loaded skills. There are some only with `--skills`. |
 | `/exit` (`/quit`, `/q`) | Leave the session. |
 
+A model is a name: `ish code` sends it to the configured provider as written, a colon included.
+
 ## What the model is told
 
 The interactive session uses the same [`coding` preset](../coding/preset) as a headless run: the same four tools and

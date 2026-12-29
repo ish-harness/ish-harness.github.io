@@ -22,6 +22,10 @@ make a session stricter before the folder is trusted. Use `trust` to inspect the
 and `set_trust` to accept or decline them. A changed file requires a new decision. Trusted hooks and
 MCP servers start from the next turn. A `before_tool` hook can block a call.
 
+A file's `model` and `models` name models of the agent's own provider; they cannot move a session to another one. A
+model of another provider, or one that is otherwise not used, is reported as a `warning` with the code
+`settings_file_invalid`. See [the session's model](./ui/events-and-sessions#the-sessions-model).
+
 Settings files are read strictly: an unknown or repeated key, or text that looks like a secret, is refused. A refused
 user file stops a session from starting; a refused project file has no effect and the session starts asking or
 read-only. The user file is also refused when anyone but you and the system's administrator can change it (on Unix,

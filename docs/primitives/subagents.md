@@ -264,7 +264,8 @@ A child that Rust runs can use the parent tools named in its `tools`. Without `t
 
 A child's model is read as the run's model is: a string such as `anthropic:claude-sonnet-4-6` names the provider and the
 model, and without a `base_url` or `api_key` of its own the child uses the environment's. A child that sets no
-`timeout` takes the run's. A speculative draft model is read the same way.
+`timeout` takes the run's. A speculative draft model is read the same way. A `model` of `null` or `""` counts as not
+given. A child model that is not valid is refused when a session is started, loaded or served, not at its first turn.
 
 A child that Rust runs and that stops early is a failed `task` call, not an empty answer. The parent is told why: the child reached its turn limit, its reply was cut off at the length limit, or it ended with an empty reply.
 

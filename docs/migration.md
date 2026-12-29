@@ -64,6 +64,22 @@ and the same defaults.
 - **`max_tokens` is no longer a name of the reply limit there.** Write `max_output_tokens`, as everywhere. `max_tokens` is an unknown option (`invalid_argument`); 0.2.0 took it. The run's own `model_config` and its cascade members refuse it too; 0.2.0 ignored it there.
 - One without a `timeout` takes the run's (the request's, else the run model's), in place of 120 seconds; with none there is no total limit.
 
+**A session's `model` option chooses a model of the agent's provider.** The agent's definition fixes where the model is called: the provider, the base URL, the key and the headers. The option changes the model's name, from the next turn. A name is always a name of the agent's provider (`claude-x` on an OpenAI agent is sent to OpenAI). A prefix of the agent's provider is taken (`openai:`, and `openai_chat:` or `openai_responses:` to choose the wire). A prefix of another provider is refused with `invalid_argument` where it is set, the same in-process, over ACP and over HTTP. A stored choice or a settings file's `model` that names another provider is not kept; the client gets `config_changed` with the model in force. A settings file's `models` list is shown as the option's values without the entries of another provider. No client and no settings file can move a session to another provider or use another provider's key from the environment. To run a session on another provider, load it with a definition of that provider, or serve the model from the host. A cascade has no `model` option. A host model provider gets the string as written. In `ish-server` and `ish code` a model is a name: it is sent to the configured provider as written, a colon included.
+
+Before, the string was sent to the agent's provider as a model name, a prefix included. An agent without a model reports `gpt-4o-mini`, the one it calls, as the option's value (it reported `""` and refused it). A blank name is refused by `ish-server` too. A settings file's model that is not used, or an entry of `models` that the list leaves out, is told as `settings_file_invalid`, also for an agent whose model is a cascade. A host model provider's choice now also reaches an agent whose options hold `providers`. `agent.host_runner.prepare` keeps a `speculative_draft_model` with `host` as written, so the run judges it.
+
+**A child that says no model.** `"model": null` or `""` of a sub-agent or a draft, at any depth, is as if not given; `null` was refused at the run.
+
+**A bad sub-agent or draft model is refused when a session is opened or served.** `session.start`, `session.load`, `session.serve_acp` and `session.serve_http` answer with the run's code and words; before, the first turn failed.
+
+**Names of ish's own under `extra`.** `host` and `extra` under the `extra` of a model configuration are `invalid_argument`: `{"extra": {"host": true}}` made a draft the host's.
+
+**A host draft in Rust's `RunnerConfig::from_json`** is a configuration error; it built a `gpt-4o-mini` draft of `openai_chat`.
+
+**`model.provider.normalize` refuses `max_tokens`** (`invalid_argument`); write `max_output_tokens`. It was taken and dropped.
+
+**Smaller.** `agent.configuration` refuses a `timeout` that a run refuses, also with a host model. `subagent.definition.normalize` returns a model's whole numbers as such (`5.0` as `5`).
+
 **`ModelConfig` has `context_window_tokens`.** The context window of the model in tokens (at least 4), in place of the one Rust knows for it. 0.2.0 read the key of a plain configuration, and the typed `ModelConfig` of no SDK had it; now all six do. An agent's own `context_window_tokens` counts before it.
 
 **One cancelled request of a stream.** A streamed run that ends with `stream_cancelled` because the host cancelled one of its requests records its trace as cancelled in the host persistence, as a cancelled run does. Before, the trace was left without an end.
