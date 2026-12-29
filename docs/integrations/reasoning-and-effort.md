@@ -184,7 +184,7 @@ summaries and retries.
 
 For Gemini and Anthropic: `minimal` means `low`, and `xhigh` and `max` mean `high`. Anthropic models with adaptive
 thinking take `max` as it is, and `xhigh` where the model has that level. Any other value is a configuration
-error that names the accepted ones, raised before any request. Chat Completions and Responses pass any string through.
+error (`invalid_argument`) that names the accepted ones, raised before any request. Chat Completions and Responses pass any string through.
 `default` sends no effort field to any provider; so does leaving the setting unset.
 
 The budget never exceeds the reply limit minus 1,024. When the reply limit is below 2,048, no thinking is sent, and a

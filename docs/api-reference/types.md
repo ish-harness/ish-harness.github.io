@@ -241,7 +241,10 @@ for `approval_required` they are `reason`, `action`, `snapshot_id`, `history`,
 of its budgets). `details` is absent (`None`, `undefined`, `null` or a nil pointer; an `Option` in Rust) when a member
 the class requires is missing or of the wrong kind, so test it before you read it. The raw object is `raw_details` in
 Python, `rawDetails` in TypeScript, `RawDetails` in C#, `RawDetails()` in Go (it returns the map and an error),
-`raw_details()` in Rust (an owned map) and `getRawDetails()` in Java, on every error class and on the base error. In Go,
+`raw_details()` in Rust (a `Result` of an owned map) and `getRawDetails()` in Java, on every error class and on the base error.
+A whole number that arrives as a float, such as `7.0`, for an integer member is the integer `7` in `details`; the raw
+object is what Rust sent. For a typed error that your own code made, the raw object is the record as Rust writes it, and
+reading it fails with `invalid_argument` when the record holds `NaN`, an infinity or a lone surrogate. In Go,
 assigning a typed error's `Details` replaces its record, and that is what is reported. An error that your own code builds with a code outside the
 catalogue keeps that code.
 
@@ -256,7 +259,10 @@ catalogue keeps that code.
 
 A function you supply can raise a typed error itself, and Rust applies its code
 and details. When a function you supplied fails a call, the error's cause is
-the exception your function raised.
+the exception your function raised. An error whose details cannot be written keeps
+its code and message and arrives without details, except `approval_required`,
+which fails the call with `host_callback_failed` (see
+[Approval snapshots](../persistence/state-snapshots#pause-from-your-own-function)).
 
 Durable workflow step approval is returned as a `pending_approval` result with
 a snapshot ID. A workflow graph run can ask Rust to raise it instead (the

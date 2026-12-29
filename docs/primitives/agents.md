@@ -230,6 +230,11 @@ call, in the order of the calls. Anything else fails before the first model requ
 checkpoint and for one that a before-model hook returns. An assistant message with tool calls may have `content: null`,
 which means no text; any other message may not.
 
+A tool call's `arguments` are an object. `agent.run` refuses a `history` of yours that says otherwise with
+`invalid_type`. In a history that ish reads from a session store, a persistence object of yours, a checkpoint or a
+before-model hook, arguments that are no object are read as `{}`, and text that holds an object is read as that object.
+The stored rows are not rewritten.
+
 The `history` of a cancelled run can be passed on as it is. A call that finished keeps its real result. A call that did
 not has this one: "The call was cancelled before it finished: it may not have run, or may have run in part. Check its
 effects before you rely on them."

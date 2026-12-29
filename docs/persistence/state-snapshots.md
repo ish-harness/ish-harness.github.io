@@ -202,6 +202,16 @@ public final class Main {
   </TabItem>
 </Tabs>
 
+### Pause from your own function
+
+A function you supply can pause the call itself by raising `ApprovalRequiredError`. The records you give it must be
+readable. An `action` needs a `name`; `arguments` that are left out are none, in `action` and in each entry of
+`approvals`. A `spent` cannot hold a negative amount. A record that you leave out changes nothing.
+
+When `spent`, `action`, `history` or `approvals` cannot be read, or the details cannot be written, the call fails with
+`host_callback_failed`, whose message names the member, and no pause is taken. A tool's `tool_errors` does not change
+this.
+
 ## Resume from a snapshot
 
 The examples below save a pending snapshot named `snap_01` first so that they

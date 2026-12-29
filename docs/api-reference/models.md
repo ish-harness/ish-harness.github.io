@@ -22,7 +22,13 @@ An agent names its model in one of two members. `model` is a string such as
 `"openai:gpt-4o-mini"`: Rust parses the provider prefix and the model name.
 `model_config` is the full `ModelConfig` (`provider`, `name`, `base_url`,
 `api_key`, `timeout`, `retry_attempts`, `reasoning_display`, `max_output_tokens`, `providers`, and
-the other provider settings). Rust refuses an agent that sets both.
+the other provider settings). Rust refuses an agent that sets both. An empty `model` (`""`) is the same as leaving it
+out, also beside `model_config`; with neither, the agent uses the default model.
+
+What the agent's own model is refused for is `invalid_argument`, in a run, its stream, `model.generate` and the turn of
+a session. Examples are an unknown `provider`, a timeout or retry back-off that is not above zero, an
+`sse_max_line_bytes` of 0, a `context_window_tokens` below 4, and a `reasoning_effort` that an `anthropic` or `gemini`
+model does not take.
 
 For offline tests, give the agent a host model function (`model_handler`) in
 every SDK. Keep provider keys in environment variables or secure runtime
