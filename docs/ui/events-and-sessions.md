@@ -790,7 +790,7 @@ A session reads and checks its agent as `agent.run` does, before anything opens,
 and `serve_acp` answer with the run's code and message: a value of the wrong type, a member that nothing declares, a cost
 cap or price that cannot be used, a model of a sub-agent or draft that a run would refuse. A member of one run
 (`history`, `approved_actions`, `spent`, `user_prompt`, or a checkpoint, stream or trace member) is refused with
-`invalid_argument` in a session's agent; give it to the call that runs.
+`invalid_argument` in a session's agent; give it to the call that runs. One that is `null` counts as absent.
 
 ## Errors keep the session
 

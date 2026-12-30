@@ -15,7 +15,7 @@ Every SDK includes a host-native agent HTTP server (`HttpServer`). Each one serv
 | --- | --- |
 | `GET /health` | Liveness check. |
 | `POST /run` | Run the agent on `{"prompt": ...}`. |
-| `GET` or `POST /stream` | Stream run events as SSE, or NDJSON when requested. |
+| `GET` or `POST /stream` | Stream run events as SSE, or NDJSON when requested. Another method is answered 405 with `Allow: GET, POST`. |
 | `GET /events` | Stream event-bus messages for a topic, when an `events` tool is served. |
 | `GET` or `POST /v1/approvals/{id}`, `/resume/{id}` | Look up or resume a paused approval. |
 
@@ -496,7 +496,7 @@ client you write by hand must too:
 - The head of a request is checked first, then the bearer token, and only then the rest: a malformed head is 400 or 431
   even without a token, and every other problem of a request without the token is 401.
 - A `HEAD` request gets the response head only, with the `Content-Length` of the full response. No route of either
-  server is served for `HEAD`: `HttpServer` answers 404, `serve_http` 405.
+  server is served for `HEAD`: `HttpServer` answers 404 (405 on `/stream`), `serve_http` 405.
 
 A stream is sent in chunks to an HTTP/1.1 client. An HTTP/1.0 client gets it without chunking, ended by the connection
 closing. An NDJSON stream keeps an HTTP/1.1 connection open for the next request unless the client asks to close it.
