@@ -159,7 +159,7 @@ a language is specified. A dash indicates a new or removed declaration.
 | `Sandbox.kernel_isolation_backend -> str \| None` | `Sandbox.kernel_isolation_backend() -> str \| None` | now a method (was a property) |
 | `Sandbox.list(**options: Unpack[types._SandboxLsRequestOptions]) -> str` | `Sandbox.list(**options: Unpack[types._SandboxLsRequestOptions]) -> str` | unchanged |
 | `Sandbox.process_options(**options: Unpack[types._SandboxProcessOptionsRequestOptions]) -> types.SandboxProcessOptionsResponse` | `Sandbox.process_options(**options: Unpack[types._SandboxProcessOptionsRequestOptions]) -> types.SandboxProcessOptionsResponse` | unchanged |
-| `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> types.SandboxProcessFormatResponse` | `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> types.SandboxProcessFormatResponse` | unchanged |
+| `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> types.SandboxProcessFormatResponse` | `Sandbox.process_output_text(**options: Unpack[types._SandboxProcessFormatRequestOptions]) -> str` | returns the text itself, as every answer with only a `text` does |
 | `Sandbox.read_file(path: str, /, **options: Unpack[types._SandboxReadFileRequestOptions]) -> str` | `Sandbox.read_file(path: str, /, **options: Unpack[types._SandboxReadFileRequestOptions]) -> str` | unchanged |
 | `Sandbox.resolve(path: str, /) -> str` | `Sandbox.resolve(path: str, /) -> str` | unchanged |
 | `Sandbox.root_dir -> str \| None` | `Sandbox.root_dir() -> str \| None` | now a method (was a property); None for a container and an application's sandbox |
@@ -282,10 +282,15 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | C# | `DataPolicy.unmask` | new optional parameters (`opaquePaths`, `secretInputPaths`, `toolSchema`, `skipPlainPolicySanitization`): name the optional arguments. Code compiled against 0.2.0 must be compiled again |
 | Go | `HandlerOperationAcpServeRpc` | removed |
 | all | `GuardrailConfiguration*`, `GuardrailConfiguration*.*` | removed with the code `guardrail_configuration` |
+| all | `Evaluation.validate_cases`, `EvalValidateCasesResponse.cases` | the cases are `JsonlCase` (`id`, `input` and the assertions), which is what Rust always answered; before, `EvalArtifactCase`, whose other members this operation refuses |
+| all | `Sandbox.process_output_text` | every form of it returns the text itself (before: `SandboxProcessFormatResponse`, which held it as its only member) |
+| Python, TypeScript, Go, C#, Rust | `RegisterAccessRule.agent_pattern`, `RegisterAccessRule.source_tool_pattern`, `RegisterAccessRule.mode` | optional, with the defaults `*`, `*` and `allow` that Rust gives a member left out. A program that reads them handles an unset value; in Go they are `*string`, in Rust `Option<String>` |
 | Rust | `Error.GuardrailConfiguration*` | the variant is removed with its class |
 | all | `*Request.extra` | removed: every request is closed, a member it does not declare is refused |
 | Python | `_*Options.extra` | removed with the request's `extra` |
 | Go | `*Request.MarshalJSON`, `*Request.UnmarshalJSON` | removed with a request's `Extra` |
+| Go | `ModelProviderNormalizeResponse.MarshalJSON` | removed: the answer declares `extra` and `extra_body` and holds no name besides its members |
+| Python | `ModelProviderNormalizeResponse` | no longer derives from `_Open`, for the same reason |
 | all | `ModelSupportsTemperature*`, `ModelSupportsTemperature*.*` | removed: Rust decides whether a temperature is sent |
 | all | `Agent*.auto_virtualize`, `Agent*.virtualize_threshold`, `Agent*.tombstone_observations`, `Agent*.tombstone_threshold`, `Agent*.context_compaction`, `Agent*.compaction_turn_threshold`, `Agent*.context_offload` | removed from `Agent` and `AgentRunRequest`: `compaction` and `compaction_ceiling` |
 | Python, C# | `Agent()` | the constructor has no parameters for the seven removed options; new ones are `spent`, `compaction`, `compaction_ceiling`, `tool_toggles`, `finish_gate` and `max_tool_result_chars` |

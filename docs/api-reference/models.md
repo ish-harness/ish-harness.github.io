@@ -30,6 +30,12 @@ a session. Examples are an unknown `provider`, a timeout or retry back-off that 
 `sse_max_line_bytes` of 0, a `context_window_tokens` below 4, and a `reasoning_effort` that an `anthropic` or `gemini`
 model does not take.
 
+The members of `model_config`'s `extra` are sent as given in the body of every request of a built-in provider, also for
+sub-agents, draft models and cascade members (for a cascade, set them on each member). ish refuses a name that it writes
+itself (such as `messages`, `max_tokens` or `tools`), a member of `ModelConfig` and a name that `extra_body` sets too.
+The texts of `extra` and `extra_body` are masked in provider errors and stored sessions when the name says it holds a
+credential or the text has 16 characters or more. See [the migration guide](../migration) for the full list.
+
 For offline tests, give the agent a host model function (`model_handler`) in
 every SDK. Keep provider keys in environment variables or secure runtime
 configuration rather than source code.

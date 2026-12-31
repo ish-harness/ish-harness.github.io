@@ -16,6 +16,10 @@ remove a rule with `delete_rule`. An “always” answer stores the stated rule 
 A compound command is covered only when each of its commands matches. Edit requests include a diff.
 For MCP tools, decisions are scoped to the server and its own tool name.
 
+On Windows no command line is read into rules, so a command `allow` rule never applies there. In `ask` mode each command
+is asked about, and no answer allows it again. `reject` and `ask` rules still hold: a command they name is refused or
+asked about, and any other is asked about too.
+
 Enable `settings_files` to read user settings and the workspace's `.ish/settings.json`. Settings
 can select models, modes, features, MCP servers, permission rules and hooks. Project settings can
 make a session stricter before the folder is trusted. Use `trust` to inspect the requested settings

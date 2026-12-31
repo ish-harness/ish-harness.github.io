@@ -49,7 +49,21 @@ and the same defaults.
 
 **A quoted secret ends at its own quote.** The value after `password=`, `token:` and the like is masked up to the first quote of the kind that opened it that is not escaped (before: up to any quote, so a value that held one was shown from there on). The guardrails' secret masking does the same for a password (before: up to the first space or quote), finds a password or an API key in a JSON member, and keeps the closing quote it used to remove: `password="[REDACTED_PASSWORD]"`. Text between an opening such as `token="` and the next quote of its kind counts as the value, so a piece of source code can be masked there, and a command that never closes the quote can stop appearing live after 64 KiB (its final result is complete).
 
-**A misspelled member of `model_config`.** A plain `model_config` with a key that `ModelConfig` does not have (`{"modle": 1}`) is refused with `invalid_argument`, `unknown option 'modle'; options are [...]`, where the configuration is read: a run or stream, a sub-agent, a draft model, a cascade member, a session, `Model.generate` and an agent's configuration. Before, it was ignored. `model` is still read as `name`, and the options of a host model provider are its own. A member you want carried that this version does not list goes under `extra` (the built-in providers ignore what they do not know; add provider request fields with `extra_body`). A key of `extra` that names a member of `ModelConfig`, or `model`, is refused: neither value silently wins.
+**A misspelled member of `model_config`.** A plain `model_config` with a key that `ModelConfig` does not have (`{"modle": 1}`) is refused with `invalid_argument`, `unknown option 'modle'; options are [...]`, where the configuration is read: a run or stream, a sub-agent, a draft model, a cascade member, a session, `Model.generate` and an agent's configuration. Before, it was ignored. `model` is still read as `name`, and the options of a host model provider are its own. A member you want carried that this version does not list goes under `extra`.
+
+**`extra` of `model_config` reaches the provider.** The members of `extra` are written into the body of every request of a built-in provider (OpenAI chat and Responses, Anthropic, Gemini), as given: runs and streams, sub-agents, draft models, cascade members, sessions and `Model.generate`. Before, the built-in providers ignored them, so a value that was taken can now be refused or sent; a host model provider got them among its options, as it still does. An endpoint that accepts only known fields answers 400 to one it does not know.
+
+Refused with `invalid_argument`:
+
+- a key that names a member of `ModelConfig`, or `model`, `host` or `extra`, or that `extra_body` sets too;
+- a field the provider writes, on every request or only on some. OpenAI chat: `messages`, `stream`, `max_tokens`, `max_completion_tokens`, `reasoning_effort`, `tools`, `parallel_tool_calls`, `response_format`. Responses: `input`, `stream`, `store`, `include`, `reasoning`, `max_output_tokens`, `text`, `tools`, `parallel_tool_calls`. Anthropic: `messages`, `system`, `max_tokens`, `stream`, `tools`, `thinking`, `output_config`. Gemini: `contents`, `systemInstruction`, `system_instruction`, `tools`, `generation_config`. OpenAI chat, Responses and Anthropic also write `model` and `temperature`; Gemini writes its temperature inside `generationConfig` (next point), and `model` and `temperature` are refused for it as members of `ModelConfig` (first point);
+- `stream_options.include_usage` and `chat_template_kwargs.preserve_thinking` (OpenAI chat), and Gemini's `generationConfig.temperature`, `maxOutputTokens`, `thinkingConfig`, `responseMimeType` and `responseSchema` (the snake case names too);
+- a `stream_options`, `chat_template_kwargs` or `generationConfig` that is no object. Their other options are written one by one (`generationConfig.topK`);
+- `extra` beside a cascade's `providers`: set it on each member.
+
+The refusal comes where the configuration is read (a run, a session started or loaded, a sub-agent or draft model, `agent.configuration`, a cascade being built), before any request. `agent.options.validate` leaves the run's own `model_config` to the run, as it does its other members. What `extra_body` may name is as in 0.2.0.
+
+**The values of `extra` and `extra_body` are masked.** In the errors of a provider request and in what a session stores and shows, their texts are replaced by `[redacted]` by the rule for header values: under a name that says it holds a credential (`routing_secret`, `password`, `token`), and any of 16 characters or more. So a long plain value is masked in the conversation too. The ABI trace (`ISH_ABI_TRACE_FILE`) keeps their names and none of their values, and so it does for every secret member of a request and, in the response trace (`ISH_ABI_RESPONSE_TRACE_FILE`), of an answer (`api_key`, `extra_headers`, `known_secrets`, tokens, `env`, `headers` and the others the schemas mark; a URL keeps its origin). The debug text of a model configuration shows the names under `extra` and none of the values in all six SDKs. Before, `extra_body` was in errors, sessions and the trace as written, the traces wrote every credential of a request and of an answer, and debug text showed `extra`.
 
 **A name read from JSON that the type lacks.** Go (`json.Unmarshal`), Rust (`serde_json`), C# and Java read such a name of an open request type (`ModelConfig`, `ModelProvider`, `PlanStepUpdate` and the others that have `extra`) no longer into `extra`: it is written back where it was, so Rust judges it as it does Python's and TypeScript's (`unknown option 'modle'` for a model configuration). Only the member `extra` fills `extra`. An answer's names that the SDK lacks, on the five types that go both ways (`ModelConfig`, `ModelProvider`, `CaseCapture`, `CostRateProvenance`, `PromptPart`), are no longer readable in `extra` either: they are kept and written back where they were.
 
@@ -80,9 +94,54 @@ and the same defaults.
 
 **A `host_persistence` with no hooks** asks for nothing; before, the raw request refused it.
 
+**The same through the C ABI, if you call it yourself** (no SDK sends what follows). A member beside `operation` and `payload` of `ish_ffi_call_with_handlers`, `ish_ffi_call_with_completion_handlers` or a call spawned by `ish_ffi_spawn_completion` is `invalid_argument`, `unknown option '<name>'`; 0.2.0 ignored it. `ish_ffi_call_with_completion_handlers` checks `callback_timeout_ms` for every operation, also one that takes no handlers. `ish_ffi_workflow_sequence_run` (each entry of `steps` included) and `ish_ffi_host_stream_wait` refuse an undeclared member and a value of another type too.
+
 **A new `ish-server` session refuses an agent member nothing declares** (`agent`, `agent.budget`, the entries of `mock_responses` and `mock_tools`) with `invalid_argument`, `unknown option '<name>'; options are [...]`; at the top level it was `invalid_request`. A stored session is not asked again: it loads and runs with what it was created with.
 
 **`ish-server` refuses a body member a route does not declare** (400, `unknown option '<name>'; options are [...]`); 0.2.0 ignored it, so a misspelled `role` issued a developer key and a misspelled `status` recorded a side effect as `reconciled`. A body that is not JSON is 400 on every route, an empty one included: `POST /api/skills/{id}/rollback`, `/api/side-effects/{id}/reconcile` and `/api/approvals/{id}/resolve` read it as `{}` before. OTLP ingest stays open, as OTLP/JSON requires of a receiver. The routes under `/api/sessions` refuse such a member too, in the same words (400 `invalid_argument`), for `serve_http` as well: a member of a body or of a query, of a server in `mcp_servers` and of its `env` and `headers` (0.2.0 ignored these), and of a prompt part, also in an SDK's `prompt_parts` and a `_ish/...` request of ACP. What the server cannot serve stays `invalid_request`. ACP's own messages ignore a member they do not know, as that protocol is extended through `_meta`. `POST /api/policy/test-mask` refuses a `patterns` that is not empty (400): it masks with the server's own rules, and 0.2.0 ignored the member. A trace score keeps its `source` (a string) and the lists return it; 0.2.0 dropped it.
+
+**`POST /api/chat`** refuses a `max_output_tokens` that is not a non-negative integer and `extra_headers` that are not an object of strings (400), and sends the headers of a request with your own `api_key` to the provider. A header the client sets itself or one that carries the provider credential, also in a request with your own `api_key`, is a `ModelConfigurationError` with status 400 (before: the header was dropped).
+
+**A string a nested value cannot do without is refused when it is left out or `""`**, with `invalid_argument` and the words of a missing member of the
+request (`trace.context.format requires context.trace_id`), the same in all six SDKs; before, the outcome depended on whether the SDK left the member
+out or sent its zero value, and several were run with the empty string. The members: `A2aMessageInput.sender` and `recipient`; `BlackboardQuery.query`; `DocumentQuery.query`; `CaseCapture.id`; `ContainerOptions.image`; `ContextBinding.key`; `DecisionQuestion.name` and `instructions`;
+`FileEdit.old_string`; `HostEntry.key`; `NameValue.name`; `SandboxFile.path`;
+`SandboxMount.source` and `target`; `SideEffectIntent.intent_id`, `step_id`, `idempotency_key` and `tool_name`; `SignatureParameter.name`;
+`SubagentSummary.name`; `SubagentDefinition.name`; `HostSubagentDescriptor.name`; `McpServerSpec.name`; `ToolDescriptor.name`; the `operation` of an
+operation tool; `ChatMessage.role`; `ImagePart.media_type` and `data`; `LifecycleObserver.handle`; `ConditionalBranch.to`; `TraceParentFields.trace_id`
+and `parent_id`; `CostRateProvenance.source` and `revision`; `EvalArtifactCase.id`; `WorkflowSequenceRunStep.handler_id` (C ABI). A value that may be
+empty still may (`FileEdit.new_string`, `ContextBinding.value`, `NameValue.value`, `ActionResult.content`, `HostEntry.text`, every free text), and so may
+what Rust hands you and takes back, such as the name of a tool call the model made. What 0.2.0 stored is read as before. Two things to check in a program
+that worked: an `A2aMessage` you built yourself with an empty sender or recipient can no longer be appended, and a side effect intent with an empty
+`intent_id`, `step_id`, `idempotency_key` or `tool_name` can no longer be claimed or saved again.
+
+Messages that change with it, the code `invalid_argument` as before:
+- `A2A message needs a string sender` -> `a2a.message.append requires message.sender`, and the same for `recipient` (`route` and `send` name their operation).
+- `descriptors[0] requires a non-empty name` -> `tool.from_descriptors requires descriptors[0].name`.
+
+**An access rule of a data policy** still takes `agent_pattern`, `source_tool_pattern` and `mode` left out or null, as 0.2.0 did: `*`, `*` and `allow`.
+A pattern given as `""` is now `invalid_argument` (`rules[0].agent_pattern must not be empty`): it named no agent or tool, so a deny rule with it denied
+nothing. The same holds for `target_tool_pattern`, and for the three patterns of a run's `data_plane_policy` (`data_plane_policy.rules[0].agent_pattern must not
+be empty`). The rules of a
+`data_plane_policy` have no defaults: `agent_pattern`, `source_tool_pattern` and `mode` must be given there, as in 0.2.0. 0.2.0 accepted `""` in all of these. No rule is stored: a data policy lives as long as its process, and `data_plane_policy` is a member of each run's
+request, so loading a session or other stored state is not affected. A query of `context.blackboard.action` or of a `compare` may leave `label` out or give `""`;
+either is named `query` (before: a `""` label stayed empty).
+
+**Answers with fixed members now declare them**, so all six SDKs read them by name instead of from the members they keep by their wire names (`extra` and its
+forms): `abi.schema` (`events`, `events_description`, `extra_members`, `json_depth`, `stream_events`), `cycle_detector.before_tool`, `eval.parse_jsonl` (the `id`
+and the assertions of a case), `mcp.client.catalog`, `mcp.server.dispatch`, `mcp.transport.call`, `permissions.check_tool_call`, `persistence.plan_run_spans`,
+`eval.run.finish` (`run_id`), `eval.validate_cases` (its cases are those of `eval.parse_jsonl`, assertions included; before, the type named members
+of an artifact's case, which this operation refuses), the `annotations` of a tool descriptor, `otel.exporter.on_lifecycle` (`dropped`), `sandbox.process.format`, `schema.provider.normalize`, `scratchpad.normalize_entries`, `subagent.task.format_report` and
+`subagent.task.virtualized_reference`. What Rust sends is unchanged. An optional member that Rust sends as null (`mime_type` of `mcp.server.dispatch`) reads as unset and is not written back when the answer is
+serialized again. A JSON-RPC message (`mcp.server.complete_result`, `complete_tool`, `error`), a tool given back
+by `skills.bind_tool` and the keys of `scratchpad.export` stay as they are sent.
+
+**The wrapper of a call with handlers (C ABI)**, `{"operation", "payload"}` and `callback_timeout_ms`, is checked like a request: a member of another type is
+`invalid_type`, so is a `payload` that is no object (`payload must be an object`), and `ish_ffi_call_with_handlers` and `ish_ffi_call_with_completion_handlers` without `payload` are `invalid_argument` (0.2.0 read it as `{}`; a spawned `ish_ffi_call` still takes `{}`).
+`ish_ffi_host_stream_wait` refuses a negative `ticket` or `cell`, and a `command` beside any other member, with `invalid_argument`.
+
+**`eval.case` refuses a member it does not declare even when its value is `null`**, as `eval.suite` does. It runs the case's `safety_assertions` also
+when the run failed or was cancelled, and refuses a `case` with `safety_assertions` and no `agent_result` (the case was not read).
 
 **A negative cost cap or price** is `cost_configuration` from `agent.run` (before: `unclassified_error`), as from a session.
 
@@ -108,6 +167,10 @@ Before, the string was sent to the agent's provider as a model name, a prefix in
 **Names of ish's own under `extra`.** `host` and `extra` under the `extra` of a model configuration are `invalid_argument`: `{"extra": {"host": true}}` made a draft the host's.
 
 **A host draft in Rust's `RunnerConfig::from_json`** is a configuration error; it built a `gpt-4o-mini` draft of `openai_chat`.
+
+**`model.provider.normalize` keeps `extra` as a member of its answer**, and takes `extra_body`, which its typed request now has. It refuses of both what a run refuses of its `model_config`: under `extra`, `host`, `extra`, a member of `ModelConfig`, a field the provider writes and a name `extra_body` sets too, and an `extra` or `extra_body` that is no object. 0.2.0 wrote the keys of `extra` beside the other members. `ModelProviderNormalizeResponse` declares `extra` and `extra_body`.
+
+**A model configuration is refused where it is checked.** `model.cascade.normalize` (every member), `agent.configuration` and `session.start` refuse what a run refuses of a model configuration, `extra_body` and `extra_headers` included, with the run's code and text. 0.2.0 answered, and the first request of the model failed. The model of a sub-agent is still judged so at its own first request, as in a run. On the run's own model this covers a `base_url` that is no HTTP URL and an API key no header can carry (also in `model.provider.normalize`), and a negative or non-finite cost rate (also in `agent.options.validate`).
 
 **`model.provider.normalize` refuses `max_tokens`** (`invalid_argument`); write `max_output_tokens`. It was taken and dropped.
 
@@ -1327,6 +1390,8 @@ These changes are not in the tables above. Methods are named as in Python and Ru
 - **A claimed save** (`eval.run.save_claimed`, a raw call) takes a whole artifact: one without `input_sha256`, `report_sha256`, `aggregate` or `cases` is `invalid_argument` naming the member (before: its version and `source_cases` were enough). Their values are still not read.
 - **An evaluation artifact stored by 0.2.0** is still taken by save, replay, the quality gate, diff and aggregate: a message whose `content` is text is read as one text part, and one without `content` as no parts. The observed cases given to `eval.suite` and `eval.diff` are read the same way. The artifact is not rewritten and its hashes stay as they
   are.
+- **`safety_assertions` are run wherever a case with them is taken.** `eval.suite` (`Evaluation.suite`) evaluates them: a case that fails one has `passed: false`, a `failure_reasons` entry `Safety assertion failed: <description>`, and counts as failed in `aggregate`. 0.2.0 took them there and did not run them, so a case could pass a suite while its check failed; only the quality gate ran them. A check of another kind or with another member is now `invalid_argument` from the suite as well. `EvalCase` declares `safety_assertions`: `eval.replay_artifact` returns them (before, it refused the artifact the suite had made from such a case), and `eval.validate_cases`, `eval.run.prepare`, `eval.case` and a claimed run take and run them. `eval.case` also refuses a member of its `case` that is no assertion (before: ignored).
+  An artifact 0.2.0 made with a safety check that fails no longer matches its cases: replay, the quality gate, diff, save and aggregation refuse it. Run `eval.suite` again.
 - **A gated tool is not served to an MCP client.** `McpServer` refuses a tool that sets `requires_approval`, `requires_skill` or
   `skills`, or `exposed_to_model` false, with `invalid_argument`. 0.2.0 served it and ran it without the gate. See
   [serve tools](./integrations/protocols/mcp#serve-tools).

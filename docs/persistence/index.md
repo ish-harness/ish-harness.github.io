@@ -181,7 +181,8 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 `Evaluation.build_suite` takes the `Persistence` object as its `persistence` option (`buildSuite` in TypeScript and Java,
 `BuildSuite` in Go and C#), not a handle id. A case whose `expected` has a misspelt member or a value of the wrong type is
 refused; a `null` assertion is not made. With `captures`, `Evaluation.suite` takes its cases as they are declared, with the
-assertions under `expected` and `tags` beside it.
+assertions under `expected` and `tags` beside it. A case's `safety_assertions` run wherever the case is taken, the suite
+included: a case that fails one has `passed: false`.
 An evaluation artifact stored by 0.2.0 is still taken by save, replay, the quality gate, diff and aggregate, and is not
 rewritten.
 

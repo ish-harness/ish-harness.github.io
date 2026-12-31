@@ -362,7 +362,10 @@ the same default. Without the variable, it uses the provider's own endpoint.
 | `anthropic` | `ANTHROPIC_BASE_URL` |
 | `gemini` | `GEMINI_BASE_URL` |
 
-A `base_url` starts with `http://` or `https://`; anything else is a configuration error.
+A `base_url` starts with `http://` or `https://`; anything else is a configuration error. Such a URL, an API key with a
+character that no HTTP header can carry, and a negative or non-finite cost rate are also refused by the operations that
+check a configuration (`model.cascade.normalize`, `agent.configuration` and `session.start`; `model.provider.normalize`
+for the URL and the key, `agent.options.validate` for the cost rates), before any model request.
 ish does not follow a redirect from a model endpoint, so set `base_url` to the final URL. The Gemini key is sent in the
 `x-goog-api-key` header; a proxy in front of Gemini must pass that header on.
 
