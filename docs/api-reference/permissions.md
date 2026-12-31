@@ -250,10 +250,10 @@ func must[T any](value T, err error) T {
 func main() {
 	policy := must(ish.NewDataPolicy(ish.DataPolicyOptions{
 		Rules: []types.RegisterAccessRule{{
-			AgentPattern:      "public_*",
-			SourceToolPattern: "*",
+			AgentPattern:      new("public_*"),
+			SourceToolPattern: new("*"),
 			TargetToolPattern: new("private_*"),
-			Mode:              "deny",
+			Mode:              new("deny"),
 		}},
 		DefaultMode: new("allow"),
 		MaskSecrets: true,
