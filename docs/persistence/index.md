@@ -10,9 +10,10 @@ import TabItem from '@theme/TabItem';
 # Persistence
 
 Persistence keeps traces and supported run state after the SDK process exits.
-The default storage is SQLite, backed by one Rust engine and available through
-each language SDK as the `Persistence` class. Use a custom storage connector
-(`Persistence.connect`) when your application needs to store the same records
+One Rust engine backs it, available through each language SDK as the
+`Persistence` class. The default storage is SQLite; a `postgres://` path keeps the
+same records in [PostgreSQL](../memory/conversation-history#save-to-postgresql). Use
+a custom storage connector (`Persistence.connect`) when your application needs to store the same records
 in a database or service it already operates.
 
 Build a `Persistence` value with a database path and pass it to an `Agent` as its
@@ -142,6 +143,7 @@ shows the usual setup.
 flowchart LR
     SDK["Any SDK"] --> Store["Shared Rust persistence engine"]
     Store --> SQLite["SQLite database"]
+    Store --> Postgres["PostgreSQL database"]
     Store --> Connector["Optional storage connector"]
     Store --> Traces["Traces and session history"]
     Store --> Workflows["Workflow steps and checkpoints"]
@@ -151,8 +153,9 @@ flowchart LR
 ## SQLite
 
 SQLite is useful for local development and single-host deployments because it
-does not require a separate database service. The Control Plane tools use the
-configured SQLite WAL database for trace data by default. If you run the
+does not require a separate database service. The Control Plane tools read
+a SQLite WAL database, not PostgreSQL, and use the
+configured one for trace data by default. If you run the
 optional standalone `ish-server` binary, select another path with its `--db`
 option.
 
@@ -211,8 +214,10 @@ For a database-file example for each store, see [Short-Term Dialogue](../memory/
 
 ## Use another storage backend
 
-The built-in backend is SQLite (`Persistence` in every SDK). To use PostgreSQL, SQL Server, Redis, or another
-application-managed backend, implement a
+The built-in backends are SQLite and PostgreSQL: the `path` of `Persistence` is a file name or a `postgres://`
+connection string, with the [limits of PostgreSQL](../memory/conversation-history#postgresql-details-and-limits)
+(for one, Session API sessions stay in SQLite). To use SQL Server, Redis, or another
+application-managed backend, or a connection pool of your own, implement a
 [custom storage connector](./enterprise-sql) and open it with `Persistence.connect`.
 
 ## Related pages

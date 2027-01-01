@@ -635,6 +635,10 @@ To disable a container's network, leave `container.network` unset or set it to f
 Go and Rust request types represent the optional `network` member with a pointer or
 `Option<bool>` respectively; preserve the distinction between omitted and false.
 
+In a container or application sandbox, `edit` refuses a file that changed since it was read. The last check
+and the write are two steps, so what another program writes between them, such as a background job or your
+editor in a mounted workspace, is overwritten. A POSIX shell has no way to close this gap.
+
 For a session using a container or application backend, inspect `info().sandbox` for the effective
 mode, delegated limits and writable host roots. Workspace folders cannot be changed after a container
 starts. A fork cannot copy an application or container sandbox. A stored session must be loaded with

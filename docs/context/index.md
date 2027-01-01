@@ -16,7 +16,7 @@ ISH separates short-term dialogue, working context, and long-term agent memory:
 - **Working context (`Context`):** Shared state for an agent, its tools, and subagents.
 - **Long-term memory (`Memory`):** Reusable knowledge recalled and saved across sessions.
 
-Both `Context` and `Memory` are in-memory by default. Pass a `Persistence` object and a namespace to persist JSON entries to SQLite or a configured `StorageConnector`.
+Both `Context` and `Memory` are in-memory by default. Pass a `Persistence` object and a namespace to persist JSON entries to SQLite, PostgreSQL, or a configured `StorageConnector`.
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>

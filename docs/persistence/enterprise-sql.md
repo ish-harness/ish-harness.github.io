@@ -13,8 +13,13 @@ A storage connector lets an application keep ISH records in a database or servic
 it already operates. You provide one plain storage function that answers a
 request for each storage operation: reading, writing, searching, conditionally
 updating, and deleting records. ISH applies the same persistence rules
-regardless of which database stores those records. ISH does not bundle a driver
-for PostgreSQL, SQL Server, Redis, or another external database.
+regardless of which database stores those records.
+
+:::tip[PostgreSQL needs no connector]
+Since 0.2.3, `Persistence(path="postgres://…")` keeps records in PostgreSQL itself. See
+[Save to PostgreSQL](../memory/conversation-history#save-to-postgresql). Write a connector for another
+database such as SQL Server or Redis, or when your application's own pool or tables must hold the records.
+:::
 
 Open a connector with `Persistence.connect`, called on the class. It returns a `Persistence` value backed by your function instead of SQLite:
 
@@ -89,12 +94,15 @@ the function: when a garbage-collected object held the last share of the store,
 the function runs afterwards and a failure is written as a warning. A store given
 no close function is asked nothing when it closes.
 
-## PostgreSQL with `pg`
+## PostgreSQL with your own pool (`pg`)
+
+The table here is named `app_ish_records`, so that it does not collide with the `ish_records` table of the built-in
+PostgreSQL store.
 
 The following pattern uses a JSONB record table with a unique `(collection, record_key)` key. `put_if` uses one statement so insert and revision checks remain atomic.
 
 ```sql
-CREATE TABLE ish_records (
+CREATE TABLE app_ish_records (
   collection text NOT NULL,
   record_key text NOT NULL,
   revision bigint NOT NULL DEFAULT 0,
@@ -131,24 +139,24 @@ export function postgresStorage(pool: Pool) {
     switch (r.op) {
       case "get": {
         const result = await pool.query(
-          "SELECT record FROM ish_records WHERE collection=$1 AND record_key=$2",
+          "SELECT record FROM app_ish_records WHERE collection=$1 AND record_key=$2",
           [r.collection, r.key]);
         return result.rows[0]?.record ?? null;
       }
       case "put":
-        await pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
+        await pool.query(`INSERT INTO app_ish_records(collection,record_key,revision,record)
           VALUES($1,$2,COALESCE(($3::jsonb->>'revision')::bigint,0),$3::jsonb)
           ON CONFLICT(collection,record_key) DO UPDATE SET
           revision=EXCLUDED.revision, record=EXCLUDED.record`, [r.collection, r.key, JSON.stringify(r.record)]);
         return null;
       case "put_if": {
         if (r.expected_revision == null) {
-          const inserted = await pool.query(`INSERT INTO ish_records(collection,record_key,revision,record)
+          const inserted = await pool.query(`INSERT INTO app_ish_records(collection,record_key,revision,record)
             VALUES($1,$2,COALESCE(($3::jsonb->>'revision')::bigint,0),$3::jsonb)
             ON CONFLICT DO NOTHING RETURNING 1`, [r.collection, r.key, JSON.stringify(r.record)]);
           return inserted.rowCount === 1;
         }
-        const updated = await pool.query(`UPDATE ish_records SET revision=COALESCE(($4::jsonb->>'revision')::bigint,revision+1), record=$4::jsonb
+        const updated = await pool.query(`UPDATE app_ish_records SET revision=COALESCE(($4::jsonb->>'revision')::bigint,revision+1), record=$4::jsonb
           WHERE collection=$1 AND record_key=$2 AND revision=$3`,
           [r.collection, r.key, r.expected_revision, JSON.stringify(r.record)]);
         return updated.rowCount === 1;
@@ -161,7 +169,7 @@ export function postgresStorage(pool: Pool) {
           const valueParam = `$${params.length}`;
           return `jsonb_extract_path(record, VARIADIC string_to_array(${pathParam}::text, '.')) = ${valueParam}::jsonb`;
         });
-        let sql = "SELECT record_key, record FROM ish_records WHERE collection=$1";
+        let sql = "SELECT record_key, record FROM app_ish_records WHERE collection=$1";
         if (predicates.length) sql += ` AND ${predicates.join(" AND ")}`;
         if (r.order_by) {
           params.push(r.order_by);
@@ -177,10 +185,10 @@ export function postgresStorage(pool: Pool) {
         return (await pool.query(sql, params)).rows.map((row) => row.record);
       }
       case "scan":
-        return (await pool.query("SELECT record FROM ish_records WHERE collection=$1 ORDER BY record_key", [r.collection]))
+        return (await pool.query("SELECT record FROM app_ish_records WHERE collection=$1 ORDER BY record_key", [r.collection]))
           .rows.map((row) => row.record);
       default: {
-        const deleted = await pool.query("DELETE FROM ish_records WHERE collection=$1 AND record_key=$2", [r.collection, r.key]);
+        const deleted = await pool.query("DELETE FROM app_ish_records WHERE collection=$1 AND record_key=$2", [r.collection, r.key]);
         return deleted.rowCount === 1;
       }
     }
@@ -246,8 +254,8 @@ For insertion, use `SET key json NX` and map a nil reply to `false`. Implement `
 
 ## Choosing SQLite or a connector
 
-The built-in SQLite backend (`Persistence` with a `path` in every SDK) does not select PostgreSQL or MySQL drivers. Use a
-storage connector when an existing external database or connection pool should
+The built-in backends (`Persistence` with a `path` in every SDK) are SQLite and PostgreSQL. Use a
+storage connector for another database, or when an existing connection pool or schema should
 own persistence records.
 
 See [SQLite storage](./sqlite-wal) for local durability settings and
