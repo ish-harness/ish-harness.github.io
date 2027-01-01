@@ -14,7 +14,7 @@ with the repository across developers, CI jobs, and separate agent runs.
 Rather than inventing a proprietary rule format, ISH implements the open
 [`https://agents.md`](https://agents.md) convention through `AgentsMd`,
 a generated class that every SDK has. Build it from its `path` member
-(`AgentsMd(path="AGENTS.md")`, `&ish.AgentsMd{Path: "AGENTS.md"}` in Go) and
+(`AgentsMd(path="AGENTS.md")`, `ish.NewAgentsMd(ish.AgentsMdOptions{Path: "AGENTS.md"})` in Go) and
 close it when you are done.
 
 <Tabs groupId="language" queryString>
@@ -46,10 +46,10 @@ console.log(agent.run("Review the diff for rule compliance.").content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, AgentsMd};
+use ish_harness::{Agent, AgentsMd, AgentsMdOptions};
 
 fn main() -> Result<(), Error> {
-    let rules = AgentsMd::new().path("AGENTS.md").load()?;
+    let rules = AgentsMd::new(AgentsMdOptions::new().path("AGENTS.md"))?.load()?;
 
     let agent = Agent::new().name("developer").model("openai:gpt-4o-mini").instructions(rules);
     println!("{}", agent.run("Review the diff for rule compliance.")?.content);
@@ -77,7 +77,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	rules := must((&ish.AgentsMd{Path: "AGENTS.md"}).Load())
+	rules := must(must(ish.NewAgentsMd(ish.AgentsMdOptions{Path: "AGENTS.md"})).Load())
 
 	agent := ish.Agent{Name: new("developer"), Model: "openai:gpt-4o-mini", Instructions: new(rules)}
 	fmt.Println(must(agent.Run("Review the diff for rule compliance.")).Content)
@@ -90,7 +90,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var rules = new AgentsMd { Path = "AGENTS.md" }.Load();
+var rules = new AgentsMd(path: "AGENTS.md").Load();
 
 var agent = new Agent { Name = "developer", Model = "openai:gpt-4o-mini", Instructions = rules };
 Console.WriteLine(agent.Run("Review the diff for rule compliance.").Content);
@@ -104,7 +104,7 @@ import io.github.ishharness.*;
 
 public final class RuleReview {
   public static void main(String[] args) throws Exception {
-    var rules = new AgentsMd().withPath("AGENTS.md").load();
+    var rules = new AgentsMd(new AgentsMdOptions().withPath("AGENTS.md")).load();
 
     var agent = new Agent().withName("developer").withModel("openai:gpt-4o-mini").withInstructions(rules);
     System.out.println(agent.run("Review the diff for rule compliance.").getContent());
@@ -174,7 +174,16 @@ empty.
 
 ---
 
+`AgentsMd` reads only a regular file, at most 1 MiB of it, and leaves a file it did not read whole as it is. For a file
+named from the current folder (without `..`) it does not follow a link that leads out of that folder. The `coding` preset
+and `ish code` read `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` only when each is a regular file inside the
+workspace once every link is resolved, and take its first 256 KiB.
+
+---
+
 ## Record notes, pitfalls
+
+`append_pitfall` raises when the file cannot be read as UTF-8 text or cannot be written.
 
 `append(content)` records session-only text under `## Notes`, while
 `append_pitfall(pitfall)` (with an optional named `context`) writes deduplicated `- <pitfall> (<context>)` entries
@@ -212,10 +221,10 @@ console.log(repoMem.load());
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::AgentsMdAppendPitfallRequest;
-use ish_harness::AgentsMd;
+use ish_harness::{AgentsMd, AgentsMdOptions};
 
 fn main() -> Result<(), Error> {
-    let repo_mem = AgentsMd::new().path("AGENTS.md");
+    let repo_mem = AgentsMd::new(AgentsMdOptions::new().path("AGENTS.md"))?;
     repo_mem.append("Keep validation rules in the shared runtime.")?;
     repo_mem.append_pitfall_with(
         "Always check returned errors before using values.",
@@ -253,7 +262,7 @@ func check(err error) {
 }
 
 func main() {
-	repoMem := &ish.AgentsMd{Path: "AGENTS.md"}
+	repoMem := must(ish.NewAgentsMd(ish.AgentsMdOptions{Path: "AGENTS.md"}))
 	check(repoMem.Append("Keep validation rules in the shared runtime."))
 	check(repoMem.AppendPitfallWith("Always check returned errors before using values.",
 		types.AgentsMdAppendPitfallRequest{Context: "runtime"}))
@@ -267,7 +276,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var repoMem = new AgentsMd { Path = "AGENTS.md" };
+var repoMem = new AgentsMd(path: "AGENTS.md");
 repoMem.Append("Keep validation rules in the shared runtime.");
 repoMem.AppendPitfall("Always check returned errors before using values.", context: "runtime");
 Console.WriteLine(repoMem.Load());
@@ -282,7 +291,7 @@ import io.github.ishharness.types.*;
 
 public final class RecordPitfall {
   public static void main(String[] args) throws Exception {
-    var repoMem = new AgentsMd().withPath("AGENTS.md");
+    var repoMem = new AgentsMd(new AgentsMdOptions().withPath("AGENTS.md"));
     repoMem.append("Keep validation rules in the shared runtime.");
     repoMem.appendPitfall("Always check returned errors before using values.",
         new AgentsMdAppendPitfallRequest().withContext("runtime"));

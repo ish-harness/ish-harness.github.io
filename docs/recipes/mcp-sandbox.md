@@ -23,7 +23,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-`Sandbox(root_dir=...)` mounts the workspace. Pass the sandbox to the agent in its `sandbox` member: Rust adds the sandbox's file and search tools to the agent and runs each tool's operation itself when the agent calls it. The same agent can take MCP servers in `mcp_servers` or `mcp_clients` next to the sandbox (see [Step 3](./mcp-client-tools)).
+`Sandbox(root_dir=...)` mounts the workspace. Pass the sandbox to the agent in its `sandbox` member: Rust adds the tools `bash`, `read`, `edit` and `write` to the agent and runs each tool's operation itself when the agent calls it. The agent's `tool_toggles` member adds the search tools `grep` and `glob`, and `ls` and `delete`. The workspace root does not confine a `bash` command; create the sandbox with `read_only` when the agent needs only to read and search. The same agent can take MCP servers in `mcp_servers` or `mcp_clients` next to the sandbox (see [Step 3](./mcp-client-tools)).
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
@@ -83,11 +83,11 @@ sandbox.close();
 use std::fs;
 
 use ish_harness::types::SandboxReadFileRequest;
-use ish_harness::{Agent, Sandbox};
+use ish_harness::{Agent, Sandbox, SandboxOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./workspace/notes")?;
-    let sandbox = Sandbox::new().root_dir("./workspace");
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./workspace"))?;
 
     sandbox.write_file("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n")?;
     let preview = sandbox.read_file_with("notes/todo.txt", SandboxReadFileRequest::new().offset(1).limit(50))?;
@@ -131,7 +131,7 @@ func main() {
 	if err := os.MkdirAll("./workspace/notes", 0o755); err != nil {
 		panic(err)
 	}
-	sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./workspace")}))
 	defer sandbox.Close()
 
 	must(sandbox.WriteFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n"))
@@ -157,7 +157,7 @@ using System.IO;
 using Ish.Harness;
 
 Directory.CreateDirectory("./workspace/notes");
-using var sandbox = new Sandbox { RootDir = "./workspace" };
+using var sandbox = new Sandbox(rootDir: "./workspace");
 
 sandbox.WriteFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n");
 Console.WriteLine("Initial file:\n" + sandbox.ReadFile("notes/todo.txt", offset: 1, limit: 50));
@@ -185,7 +185,7 @@ import java.nio.file.Path;
 public final class McpSandbox {
     public static void main(String[] argv) throws Exception {
         Files.createDirectories(Path.of("./workspace/notes"));
-        try (var sandbox = new Sandbox().withRootDir("./workspace")) {
+        try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"))) {
             sandbox.writeFile("notes/todo.txt", "1. Add tests for path containment.\n2. Wire MCP server tools.\n");
             System.out.println("Initial file:\n"
                 + sandbox.readFile("notes/todo.txt", new SandboxReadFileRequest().withOffset(1).withLimit(50)));

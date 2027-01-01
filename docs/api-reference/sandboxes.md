@@ -10,7 +10,7 @@ import TabItem from '@theme/TabItem';
 
 # Sandbox Filesystem Tools
 
-Every SDK exposes the same three sandbox capabilities through the generated `Sandbox` class, built from its members with `Sandbox(root_dir=...)` (`&ish.Sandbox{RootDir: ...}` in Go, `Sandbox::new().root_dir(...)` in Rust). Required values are positional, optional ones are named arguments, and each method returns its result directly. Each method has a blocking form and an async form (`write_file` / `write_file_async` in Python and Rust, `writeFile` / `writeFileAsync` in TypeScript and Java, `WriteFile` / `WriteFileAsync` in Go and C#).
+Every SDK exposes the same three sandbox capabilities through the generated `Sandbox` class, built from its members with `Sandbox(root_dir=...)` (`must(ish.NewSandbox(ish.SandboxOptions{RootDir: ...}))` in Go, `Sandbox::new(SandboxOptions::new().root_dir(...))?` in Rust, `new Sandbox(rootDir: ...)` in C#, `new Sandbox(new SandboxOptions().withRootDir(...))` in Java). Required values are positional, optional ones are named arguments, and each method returns its result directly. Each method has a blocking form and an async form (`write_file` / `write_file_async` in Python and Rust, `writeFile` / `writeFileAsync` in TypeScript and Java, `WriteFile` / `WriteFileAsync` in Go and C#).
 
 | Capability | Python / Rust | TypeScript / Java | Go / C# |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ profile through and do not create the default themselves.
 
 ## Workspace filesystem tools
 
-Expose root-relative file operations to an agent by passing the sandbox as the agent's `sandbox` member. Rust adds the sandbox's tools to the run and runs each tool call against the sandbox. The agent uses the sandbox but never closes it; your application does. The same operations are methods of `Sandbox` (`read_file(path)`, `write_file(path, content)`, `edit_file(path, target)`, `delete(path)`, `list()`, `glob()`, `grep(query)`, `execute(command)`) when your own code needs them.
+Expose root-relative file operations to an agent by passing the sandbox as the agent's `sandbox` member. Rust adds the sandbox's tools to the run and runs each tool call against the sandbox. The agent uses the sandbox but never closes it; your application does. The same operations are methods of `Sandbox` (`read_file(path)`, `write_file(path, content)`, `edit_file(path, target)`, `delete(path)`, `list()`, `glob()`, `grep(pattern)`, `execute(command)`) when your own code needs them.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>
@@ -62,10 +62,10 @@ sandbox.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Sandbox};
+use ish_harness::{Agent, Sandbox, SandboxOptions};
 
 fn main() -> Result<(), Error> {
-    let sandbox = Sandbox::new().root_dir(".");
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("."))?;
     let agent = Agent::new().name("repository_helper").model("openai:gpt-4o-mini").sandbox(&sandbox);
     println!("{}", agent.run("List files in the repository.")?.content);
     Ok(())
@@ -92,7 +92,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	sandbox := &ish.Sandbox{RootDir: new(".")}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new(".")}))
 	defer sandbox.Close()
 
 	agent := ish.Agent{Name: new("repository_helper"), Model: "openai:gpt-4o-mini", Sandbox: sandbox}
@@ -106,7 +106,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var sandbox = new Sandbox { RootDir = "." };
+using var sandbox = new Sandbox(rootDir: ".");
 var agent = new Agent { Name = "repository_helper", Model = "openai:gpt-4o-mini", Sandbox = sandbox };
 Console.WriteLine(agent.Run("List files in the repository.").Content);
 ```
@@ -117,7 +117,7 @@ Console.WriteLine(agent.Run("List files in the repository.").Content);
 ```java
 import io.github.ishharness.*;
 
-try (var sandbox = new Sandbox().withRootDir(".")) {
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir("."))) {
   var agent = new Agent().withName("repository_helper").withModel("openai:gpt-4o-mini").withSandbox(sandbox);
   System.out.println(agent.run("List files in the repository.").getContent());
 }
@@ -126,8 +126,10 @@ try (var sandbox = new Sandbox().withRootDir(".")) {
 </TabItem>
 </Tabs>
 
-The filesystem tool catalog includes `read_file`, `write_file`, `edit_file`,
-`delete`, `ls`, `glob`, `grep`, and `execute` operations. Review the exposed paths and
+The agent gets the tools `bash`, `read`, `edit` and `write`. Its `tool_toggles`
+member adds `grep`, `glob`, `ls`, `delete` and `eval_code`. On a sandbox created
+with `read_only`, the agent gets `read`, `grep` and `glob` only, and the direct
+calls that write or run a command fail with `permission_denied`. Review the exposed paths and
 check them with `Permissions` before running against sensitive directories.
 
 :::warning[Path confinement is not process isolation]
@@ -141,8 +143,8 @@ exposure scoped to the task.
 
 Execute commands with the available OS sandbox backend: build the sandbox with
 its `kernel_isolation` member set to true, in every SDK, and its `execute`
-method and the agent's `execute` tool run under that isolation.
-`kernel_isolation_backend` in Python and TypeScript
+method and an agent's `bash` tool run under that isolation.
+`kernel_isolation_backend()` in Python and `kernel_isolation_backend()` in TypeScript
 (`KernelIsolationBackend()` in Go and C#, `kernelIsolationBackend()` in Java,
 `kernel_isolation_backend()` in Rust) names the backend the host provides.
 
@@ -162,7 +164,7 @@ method and the agent's `execute` tool run under that isolation.
 from ish import Sandbox
 
 sandbox = Sandbox(root_dir=".", kernel_isolation=True)
-print("Backend:", sandbox.kernel_isolation_backend)
+print("Backend:", sandbox.kernel_isolation_backend())
 print(sandbox.execute("ls -la", timeout=30.0))
 sandbox.close()
 ```
@@ -174,7 +176,7 @@ sandbox.close()
 import { Sandbox } from "ish-harness";
 
 const sandbox = new Sandbox({ root_dir: ".", kernel_isolation: true });
-console.log("Backend:", sandbox.kernel_isolation_backend);
+console.log("Backend:", sandbox.kernel_isolation_backend());
 console.log(sandbox.execute("ls -la", { timeout: 30 }));
 sandbox.close();
 ```
@@ -185,10 +187,10 @@ sandbox.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::SandboxExecuteRequest;
-use ish_harness::Sandbox;
+use ish_harness::{Sandbox, SandboxOptions};
 
 fn main() -> Result<(), Error> {
-    let sandbox = Sandbox::new().root_dir(".").kernel_isolation(true);
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir(".").kernel_isolation(true))?;
     println!("Backend: {:?}", sandbox.kernel_isolation_backend());
     println!("{}", sandbox.execute_with("ls -la", SandboxExecuteRequest::new().timeout(30.0))?);
     Ok(())
@@ -216,7 +218,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	sandbox := &ish.Sandbox{RootDir: new("."), KernelIsolation: true}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("."), KernelIsolation: true}))
 	defer sandbox.Close()
 
 	if backend := must(sandbox.KernelIsolationBackend()); backend != nil {
@@ -232,7 +234,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var sandbox = new Sandbox { RootDir = ".", KernelIsolation = true };
+using var sandbox = new Sandbox(rootDir: ".", kernelIsolation: true);
 Console.WriteLine($"Backend: {sandbox.KernelIsolationBackend()}");
 Console.WriteLine(sandbox.Execute("ls -la", timeout: 30));
 ```
@@ -244,7 +246,7 @@ Console.WriteLine(sandbox.Execute("ls -la", timeout: 30));
 import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 
-try (var sandbox = new Sandbox().withRootDir(".").withKernelIsolation(true)) {
+try (var sandbox = new Sandbox(new SandboxOptions().withRootDir(".").withKernelIsolation(true))) {
   System.out.println("Backend: " + sandbox.kernelIsolationBackend());
   System.out.println(sandbox.execute("ls -la", new SandboxExecuteRequest().withTimeout(30.0)));
 }
@@ -263,7 +265,7 @@ module execution and capability assessment.
 The shared deterministic evaluator is the static `CodeEvaluator.eval(code)`
 (`CodeEvaluator.Eval` in Go and C#, `CodeEvaluator::eval` in Rust). It takes a
 `code` string and returns the output string. An agent built with a `sandbox`
-member gets code evaluation as a tool.
+member gets it as the `eval_code` tool when its `tool_toggles` turn that on.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

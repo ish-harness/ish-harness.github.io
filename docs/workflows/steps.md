@@ -18,6 +18,10 @@ If the process stops during an external request, check whether that request
 succeeded before retrying. Keep step inputs and outputs JSON-serializable:
 objects, lists, numbers, strings, booleans, and null.
 
+A step's function receives a JSON object in every SDK: the `input` you give, or `{}` when you give none. Any other
+input, such as a list, a text or a number, fails the call with `tool arguments must be a JSON object`, and the function is
+not called.
+
 The example below configures retries with exponential backoff.
 
 <Tabs groupId="language">
@@ -63,7 +67,7 @@ console.log(record.output);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::WorkflowCallbackStepRunRequest;
-use ish_harness::{Cancellation, Workflow};
+use ish_harness::{Cancellation, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -74,7 +78,7 @@ fn fetch_record(args: Args, _: Cancellation) -> Result<Value, Error> {
 }
 
 fn main() -> Result<(), Error> {
-    let workflow = Workflow::new("record_pipeline").path("./data/workflow.db");
+    let workflow = Workflow::new("record_pipeline", WorkflowOptions::new().path("./data/workflow.db"))?;
     let record = workflow.run_step_with("fetch_record", "fetch-rec-123", fetch_record,
         WorkflowCallbackStepRunRequest::new()
             .input(json!({"record_id": "rec-123"}))
@@ -112,7 +116,7 @@ func fetchRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	workflow := &ish.Workflow{WorkflowID: "record_pipeline", Path: "./data/workflow.db"}
+	workflow := must(ish.NewWorkflow("record_pipeline", ish.WorkflowOptions{Path: "./data/workflow.db"}))
 	record := must(workflow.RunStepWith("fetch_record", "fetch-rec-123", fetchRecord, types.WorkflowCallbackStepRunRequest{
 		Input:          map[string]any{"record_id": "rec-123"},
 		Retries:        2,
@@ -133,7 +137,7 @@ using Ish.Harness;
 // Make this safe to repeat if it changes an external system.
 static object FetchRecord(JsonObject args, Cancellation c) => new { id = (string?)args["record_id"], status = "ready" };
 
-var workflow = new Workflow("record_pipeline") { Path = "./data/workflow.db" };
+var workflow = new Workflow("record_pipeline", path: "./data/workflow.db");
 var record = workflow.RunStep("fetch_record", "fetch-rec-123", FetchRecord, input: new { record_id = "rec-123" },
     retries: 2, backoffSeconds: 0.5, backoffFactor: 2.0);
 Console.WriteLine(record.Output);
@@ -155,7 +159,7 @@ public final class Main {
     }
 
     public static void main(String[] argv) throws Exception {
-        var workflow = new Workflow("record_pipeline").withPath("./data/workflow.db");
+        var workflow = new Workflow("record_pipeline", new WorkflowOptions().withPath("./data/workflow.db"));
         var record = workflow.runStep("fetch_record", "fetch-rec-123", (args, c) -> fetchRecord(args, c),
             new WorkflowCallbackStepRunRequest()
                 .withInput(Map.of("record_id", "rec-123"))
@@ -228,7 +232,7 @@ console.log(done.status, done.output);
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::WorkflowCallbackStepRunRequest;
-use ish_harness::{Cancellation, Workflow};
+use ish_harness::{Cancellation, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -238,7 +242,7 @@ fn issue_refund(args: Args, _: Cancellation) -> Result<Value, Error> {
 }
 
 fn main() -> Result<(), Error> {
-    let workflow = Workflow::new("refund-42").path("./data/refunds.db");
+    let workflow = Workflow::new("refund-42", WorkflowOptions::new().path("./data/refunds.db"))?;
     let options = || WorkflowCallbackStepRunRequest::new().input(json!({"order": 42})).requires_approval(true);
 
     let pending = workflow.run_step_with("issue_refund", "refund-order-42", issue_refund, options())?;
@@ -283,7 +287,7 @@ func issueRefund(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	workflow := &ish.Workflow{WorkflowID: "refund-42", Path: "./data/refunds.db"}
+	workflow := must(ish.NewWorkflow("refund-42", ish.WorkflowOptions{Path: "./data/refunds.db"}))
 	options := types.WorkflowCallbackStepRunRequest{Input: map[string]any{"order": 42}, RequiresApproval: true}
 
 	pending := must(workflow.RunStepWith("issue_refund", "refund-order-42", issueRefund, options))
@@ -305,7 +309,7 @@ using Ish.Harness;
 
 static object IssueRefund(JsonObject args, Cancellation c) => new { order = (int)args["order"]!, refunded = true };
 
-var workflow = new Workflow("refund-42") { Path = "./data/refunds.db" };
+var workflow = new Workflow("refund-42", path: "./data/refunds.db");
 
 var pending = workflow.RunStep("issue_refund", "refund-order-42", IssueRefund, input: new { order = 42 }, requiresApproval: true);
 Console.WriteLine(pending.Status); // pending_approval
@@ -331,7 +335,7 @@ public final class Main {
     }
 
     public static void main(String[] argv) throws Exception {
-        var workflow = new Workflow("refund-42").withPath("./data/refunds.db");
+        var workflow = new Workflow("refund-42", new WorkflowOptions().withPath("./data/refunds.db"));
         var options = new WorkflowCallbackStepRunRequest().withInput(Map.of("order", 42)).withRequiresApproval(true);
 
         var pending = workflow.runStep("issue_refund", "refund-order-42", (args, c) -> issueRefund(args, c), options);

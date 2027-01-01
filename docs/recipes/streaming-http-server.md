@@ -27,7 +27,7 @@ flowchart LR
 
 ## Complete Example (All 6 Languages)
 
-Each program serves until the process is stopped. Call it with the token: `curl -H "Authorization: Bearer dev-token" -X POST localhost:8000/run -d '{"prompt":"hello"}'` for a run, and `curl -N -H "Authorization: Bearer dev-token" "localhost:8000/stream?prompt=hello"` for the event stream.
+Each program serves until the process is stopped. A `/run` that takes longer than 15 seconds fails with 500; set `handler_timeout_ms` for longer runs (see [time limits](../integrations/server#connections-and-time-limits)). Call it with the token: `curl -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" -X POST localhost:8000/run -d '{"prompt":"hello"}'` for a run (a body must be sent as `application/json`), and `curl -N -H "Authorization: Bearer dev-token" "localhost:8000/stream?prompt=hello"` for the event stream.
 
 <Tabs groupId="language" queryString>
 <TabItem value="python" label="Python" default>
@@ -136,7 +136,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ish_harness::errors::Error;
-use ish_harness::{Agent, AgentStream, Cancellation, HttpServer, Tool};
+use ish_harness::{Agent, AgentStream, Cancellation, HttpServer, HttpServerOptionsInit, Tool};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -189,10 +189,10 @@ fn main() -> Result<(), Error> {
         });
 
     // Rust validates the bind address, auth, routes, body limits and SSE framing.
-    let server = HttpServer::new([&run, &open_stream, &next_event, &close_stream])
+    let server = HttpServer::new([&run, &open_stream, &next_event, &close_stream], HttpServerOptionsInit::new()
         .host("127.0.0.1")
         .port(8000)
-        .auth_token("dev-token");
+        .auth_token("dev-token"))?;
     let started = server.start()?;
     println!("HTTP server listening at {:?}", started.url);
     loop {
@@ -279,12 +279,11 @@ func main() {
 		}}
 
 	// Rust validates the bind address, auth, routes, body limits and SSE framing.
-	server := &ish.HttpServer{
-		Tools:     []ish.Tool{run, openStream, nextEvent, closeStream},
+	server := must(ish.NewHttpServer([]ish.Tool{run, openStream, nextEvent, closeStream}, ish.HttpServerOptionsInit{
 		Host:      "127.0.0.1",
 		Port:      new(8000),
-		AuthToken: "dev-token",
-	}
+		AuthToken: new("dev-token"),
+	}))
 	defer server.Close()
 
 	started := must(server.Start())
@@ -384,10 +383,10 @@ var closeStream = new Tool("stream_close", "Release an open stream.", "request_i
 });
 
 // Rust validates the bind address, auth, routes, body limits and SSE framing.
-var server = new HttpServer(List.of(run, openStream, nextEvent, closeStream))
+var server = new HttpServer(List.of(run, openStream, nextEvent, closeStream), new HttpServerOptionsInit()
     .withHost("127.0.0.1")
     .withPort(8000L)
-    .withAuthToken("dev-token");
+    .withAuthToken("dev-token"));
 var started = server.start();
 System.out.println("HTTP server listening at " + started.getUrl());
 Thread.currentThread().join(); // serve until the process is stopped
@@ -402,5 +401,5 @@ Thread.currentThread().join(); // serve until the process is stopped
 
 - [HTTP Server](../integrations/server)
 - [Control Plane (Optional)](../integrations/control-plane)
-- [AG-UI & A2UI Streaming](../integrations/protocols/a2ui-and-agui)
+- [Agent event queue](../integrations/protocols/a2ui-and-agui)
 - **Back to overview:** [Cookbook Overview](./)

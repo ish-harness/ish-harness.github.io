@@ -28,7 +28,7 @@ crate. The async methods run on a Tokio runtime; the blocking methods need
 none.
 
 ```bash
-cargo add ish-harness@0.2.0
+cargo add ish-harness@0.2.1
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -110,12 +110,14 @@ cargo run -p ish-core --example tool_agent
 
 ## Cargo features
 
-`ish-core` enables two features by default:
+The `ish-harness` crate forwards these features to `ish-core`; all but `rustls-tls` are on by default:
 
 | Feature | What it adds |
 | --- | --- |
 | `wasm` | WASI execution in the sandbox. |
 | `server` | The in-process control plane behind the `control_plane.start`, `control_plane.status`, and `control_plane.stop` operations. |
+| `native-tls` | TLS for HTTPS calls (model providers, MCP over HTTP, webhooks) through the platform library. |
+| `rustls-tls` | The same calls through rustls, compiled in. |
 
 The `server` feature pulls in the `ish-server` library and serves plain HTTP,
 so it adds no TLS stack. Every SDK, including this crate, wraps these
@@ -123,10 +125,10 @@ operations as `ControlPlaneServer`. See
 [Control Plane](../integrations/control-plane) for how to start it.
 
 To leave the control plane out, depend on `ish-harness` (or `ish-core`) with
-`default-features = false` (add back `features = ["wasm"]` if you need WASI).
-The `control_plane.*` operations then fail with the error code
-`feature_disabled`. The `ish-harness` crate forwards both features to
-`ish-core`, and both are on by default.
+`default-features = false` and name a TLS feature again, for example
+`features = ["native-tls"]`, since a build with neither TLS feature makes no
+HTTPS calls. Add `"wasm"` if you need WASI. The `control_plane.*` operations then
+fail with the error code `feature_disabled`.
 
 The standalone `ish-server` binary is optional. It runs the same control plane
 as its own process, also over plain HTTP; put it behind a TLS-terminating
@@ -134,11 +136,12 @@ reverse proxy to expose it beyond the local machine.
 
 ## Run a headless Rust task
 
-The separate `ish-cli` crate installs the `ish` command for one-shot tasks. It
+The separate `ish-cli` crate installs the `ish` command. `ish run` runs one task;
+[`ish code`](../ish-code) is the coding agent in the same binary. The crate
 is distinct from the SDK crate and from `ish-server`, which runs the Control
 Plane service.
 
-Install it with `cargo install ish-cli --version 0.2.0`, or run it from a
+Install it with `cargo install ish-cli --version 0.2.1`, or run it from a
 source checkout with `OPENAI_API_KEY` set:
 
 ```bash
@@ -148,10 +151,11 @@ cargo run --release -p ish-cli --bin ish -- run \
 ```
 
 - **Task input:** Pass `--task "..."`, `--task-file PATH`, or `--task-file -` (standard input).
-- **Model and endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or pair it with `AZURE_AI_API_KEY` for Azure-compatible deployments.
+- **Model and endpoint:** Set `ISH_MODEL`, `OPENAI_MODEL`, or `AZURE_AI_MODEL` (overridden by `--model`). Use `OPENAI_BASE_URL` for OpenAI-compatible endpoints, or `AZURE_AI_ENDPOINT` with `AZURE_AI_KEY` for Azure-compatible deployments.
 - **Modes:**
-  - `readonly` *(default)*: Mounts read-only workspace tools.
-  - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory. The shell still has host filesystem access; use a container or VM for OS-level isolation.
+  - `readonly` *(default)*: Mounts only the `read`, `grep` and `glob` tools.
+  - `--mode auto`: Enables file edits and host-shell execution with the workspace as working directory. The operating system does not restrict these commands to the workspace, so run it in a container or VM when that matters.
+- **Exit status:** 0 when the run finished, 1 when it failed, 2 for a usage error, a missing or empty task included.
 - **Scope:** Runs one task and prints the final response, with no interactive approval mode. Use the Rust SDK when you need custom loops, tools, streaming, approval callbacks, or persistence.
 
 ## Learn the shared concepts

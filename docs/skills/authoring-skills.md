@@ -77,7 +77,7 @@ use ish_harness::types::{SkillsActivateRequest, SkillsPromptRequest, SkillsRegis
 use ish_harness::Skills;
 
 fn main() -> Result<(), Error> {
-    let catalog = Skills::new();
+    let catalog = Skills::new()?;
     let result = catalog.add_search_path("./skills")?;
     println!("Loaded: {:?}", result.loaded);
     println!("Diagnostics: {:?}", result.diagnostics);
@@ -125,7 +125,7 @@ func check(err error) {
 }
 
 func main() {
-	catalog := &ish.Skills{}
+	catalog := must(ish.NewSkills())
 	defer catalog.Close()
 
 	result := must(catalog.AddSearchPath("./skills"))
@@ -240,7 +240,8 @@ flowchart LR
 3. **Name & description fallbacks**:
    - If `name` is missing or whitespace-only after trimming, it defaults to the parent folder's directory name.
    - If `description` is missing or whitespace-only, it defaults to `"Skill <dir_name>"`.
-4. **Non-fatal diagnostics**: Unreadable `SKILL.md` files append `(manifest_path, error_message)` to `diagnostics` without aborting valid sibling skills. Reloading a skill with an existing `name` replaces its `Skill` entry in place without duplicating its key in `order`.
+4. **Links and size**: a skill folder or `SKILL.md` that a link takes outside the search path, and a `SKILL.md` over 256 KiB, are left out and reported in `diagnostics`.
+5. **Non-fatal diagnostics**: Unreadable `SKILL.md` files append `(manifest_path, error_message)` to `diagnostics` without aborting valid sibling skills. Reloading a skill with an existing `name` replaces its `Skill` entry in place without duplicating its key in `order`.
 
 ---
 

@@ -27,12 +27,12 @@ export OPENAI_API_KEY="your-api-key"
 
 | Language | Requirement |
 | --- | --- |
-| Python | Python 3.11+ and `ish-harness` 0.2.0. The wheel bundles the native library; from a source checkout, run `python3 sdks/generator/generate.py`, then set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
-| TypeScript | Node.js 22+ and `ish-harness` 0.2.0. The npm package bundles the native library; a source checkout needs `python3 sdks/generator/generate.py` and then `npm run build:native`. |
-| Rust | Rust 1.97+ and the `ish-harness` 0.2.0 crate. It links the Rust core directly; no shared library is needed. |
-| Go | Go 1.26+ with cgo and `github.com/ish-harness/ish-harness/sdks/go` 0.2.0. `go get` fetches the native library of your platform in a per-platform module; on other platforms, build `libish_core` and set `ISH_NATIVE_LIBRARY`. |
-| C# | .NET 10+ and the `Ish.Harness` 0.2.0 NuGet package, which bundles the native library for common platforms. |
-| Java | JDK 25+ and `io.github.ish-harness:ish-harness` 0.2.0, which bundles the native library for common platforms. |
+| Python | Python 3.11+ and `ish-harness` 0.2.1. The wheel bundles the native library; from a source checkout, run `python3 sdks/generator/generate.py`, then set `ISH_NATIVE_LIBRARY` to the built `libish_core`. |
+| TypeScript | Node.js 22+ and `ish-harness` 0.2.1. The npm package bundles the native library; a source checkout needs `python3 sdks/generator/generate.py` and then `npm run build:native`. |
+| Rust | Rust 1.97+ and the `ish-harness` 0.2.1 crate. It links the Rust core directly; no shared library is needed. |
+| Go | Go 1.26+ with cgo and `github.com/ish-harness/ish-harness/sdks/go` 0.2.1. `go get` fetches the native library of your platform in a per-platform module; on other platforms, build `libish_core` and set `ISH_NATIVE_LIBRARY`. |
+| C# | .NET 10+ and the `Ish.Harness` 0.2.1 NuGet package, which bundles the native library for common platforms. |
+| Java | JDK 25+ and `io.github.ish-harness:ish-harness` 0.2.1, which bundles the native library for common platforms. |
 
 ## No setup
 

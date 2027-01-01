@@ -50,10 +50,10 @@ console.log(result.content);
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     let agent = Agent::new()
         .name("audited_assistant")
         .model("openai:gpt-4o-mini")
@@ -85,7 +85,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	agent := ish.Agent{Name: new("audited_assistant"), Model: "openai:gpt-4o-mini", Persistence: persistence}
 	result := must(agent.Run("Summarize today's deployment checklist."))
 	must(persistence.Flush())
@@ -99,7 +99,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 var agent = new Agent { Name = "audited_assistant", Model = "openai:gpt-4o-mini", Persistence = persistence };
 var result = agent.Run("Summarize today's deployment checklist.");
 persistence.Flush();
@@ -114,7 +114,7 @@ import io.github.ishharness.*;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         var agent = new Agent()
             .withName("audited_assistant")
             .withModel("openai:gpt-4o-mini")
@@ -178,7 +178,15 @@ SQLite persistence stores the records needed to inspect runs and resume durable 
 | Evaluation runs | Case results and report summaries | Verify and compare evaluation results |
 | External action records | Request ID and action status | Check uncertain work before retrying an external action |
 
-Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history.
+`Evaluation.build_suite` takes the `Persistence` object as its `persistence` option (`buildSuite` in TypeScript and Java,
+`BuildSuite` in Go and C#), not a handle id. A case whose `expected` has a misspelt member or a value of the wrong type is
+refused; a `null` assertion is not made. With `captures`, `Evaluation.suite` takes its cases as they are declared, with the
+assertions under `expected` and `tags` beside it. A case's `safety_assertions` run wherever the case is taken, the suite
+included: a case that fails one has `passed: false`.
+An evaluation artifact stored by 0.2.0 is still taken by save, replay, the quality gate, diff and aggregate, and is not
+rewritten.
+
+Session messages are stored when the agent has a `persistence` member and the run supplies a `session_id`; a later run with the same session ID can load that history. Without those settings, ISH does not provide durable conversation history. Stored messages keep their text, images and reasoning.
 
 `Context` and `Memory` are separate stores and remain in memory by default. To
 keep either after the process exits, build it with the same `Persistence`
@@ -186,6 +194,10 @@ value and a stable namespace. Context stores working values and documents;
 memory stores searchable facts organized by scope and key. A namespace keeps
 one user's, project's, or tenant's data separate from another's. `AgentsMd`
 continues to use repository files for instructions and recorded pitfalls.
+
+Writers of one durable `Context` or `Memory` namespace do not undo each other: an
+operation stores only what it changed. When another writer changed the same
+record meanwhile, it fails with `revision_conflict`.
 
 | Data | Settings | Storage boundary |
 | --- | --- | --- |
@@ -205,7 +217,7 @@ application-managed backend, implement a
 
 ## Related pages
 
-- [SQLite WAL](./sqlite-wal) — durability, buffering, and SQLite settings.
+- [SQLite WAL](./sqlite-wal) — the database file, durability, buffering, and SQLite settings.
 - [State snapshots](./state-snapshots) — pause for approval, resume safely, and inspect saved agent progress after an interruption.
 - [Custom Storage Connectors](./enterprise-sql) — the connector contract, atomic revisions, and database adapter patterns.
 - [Durable workflows](../workflows/durable-replay) — replaying completed steps and recording external actions with `SideEffect`.

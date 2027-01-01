@@ -29,13 +29,25 @@ flowchart LR
     Budget -->|Limit reached| Stop["Stop or summarize, as configured"]
 ```
 
+## Warnings on stderr
+
+What ish could not do and nobody was waiting for is written to stderr as one line, `ish: warning: ...`, with secrets
+hidden. Examples are an approval webhook that was not sent, a failed OTel export, a rejected MCP tool, and a close or
+release whose error no caller can read. A program that sets its own Rust `tracing` subscriber gets these there
+instead.
+
+A failure to close at the end of a scope or loop never replaces what the body raised. C# `Dispose`, a `using` block and
+a stream loop left early report it as a warning; `Close` raises it. Python makes it the `__cause__` of what a `with`
+block raised, Java adds it as suppressed, TypeScript's `using` throws a `SuppressedError`, and a loop left early
+reports it as a warning in every SDK.
+
 ## Control repeated calls
 
-Use repeated-call detection to stop a run that keeps making the same tool call. Use cost limits when the model or provider supplies enough pricing information to estimate spend; ISH rejects incomplete or invalid cost data rather than treating it as zero.
+A run that keeps making the same tool call with the same result is told so: the model gets one note in the tool result, and the run goes on. To stop such a run, call a `CycleDetector` in your own code or set `max_turns`. Use cost limits when the model or provider supplies enough pricing information to estimate spend; ISH rejects incomplete or invalid cost data rather than treating it as zero.
 
 | Control | Purpose |
 | --- | --- |
-| `circuit_breaker_threshold` | Number of identical consecutive tool calls that trip the circuit breaker (Rust default 3) |
+| `circuit_breaker_threshold` | Number of identical consecutive calls, with the same result, after which the model gets the note (default 3; a value under 2 counts as 2). It never stops the run; `enable_circuit_breaker` set to false turns it off |
 | `CycleDetector` | Rust-backed repeated-call detector you call explicitly (`record`, `before_tool`, `history`) |
 | `max_cost_usd` | Caps estimated model cost for a run |
 | `max_total_tokens` | Caps token use across model calls |
@@ -90,7 +102,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Metrics};
 
 fn main() -> Result<(), Error> {
-    let metrics = Metrics::new();
+    let metrics = Metrics::new()?;
     let agent = Agent::new()
         .name("profiled_assistant")
         .model("openai:gpt-4o-mini")
@@ -122,7 +134,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	metrics := &ish.Metrics{}
+	metrics := must(ish.NewMetrics())
 	agent := ish.Agent{
 		Name:               new("profiled_assistant"),
 		Model:              "openai:gpt-4o-mini",
@@ -464,14 +476,14 @@ console.log(agent.run("Analyze Q4 performance and save key metrics.").content);
 {/* ish:no-run: exports spans to a Langfuse server and needs its credentials */}
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, OtelExporter};
+use ish_harness::{Agent, OtelExporter, OtelExporterOptions};
 
 fn main() -> Result<(), Error> {
-    let traces = OtelExporter::new()
+    let traces = OtelExporter::new(OtelExporterOptions::new()
         .preset("langfuse")
         .service_name("finance-workflow")
         .trace_export_data("digest")
-        .genai(true);
+        .genai(true))?;
     let agent = Agent::new()
         .name("financial_analyst")
         .model("openai:gpt-4o")
@@ -503,7 +515,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := &ish.OtelExporter{Preset: "langfuse", ServiceName: "finance-workflow", TraceExportData: "digest", Genai: true}
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{Preset: "langfuse", ServiceName: new("finance-workflow"), TraceExportData: "digest", Genai: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o",
@@ -520,13 +532,11 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var traces = new OtelExporter
-{
-    Preset = "langfuse",
-    ServiceName = "finance-workflow",
-    TraceExportData = "digest",
-    Genai = true,
-};
+var traces = new OtelExporter(
+    preset: "langfuse",
+    serviceName: "finance-workflow",
+    traceExportData: "digest",
+    genai: true);
 var agent = new Agent
 {
     Name = "financial_analyst",
@@ -546,11 +556,11 @@ import java.util.List;
 
 public final class LangfuseExport {
     public static void main(String[] argv) throws Exception {
-        var traces = new OtelExporter()
+        var traces = new OtelExporter(new OtelExporterOptions()
             .withPreset("langfuse")
             .withServiceName("finance-workflow")
             .withTraceExportData("digest")
-            .withGenai(true);
+            .withGenai(true));
         var agent = new Agent()
             .withName("financial_analyst")
             .withModel("openai:gpt-4o")
@@ -607,13 +617,13 @@ console.log(traces.exportedSpans());
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, OtelExporter};
+use ish_harness::{Agent, OtelExporter, OtelExporterOptions};
 
 fn main() -> Result<(), Error> {
-    let traces = OtelExporter::new()
+    let traces = OtelExporter::new(OtelExporterOptions::new()
         .service_name("finance-workflow")
         .trace_export_data("digest")
-        .export_to_memory(true);
+        .export_to_memory(true))?;
     let agent = Agent::new()
         .name("financial_analyst")
         .model("openai:gpt-4o-mini")
@@ -645,7 +655,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	traces := &ish.OtelExporter{ServiceName: "finance-workflow", TraceExportData: "digest", ExportToMemory: true}
+	traces := must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: new("finance-workflow"), TraceExportData: "digest", ExportToMemory: true}))
 	agent := ish.Agent{
 		Name:               new("financial_analyst"),
 		Model:              "openai:gpt-4o-mini",
@@ -662,12 +672,10 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var traces = new OtelExporter
-{
-    ServiceName = "finance-workflow",
-    TraceExportData = "digest",
-    ExportToMemory = true,
-};
+var traces = new OtelExporter(
+    serviceName: "finance-workflow",
+    traceExportData: "digest",
+    exportToMemory: true);
 var agent = new Agent
 {
     Name = "financial_analyst",
@@ -687,10 +695,10 @@ import java.util.List;
 
 public final class InMemorySpans {
     public static void main(String[] argv) throws Exception {
-        var traces = new OtelExporter()
+        var traces = new OtelExporter(new OtelExporterOptions()
             .withServiceName("finance-workflow")
             .withTraceExportData("digest")
-            .withExportToMemory(true);
+            .withExportToMemory(true));
         var agent = new Agent()
             .withName("financial_analyst")
             .withModel("openai:gpt-4o-mini")

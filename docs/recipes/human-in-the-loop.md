@@ -86,9 +86,9 @@ try:
     except errors.ApprovalRequiredError as pause:
         # A run that reaches a requires_approval tool stops with ApprovalRequiredError.
         details = pause.details
-        action = details.action
-        assert details.snapshot_id is not None and action is not None
-        snapshot_id = details.snapshot_id
+        if details is None or details.snapshot_id is None or details.action is None:
+            raise
+        snapshot_id, action = details.snapshot_id, details.action
         print(f"[PAUSED] Snapshot ID: {snapshot_id}")
         print(f"[PAUSED] Pending action: {action['name']} {action['arguments']}")
 
@@ -97,9 +97,9 @@ try:
         approved = False
         feedback = "Do not delete stale_report.csv. Summarize its contents instead."
         if approved:
-            session = ApprovalSession(persistence, snapshot_id, approved=True)
+            session = ApprovalSession(persistence, snapshot_id, True)
         else:
-            session = ApprovalSession(persistence, snapshot_id, approved=False, feedback=feedback)
+            session = ApprovalSession(persistence, snapshot_id, False, feedback=feedback)
         print("[REVIEW]", session.inspect())
 
         if approved:
@@ -168,7 +168,8 @@ try {
   } catch (error) {
     // A run that reaches a requires_approval tool stops with ApprovalRequiredError.
     if (!(error instanceof errors.ApprovalRequiredError)) throw error;
-    const { snapshot_id: snapshotId, action } = error.details;
+    const snapshotId = error.details?.snapshot_id;
+    const action = error.details?.action;
     if (snapshotId === undefined || action === undefined) throw error;
     console.log(`[PAUSED] Snapshot ID: ${snapshotId}`);
     console.log("[PAUSED] Pending action:", action.name, action.arguments);
@@ -178,8 +179,8 @@ try {
     const approved = false;
     const feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
     const session = approved
-      ? new ApprovalSession(persistence, snapshotId, { approved: true })
-      : new ApprovalSession(persistence, snapshotId, { approved: false, feedback });
+      ? new ApprovalSession(persistence, snapshotId, true)
+      : new ApprovalSession(persistence, snapshotId, false, { feedback });
     console.log("[REVIEW]", session.inspect());
 
     result = approved
@@ -207,7 +208,7 @@ use std::fs;
 
 use ish_harness::errors::Error;
 use ish_harness::types::{AgentRunRequest, ApprovalResumeSessionFinishRequest, ResumeFinishStatus};
-use ish_harness::{Agent, ApprovalSession, Cancellation, Persistence, Sandbox, Tool};
+use ish_harness::{Agent, ApprovalSession, ApprovalSessionOptions, Cancellation, Persistence, PersistenceOptions, Sandbox, SandboxOptions, Tool};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -215,17 +216,17 @@ type Args = Map<String, Value>;
 const PROMPT: &str = "Check the workspace for stale_report.csv and delete it if present.";
 const INSTRUCTIONS: &str = "Inspect files in the workspace first. Only delete files when confirmed stale.";
 
-fn workspace() -> Sandbox {
-    Sandbox::new().root_dir("./workspace")
+fn workspace() -> Result<Sandbox, Error> {
+    Sandbox::new(SandboxOptions::new().root_dir("./workspace"))
 }
 
 fn list_workspace(_: Args, _: Cancellation) -> Result<String, Error> {
-    workspace().list()
+    workspace()?.list()
 }
 
 fn delete_workspace_file(args: Args, _: Cancellation) -> Result<Value, Error> {
     let path = args["relative_path"].as_str().unwrap_or_default();
-    workspace().delete(path)?;
+    workspace()?.delete(path)?;
     Ok(json!({"deleted": true, "path": path, "reason": args["reason"]}))
 }
 
@@ -234,7 +235,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./workspace")?;
     fs::write("./workspace/stale_report.csv", "id,status\n1,archived\n")?;
 
-    let persistence = Persistence::new().path("./data/traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./data/traces.db"))?;
     let list_tool = Tool::new("list_workspace", "List files currently inside the workspace.", "", list_workspace)
         .read_only(true);
     // requires_approval pauses the run before this tool runs.
@@ -255,7 +256,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(result) => result,
         // A run that reaches a requires_approval tool stops with ApprovalRequired.
         Err(Error::ApprovalRequired(pause)) => {
-            let details = pause.details;
+            let details = pause.details.clone().ok_or("the approval pause carries no details")?;
             let snapshot_id = details.snapshot_id.clone();
             let action = details.action.clone().ok_or("the approval pause names no action")?;
             println!("[PAUSED] Snapshot ID: {snapshot_id}");
@@ -266,9 +267,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let approved = false;
             let feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
             let session = if approved {
-                ApprovalSession::new(&persistence, &snapshot_id).approved(true)
+                ApprovalSession::new(&persistence, &snapshot_id, true, ApprovalSessionOptions::new())?
             } else {
-                ApprovalSession::new(&persistence, &snapshot_id).approved(false).feedback(feedback)
+                ApprovalSession::new(&persistence, &snapshot_id, false, ApprovalSessionOptions::new().feedback(feedback))?
             };
             println!("[REVIEW] {:?}", session.inspect()?);
 
@@ -327,9 +328,9 @@ func main() {
 	_ = os.MkdirAll("./workspace", 0o755)
 	_ = os.WriteFile("./workspace/stale_report.csv", []byte("id,status\n1,archived\n"), 0o644)
 
-	persistence := &ish.Persistence{Path: "./data/traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/traces.db"}))
 	defer persistence.Close()
-	sandbox := &ish.Sandbox{RootDir: new("./workspace")}
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./workspace")}))
 	defer sandbox.Close()
 
 	listTool := ish.Tool{Name: "list_workspace", Description: "List files currently inside the workspace.", Parameters: "",
@@ -354,6 +355,9 @@ func main() {
 	// A run that reaches a RequiresApproval tool stops with ApprovalRequiredError.
 	if pause, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
 		details := pause.Details
+		if details == nil || details.SnapshotID == nil || details.Action == nil {
+			panic(err)
+		}
 		fmt.Println("[PAUSED] Snapshot ID:", *details.SnapshotID)
 		fmt.Println("[PAUSED] Pending action:", details.Action.Name, details.Action.Arguments)
 
@@ -363,9 +367,9 @@ func main() {
 		feedback := "Do not delete stale_report.csv. Summarize its contents instead."
 		var session *ish.ApprovalSession
 		if approved {
-			session = &ish.ApprovalSession{Persistence: persistence, SnapshotID: *details.SnapshotID, Approved: new(true)}
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, true, ish.ApprovalSessionOptions{}))
 		} else {
-			session = &ish.ApprovalSession{Persistence: persistence, SnapshotID: *details.SnapshotID, Feedback: feedback}
+			session = must(ish.NewApprovalSession(persistence, *details.SnapshotID, false, ish.ApprovalSessionOptions{Feedback: feedback}))
 		}
 		fmt.Println("[REVIEW]", must(session.Inspect()))
 
@@ -406,8 +410,8 @@ Directory.CreateDirectory("./data");
 Directory.CreateDirectory("./workspace");
 File.WriteAllText("./workspace/stale_report.csv", "id,status\n1,archived\n");
 
-var persistence = new Persistence { Path = "./data/traces.db" };
-var sandbox = new Sandbox { RootDir = "./workspace" };
+var persistence = new Persistence(path: "./data/traces.db");
+var sandbox = new Sandbox(rootDir: "./workspace");
 
 var listTool = new Tool("list_workspace", "List files currently inside the workspace.", "", (args, c) => sandbox.List(),
     readOnly: true);
@@ -436,7 +440,7 @@ try
 {
     result = agent.Run(Prompt);
 }
-catch (ApprovalRequiredError pause)
+catch (ApprovalRequiredError pause) when (pause.Details is { SnapshotId: not null, Action: not null })
 {
     // A run that reaches a RequiresApproval tool stops with ApprovalRequiredError.
     var details = pause.Details!;
@@ -450,8 +454,8 @@ catch (ApprovalRequiredError pause)
     var approved = false;
     var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
     var session = approved
-        ? new ApprovalSession(persistence, snapshotId) { Approved = true }
-        : new ApprovalSession(persistence, snapshotId) { Approved = false, Feedback = feedback };
+        ? new ApprovalSession(persistence, snapshotId, approved: true)
+        : new ApprovalSession(persistence, snapshotId, approved: false, feedback: feedback);
     Console.WriteLine($"[REVIEW] {session.Inspect()}");
 
     result = approved
@@ -489,8 +493,8 @@ Files.createDirectories(Path.of("./data"));
 Files.createDirectories(Path.of("./workspace"));
 Files.writeString(Path.of("./workspace/stale_report.csv"), "id,status\n1,archived\n");
 
-var persistence = new Persistence().withPath("./data/traces.db");
-var sandbox = new Sandbox().withRootDir("./workspace");
+var persistence = new Persistence(new PersistenceOptions().withPath("./data/traces.db"));
+var sandbox = new Sandbox(new SandboxOptions().withRootDir("./workspace"));
 
 var listTool = new Tool("list_workspace", "List files currently inside the workspace.", "", (args, c) -> sandbox.list())
     .withReadOnly(true);
@@ -513,6 +517,9 @@ try {
 } catch (ApprovalRequiredError pause) {
   // A run that reaches a requiresApproval tool stops with ApprovalRequiredError.
   var details = pause.getDetails();
+  if (details == null || details.getSnapshotId() == null || details.getAction() == null) {
+    throw pause;
+  }
   System.out.println("[PAUSED] Snapshot ID: " + details.getSnapshotId());
   System.out.println("[PAUSED] Pending action: " + details.getAction().getName() + " " + details.getAction().getArguments());
 
@@ -521,8 +528,8 @@ try {
   var approved = false;
   var feedback = "Do not delete stale_report.csv. Summarize its contents instead.";
   var session = approved
-      ? new ApprovalSession(persistence, details.getSnapshotId()).withApproved(true)
-      : new ApprovalSession(persistence, details.getSnapshotId()).withApproved(false).withFeedback(feedback);
+      ? new ApprovalSession(persistence, details.getSnapshotId(), true, new ApprovalSessionOptions())
+      : new ApprovalSession(persistence, details.getSnapshotId(), false, new ApprovalSessionOptions().withFeedback(feedback));
   System.out.println("[REVIEW] " + session.inspect());
 
   result = approved
@@ -551,5 +558,6 @@ persistence.close();
 - **Concurrency safety:** `ApprovalSession` claims a snapshot revision when it begins (the `expected_revision` option pins the revision you inspected), so two workers cannot resume the same `snapshot_id` simultaneously.
 - **Drift policies (`on_drift` on `ApprovalSession.inspect`, with `verify_environment`):** Use `"raise"` for strict CI/production environments, `"warn"` to surface workspace edits to the operator, or `"ignore"` for ephemeral scratch directories.
 - **Exact approvals:** An entry in `approved_actions` approves one call whose tool name and arguments match exactly. A call with different arguments pauses again.
+- **Budgets:** The error's `details` carry `spent`, what the paused run used of its budgets; pass it as the `spent` option of the resumed run so that its limits count on from there (see [state snapshots](../persistence/state-snapshots)).
 - **Related docs:** [Approval Snapshots](../persistence/state-snapshots) · [SQLite WAL](../persistence/sqlite-wal) · [Permissions](../api-reference/permissions)
 - **Next step:** [Step 6: Scoped Memory & Skills →](./skills-and-memory)

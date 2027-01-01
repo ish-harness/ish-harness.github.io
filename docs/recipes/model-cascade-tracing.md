@@ -113,12 +113,12 @@ console.log(
 use std::fs;
 
 use ish_harness::types::ModelProvider;
-use ish_harness::{Agent, ModelConfig, Persistence, ProviderKind};
+use ish_harness::{Agent, ModelConfig, Persistence, PersistenceOptions, ProviderKind};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all("./data")?;
-    let persistence = Persistence::new().path("./data/traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./data/traces.db"))?;
 
     // Rust tries the providers in order and falls back on rate limits and timeouts.
     let cascade = ModelConfig::new().providers([
@@ -170,7 +170,7 @@ func main() {
 	if err := os.MkdirAll("./data", 0o755); err != nil {
 		panic(err)
 	}
-	persistence := &ish.Persistence{Path: "./data/traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/traces.db"}))
 
 	// Rust tries the providers in order and falls back on rate limits and timeouts.
 	cascade := &ish.ModelConfig{Providers: new([]types.ModelProvider{
@@ -200,7 +200,7 @@ func main() {
 using Ish.Harness;
 
 Directory.CreateDirectory("./data");
-var persistence = new Persistence { Path = "./data/traces.db" };
+var persistence = new Persistence(path: "./data/traces.db");
 
 // Rust tries the providers in order and falls back on rate limits and timeouts.
 var cascade = new ModelConfig
@@ -241,7 +241,7 @@ import java.util.List;
 public final class ModelCascade {
     public static void main(String[] argv) throws Exception {
         Files.createDirectories(Path.of("./data"));
-        var persistence = new Persistence().withPath("./data/traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./data/traces.db"));
 
         // Rust tries the providers in order and falls back on rate limits and timeouts.
         var cascade = new ModelConfig().withProviders(List.of(

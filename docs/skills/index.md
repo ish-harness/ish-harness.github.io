@@ -65,7 +65,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Skills};
 
 fn main() -> Result<(), Error> {
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.add_search_path("./my-skills")?;
 
     let agent = Agent::new()
@@ -99,7 +99,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	skills := &ish.Skills{}
+	skills := must(ish.NewSkills())
 	defer skills.Close()
 	must(skills.AddSearchPath("./my-skills"))
 
@@ -209,10 +209,18 @@ Pass a `Skills` object as the agent's `skills` member (or the folders as `skill_
 
 ## Trust boundaries
 
+- Links in a folder of skills are followed only within it. A skill folder or `SKILL.md` that a link takes outside the
+  search path is not loaded, and a workspace's skill folders may link anywhere in that workspace, not out of it. A
+  `SKILL.md` over 256 KiB, or one that is no regular file, is not loaded. `add_search_path` names what it left out in
+  `diagnostics`; a run or session turn that leaves one out carries the warning `skill_not_loaded`.
 - Skills are **instructional and resource bundles**, not OS sandboxes or authorization policies. Review every third-party `SKILL.md` and `scripts/` directory as application code before giving it to an agent.
 - While `read_skill` enforces strict directory containment under the skill folder, once a skill body enters model context its instructions can steer subsequent model tool calls within whatever capabilities your agent grants.
 - Skill discovery reads skill metadata and instructions. It does not import or execute code from a skill directory. A `tools.py` file has no special meaning to the SDKs.
-- The standard sandbox `execute` tool sets the command's working directory and applies process limits, but it does not isolate the process from the host filesystem or network. Do not use it as a security boundary for untrusted skill scripts. ISH also runs commands under an available OS sandbox backend (a `Sandbox` built with `kernel_isolation` set to true) and fails closed when no backend is available. That backend restricts writes and disables network by default, but permits reads from the host filesystem; use a container or VM with a minimal filesystem for untrusted scripts. An application must explicitly provide an agent tool that calls this path and make the skill files available inside its workspace. See [Sandbox execution](../integrations/sandboxes).
+- The agent's `bash` tool uses the sandbox's kernel isolation settings when enabled.
+  The backend restricts writes and disables network by default, and can still permit host
+  filesystem reads. Use a container or VM with a minimal filesystem for untrusted scripts.
+  An application must explicitly provide a tool that calls this path and make skill files
+  available inside its workspace. See [Sandbox execution](../integrations/sandboxes).
 
 ## Author a skill
 

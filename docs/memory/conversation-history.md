@@ -62,10 +62,10 @@ console.log(saved.length, "messages saved");
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Persistence};
+use ish_harness::{Agent, Persistence, PersistenceOptions};
 
 fn main() -> Result<(), Error> {
-    let store = Persistence::new().path("./data/agent-state.sqlite3");
+    let store = Persistence::new(PersistenceOptions::new().path("./data/agent-state.sqlite3"))?;
     let agent = Agent::new()
         .name("assistant")
         .model("openai:gpt-4o-mini")
@@ -102,7 +102,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	store := &ish.Persistence{Path: "./data/agent-state.sqlite3"}
+	store := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./data/agent-state.sqlite3"}))
 	agent := ish.Agent{Name: new("assistant"), Model: "openai:gpt-4o-mini", Persistence: store, SessionID: new("project-chat-7")}
 
 	for _, prompt := range []string{"My project is called Quartz.", "What is my project called?"} {
@@ -120,7 +120,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var store = new Persistence { Path = "./data/agent-state.sqlite3" };
+var store = new Persistence(path: "./data/agent-state.sqlite3");
 var agent = new Agent { Name = "assistant", Model = "openai:gpt-4o-mini", Persistence = store, SessionId = "project-chat-7" };
 
 foreach (var prompt in new[] { "My project is called Quartz.", "What is my project called?" })
@@ -141,7 +141,7 @@ import java.util.List;
 
 public final class ProjectChat {
   public static void main(String[] args) throws Exception {
-    var store = new Persistence().withPath("./data/agent-state.sqlite3");
+    var store = new Persistence(new PersistenceOptions().withPath("./data/agent-state.sqlite3"));
     var agent = new Agent()
         .withName("assistant")
         .withModel("openai:gpt-4o-mini")
@@ -163,7 +163,12 @@ public final class ProjectChat {
 
 The database path selects the SQLite file. Any SDK that builds a
 `Persistence` on the same path sees the same sessions. `session_messages`
-returns the saved messages of one session. For PostgreSQL, SQL Server,
+returns the saved messages of one session. If the process ended before the
+result of a tool call was saved, that call gets the result
+"The call was cancelled before it finished …" each time the session is loaded,
+and the stored messages stay as they are. After a
+[compaction](../context/conversation-compaction), the next run goes on from the
+last summary instead of loading every message; the store keeps them all. For PostgreSQL, SQL Server,
 Redis, or another application-managed database, implement a `StorageConnector`;
 the connector decides which database and tables or key space hold the records.
 

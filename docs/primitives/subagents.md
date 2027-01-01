@@ -260,7 +260,14 @@ flowchart LR
 
 ### What is shared
 
-A child receives only the tools and context configured for it. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
+A child that Rust runs can use the parent tools named in its `tools`. Without `tools` it gets every parent tool except `task`; an empty list gives it none. It cannot modify the parent's context directly. The parent receives the child's final report and can decide how to use it. Nested delegation is allowed only when explicitly configured and is bounded to prevent runaway recursion.
+
+A child's model is read as the run's model is: a string such as `anthropic:claude-sonnet-4-6` names the provider and the
+model, and without a `base_url` or `api_key` of its own the child uses the environment's. A child that sets no
+`timeout` takes the run's. A speculative draft model is read the same way. A `model` of `null` or `""` counts as not
+given. A child model that is not valid is refused when a session is started, loaded or served, not at its first turn.
+
+A child that Rust runs and that stops early is a failed `task` call, not an empty answer. The parent is told why: the child reached its turn limit, its reply was cut off at the length limit, or it ended with an empty reply.
 
 For background work, a `Fleet` launches, checks, lists, and cancels jobs.
 Rust owns durable job state and result formatting, and persists jobs when a
@@ -278,12 +285,16 @@ itself, and calls your function with the invocation as its arguments:
 `subagent_name`, `prompt`, `context`, `prepared_prompt`, `source_data`, and
 `delegation`.
 
-A subagent call carries its `delegation` (depth, maximum depth, and the chain
-of agent names). When the function starts another agent run, pass it unchanged
-as the `delegation` per-run option of that run. Rust enforces the depth and
-cycle rules in every SDK: a nested run whose agent name is already in the chain
-fails with `subagent_cycle`, and one that reaches the depth limit fails with
-`subagent_depth_exceeded`.
+A subagent call carries its `delegation` (depth, maximum depth, the chain
+of agent names, and `usage_scope`, an opaque id of the parent run). When the
+function starts another agent run, pass it unchanged as the `delegation`
+per-run option of that run. Rust enforces the depth and cycle rules in every
+SDK: a nested run whose agent name is already in the chain fails with
+`subagent_cycle`, and one that reaches the depth limit fails with
+`subagent_depth_exceeded`. Through `usage_scope` the nested run's tokens and
+cost are added to the parent run's totals, and the parent's `max_total_tokens`
+and `max_cost_usd` bound it. The depth limit is the agent's `max_depth`, 3 by default. A nested
+run that sets its own `max_depth` uses that one.
 
 ## Isolated child subagents
 
@@ -315,7 +326,22 @@ If a process exits while one of its functions is still running, Rust marks
 that job interrupted when the durable store is reopened. Check whether its
 external work took effect before launching it again. A `Fleet` schedules its
 functions in the current host process; each function receives the job's
-`prompt` and returns the child's result.
+`job_id`, `prompt` and `delegation`, and returns the child's result. Pass the
+`delegation` to the agent run the function starts, as a host subagent does:
+then that run's usage is counted for the job, and, until the run that launched
+the job returns, added to that run's totals and bounded by its budgets. The
+job's `usage` (on the value `get(job_id)` returns) has `total`, everything the
+job has used, and `in_launching_run`, the part counted in the launching run.
+
+A job that a run launches is a child of that run, like a subagent: the same
+depth limit and cycle rule apply. A launch that would close a cycle is refused
+before a job exists, and it ends the run with `subagent_cycle`. The depth limit
+is checked later, by the agent run that receives the job's `delegation`: the job
+exists, and that run fails with `subagent_depth_exceeded`. A job your
+application launches outside any run starts at depth 0.
+
+`db_path` takes a path, a path that starts with `~`, or a `file:` URI. See the
+[rules for a database file](../persistence/sqlite-wal#choose-the-database-file).
 
 <Tabs groupId="language">
   <TabItem value="python" label="Python" default>
@@ -363,7 +389,7 @@ fleet.close();
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, Fleet, Subagent};
+use ish_harness::{Cancellation, Fleet, FleetOptions, Subagent};
 use serde_json::{Map, Value};
 
 fn research(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> {
@@ -371,8 +397,10 @@ fn research(args: Map<String, Value>, _: Cancellation) -> Result<String, Error> 
 }
 
 fn main() -> Result<(), Error> {
-    let fleet = Fleet::new([Subagent::new("service_researcher", "Check a service in the background.", research)])
-        .db_path("async-jobs.sqlite");
+    let fleet = Fleet::new(
+        [Subagent::new("service_researcher", "Check a service in the background.", research)],
+        FleetOptions::new().db_path("async-jobs.sqlite"),
+    )?;
     println!("{:?}", fleet.launch("service_researcher", "billing-api")?);
     println!("{:?}", fleet.launch("service_researcher", "auth-api")?);
     fleet.drain()?;
@@ -405,10 +433,10 @@ func research(args map[string]any, _ *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	fleet := &ish.Fleet{
-		Subagents: []ish.Subagent{{Name: "service_researcher", Description: "Check a service in the background.", Function: research}},
-		DbPath:    "async-jobs.sqlite",
-	}
+	fleet := must(ish.NewFleet(
+		[]ish.Subagent{{Name: "service_researcher", Description: "Check a service in the background.", Function: research}},
+		ish.FleetOptions{DbPath: "async-jobs.sqlite"},
+	))
 	defer fleet.Close()
 	fmt.Println(must(fleet.Launch("service_researcher", "billing-api")))
 	fmt.Println(must(fleet.Launch("service_researcher", "auth-api")))
@@ -440,12 +468,13 @@ Console.WriteLine(fleet.List());
 
 ```java
 import io.github.ishharness.Fleet;
+import io.github.ishharness.FleetOptions;
 import io.github.ishharness.Subagent;
 import java.util.List;
 
 try (var fleet = new Fleet(List.of(new Subagent("service_researcher", "Check a service in the background.",
-        (args, cancellation) -> "Checked: " + args.get("prompt").asText() + " -> operational")))
-        .withDbPath("async-jobs.sqlite")) {
+        (args, cancellation) -> "Checked: " + args.get("prompt").asText() + " -> operational")),
+        new FleetOptions().withDbPath("async-jobs.sqlite"))) {
     System.out.println(fleet.launch("service_researcher", "billing-api"));
     System.out.println(fleet.launch("service_researcher", "auth-api"));
     fleet.drain();

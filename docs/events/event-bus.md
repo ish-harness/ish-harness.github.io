@@ -21,7 +21,8 @@ exchange events and targeted messages. It differs from shared working state:
 A notification can point an agent to shared context, but the context record
 remains in `Context` and is not copied or synchronized by the event
 system. Every SDK calls the bus `EventBus`; it is built with `EventBus()`
-(`&ish.EventBus{}` in Go, `EventBus::new()` in Rust), takes its options as
+(`must(ish.NewEventBus(ish.EventBusOptions{}))` in Go, `EventBus::new(EventBusOptions::new())?`
+in Rust, `new EventBus(new EventBusOptions())` in Java), takes its options as
 named arguments, and is released with `close()`. See [Messaging](./index.md)
 for the classes in each SDK.
 
@@ -59,11 +60,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsPublishRequest;
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
     bus.publish_with("build.api", json!({"status": "complete"}), EventsPublishRequest::new().source("builder"))?;
     let page = bus.poll(&subscription)?;
@@ -93,7 +94,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -124,7 +125,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("build.*");
   bus.publish("build.api", Map.of("status", "complete"), new EventsPublishRequest().withSource("builder"));
   var page = bus.poll(subscription);
@@ -203,11 +204,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsInboxRequest, EventsPublishRequest};
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     bus.publish_with("inbox.worker", json!({"task": "lint"}), EventsPublishRequest::new().source("coordinator"))?;
     for event in bus.inbox_with("worker", EventsInboxRequest::new().unread_only(true))? {
         println!("{:?}: {:?}", event.topic, event.payload);
@@ -237,7 +238,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	must(bus.PublishWith("inbox.worker", map[string]any{"task": "lint"}, types.EventsPublishRequest{Source: new("coordinator")}))
@@ -269,7 +270,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   bus.publish("inbox.worker", Map.of("task", "lint"), new EventsPublishRequest().withSource("coordinator"));
   for (var message : bus.inbox("worker", new EventsInboxRequest().withUnreadOnly(true))) {
     System.out.println(message.getTopic() + ": " + message.getPayload());
@@ -279,6 +280,20 @@ try (var bus = new EventBus()) {
 
   </TabItem>
 </Tabs>
+
+### Limits
+
+A bus keeps its last 10,000 events (at most 64 MiB of payloads) for `history` and the inboxes. A message an agent has not
+read stays in its inbox until it is read. Messages that wait for their agent are limited: one inbox holds at most 1,000
+waiting messages and 10 MiB of payloads, and all inboxes together at most 10,000 messages and 64 MiB. A publish over a
+limit fails with `Queue capacity reached`, and nothing is kept or delivered; `publish_batch` publishes all of its events
+or none. `publish_batch` refuses a member an event draft does not have (`event_id`, `source`, `timestamp`) with
+`invalid_argument`. To publish an event read from the history again, pass its `topic` and its `payload` as
+`payload_text`.
+
+A message stops waiting when it is handed to its agent: `inbox` returns it, `poll` takes it from a subscription whose
+pattern is exactly `inbox.<agent>`, or `callback_plan` is asked for that topic while a callback is registered for exactly
+that pattern.
 
 ## Wait for events
 
@@ -329,11 +344,11 @@ bus.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsPollRequest, EventsPublishRequest};
-use ish_harness::EventBus;
+use ish_harness::{EventBus, EventBusOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new())?;
     let subscription = bus.subscribe("build.*")?;
     bus.publish_with("build.ui", json!({"ok": true}), EventsPublishRequest::new().source("ci"))?;
     // Wait up to one second for matching events.
@@ -367,7 +382,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	bus := &ish.EventBus{}
+	bus := must(ish.NewEventBus(ish.EventBusOptions{}))
 	defer bus.Close()
 
 	subscription := must(bus.Subscribe("build.*"))
@@ -408,7 +423,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var bus = new EventBus()) {
+try (var bus = new EventBus(new EventBusOptions())) {
   var subscription = bus.subscribe("build.*");
   bus.publish("build.ui", Map.of("ok", true), new EventsPublishRequest().withSource("ci"));
 
@@ -435,16 +450,16 @@ Use a mailbox when producers need explicit queue and payload limits or must coor
 | `max_message_bytes` | `1024 * 1024` (`1 MiB`) | Per-message payload byte cap; a larger `send` fails with a message-size error |
 | `max_tenant_backlog_bytes` | `50 * 1024 * 1024` (`50 MiB`) | Aggregate backlog across all mailboxes sharing a `tenant_id` |
 
-`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`.
+`overflow_policy` is `DropOldest` (the default), `DropNewest`, `Reject`, or `Block`; as strings, `drop_oldest`, `drop_newest`, `reject`, or `block`. It applies only to an in-memory mailbox and is refused together with a `path`: a mailbox with a `path` keeps every message, and a `send` to a full one fails with a queue-full error. `drop_oldest` drops as many messages as the new one needs, and a message larger than the limit is refused.
 
-Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option:
+Unlike generic drop-oldest queues, `Mailbox` differentiates overflow behavior by **`MessageClass`**, which each `send` carries as its `message_class` option (as strings, `best_effort_telemetry`, the default, `ordinary_notifications`, `workflow_state_transitions` and `durable_mailbox_messages`):
 
 | `MessageClass` | Telemetry tag | Overflow behavior |
 | :--- | :--- | :--- |
 | **`BestEffortTelemetry`** | `"telemetry"` | On `DropOldest`: pops the oldest message and records a delivery gap. On `DropNewest`: assigns a monotonic sequence, records a delivery gap, and returns the sequence. On `Reject` / `Block`: the `send` fails with a queue-full error. Adjacent drops on the same topic coalesce into one gap (`first_missing_sequence`, `last_missing_sequence`, `gap_count`), which `drain_delivery_gaps` returns. |
 | **`OrdinaryNotifications`** | `"notification"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a queue-full error. |
 | **`WorkflowStateTransitions`** | `"workflow"` | **Never silently dropped.** Any queue or byte overflow fails the `send` with a workflow-transition-rejected error. |
-| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** by an in-memory `Mailbox` (one without a `path`), before a sequence is assigned, with a durable-persistence-required error. Send these through a `Mailbox` built with a `path`. |
+| **`DurableMailboxMessages`** | `"mailbox"` | **Rejected upfront** by an in-memory `Mailbox` (one without a `path`), before a sequence is assigned, with a durable-persistence-required error. Send these through a `Mailbox` built with a `path`, which takes no other class; leave `message_class` unset there. |
 
 `send(topic, payload)` returns the message sequence number, `pop()` returns
 the next message or nothing when the queue is empty, and `stats()` reports the
@@ -483,11 +498,11 @@ mailbox.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{EventsMailboxSendRequest, MessageClass, OverflowPolicy};
-use ish_harness::Mailbox;
+use ish_harness::{Mailbox, MailboxOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let mailbox = Mailbox::new().max_queue_messages(100).overflow_policy(OverflowPolicy::REJECT);
+    let mailbox = Mailbox::new(MailboxOptions::new().max_queue_messages(100).overflow_policy(OverflowPolicy::REJECT))?;
     mailbox.send_with(
         "build.api",
         json!({"step": "lint"}),
@@ -521,7 +536,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mailbox := &ish.Mailbox{MaxQueueMessages: new(100), OverflowPolicy: new(types.OverflowPolicyReject)}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{MaxQueueMessages: new(100), OverflowPolicy: new(types.OverflowPolicyReject)}))
 	defer mailbox.Close()
 
 	must(mailbox.SendWith("build.api", map[string]any{"step": "lint"},
@@ -538,8 +553,8 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var mailbox = new Mailbox { MaxQueueMessages = 100, OverflowPolicy = "Reject" };
-mailbox.Send("build.api", new { step = "lint" }, messageClass: "OrdinaryNotifications");
+using var mailbox = new Mailbox(maxQueueMessages: 100, overflowPolicy: "reject");
+mailbox.Send("build.api", new { step = "lint" }, messageClass: "ordinary_notifications");
 var message = mailbox.Pop();
 Console.WriteLine($"{message?.Topic} {message?.Payload}");
 ```
@@ -552,7 +567,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var mailbox = new Mailbox().withMaxQueueMessages(100).withOverflowPolicy(OverflowPolicy.REJECT)) {
+try (var mailbox = new Mailbox(new MailboxOptions().withMaxQueueMessages(100).withOverflowPolicy(OverflowPolicy.REJECT))) {
   mailbox.send("build.api", Map.of("step", "lint"),
       new EventsMailboxSendRequest().withMessageClass(MessageClass.ORDINARY_NOTIFICATIONS));
   var message = mailbox.pop();
@@ -569,6 +584,8 @@ try (var mailbox = new Mailbox().withMaxQueueMessages(100).withOverflowPolicy(Ov
 
 A `Mailbox` built with a `path` stores messages and delivery claims in SQLite. A worker claims a message for a limited period (the `lease_seconds` option of `claim`) and acknowledges it with `ack(seq, lease_token)` after processing:
 
+- The `path` follows the [rules for a database file](../persistence/sqlite-wal#choose-the-database-file).
+- All `Mailbox` values of one process on the same file share one byte count, so `max_queue_bytes` bounds the file and not each value.
 - Message enqueue validates configured size and backlog limits before accepting a message.
 - If a worker stops responding, its lease expires and another worker can claim the message.
 - An expired worker cannot acknowledge a message after another worker has claimed it.
@@ -612,11 +629,11 @@ mailbox.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::EventsDurableMailboxClaimRequest;
-use ish_harness::Mailbox;
+use ish_harness::{Mailbox, MailboxOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let mailbox = Mailbox::new().path("./mailbox.db");
+    let mailbox = Mailbox::new(MailboxOptions::new().path("./mailbox.db"))?;
     mailbox.send("job.lint", json!({"repo": "api"}))?;
 
     if let Some(claim) = mailbox.claim_with(EventsDurableMailboxClaimRequest::new().lease_seconds(30.0))? {
@@ -648,7 +665,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mailbox := &ish.Mailbox{Path: new("./mailbox.db")}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{Path: new("./mailbox.db")}))
 	defer mailbox.Close()
 
 	must(mailbox.Send("job.lint", map[string]any{"repo": "api"}))
@@ -666,7 +683,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var mailbox = new Mailbox { Path = "./mailbox.db" };
+using var mailbox = new Mailbox(path: "./mailbox.db");
 mailbox.Send("job.lint", new { repo = "api" });
 
 var claim = mailbox.Claim(leaseSeconds: 30);
@@ -685,7 +702,7 @@ import io.github.ishharness.*;
 import io.github.ishharness.types.*;
 import java.util.Map;
 
-try (var mailbox = new Mailbox().withPath("./mailbox.db")) {
+try (var mailbox = new Mailbox(new MailboxOptions().withPath("./mailbox.db"))) {
   mailbox.send("job.lint", Map.of("repo", "api"));
 
   var claim = mailbox.claim(new EventsDurableMailboxClaimRequest().withLeaseSeconds(30.0));

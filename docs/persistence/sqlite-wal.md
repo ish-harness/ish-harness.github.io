@@ -60,11 +60,11 @@ console.log(persistence.journalMode());
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{PersistenceSpanLogRequest, PersistenceTraceStartRequest};
-use ish_harness::Persistence;
+use ish_harness::{Persistence, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     persistence.start_trace_with("tr_example", PersistenceTraceStartRequest::new().input_prompt("Audit repo"))?;
     persistence.save_span_with("sp_01", "tr_example", "list_files",
         PersistenceSpanLogRequest::new().entity_type("tool").output(json!({"count": 4})))?;
@@ -103,10 +103,10 @@ func check(err error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	check(persistence.StartTraceWith("tr_example", types.PersistenceTraceStartRequest{InputPrompt: "Audit repo"}))
 	check(persistence.SaveSpanWith("sp_01", "tr_example", "list_files",
-		types.PersistenceSpanLogRequest{EntityType: "tool", Output: map[string]any{"count": 4}}))
+		types.PersistenceSpanLogRequest{EntityType: new("tool"), Output: map[string]any{"count": 4}}))
 	check(persistence.FinishTrace("tr_example"))
 	must(persistence.Flush())
 	fmt.Println(must(persistence.Traces()))
@@ -120,7 +120,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 persistence.StartTrace("tr_example", inputPrompt: "Audit repo");
 persistence.SaveSpan("sp_01", "tr_example", "list_files", entityType: "tool", output: new { count = 4 });
 persistence.FinishTrace("tr_example");
@@ -139,7 +139,7 @@ import java.util.Map;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         persistence.startTrace("tr_example", new PersistenceTraceStartRequest().withInputPrompt("Audit repo"));
         persistence.saveSpan("sp_01", "tr_example", "list_files",
             new PersistenceSpanLogRequest().withEntityType("tool").withOutput(Map.of("count", 4)));
@@ -161,7 +161,9 @@ Set the write mode with the `mode` member of `Persistence`, next to `path`,
 `Persistence` uses the `Memory` mode. With a filesystem path the default mode is
 `DiskSync`, the ring capacity is `1024`, and the overflow policy is `Reject`. An
 explicit `Tiered` or `DiskSync` mode requires a file path: Rust refuses it
-otherwise, at the first call on the object. `journal_mode` (`journalMode`,
+otherwise, when the object is built. As strings, the modes are `memory`,
+`disk_sync` and `tiered`, and the policies `reject`, `force_flush` and `block`;
+any other string is refused. `journal_mode` (`journalMode`,
 `JournalMode`) returns the mode a store uses.
 
 ```mermaid
@@ -201,6 +203,31 @@ commit success:
 | Trace store | Traces, sessions, workflow state, and checkpoints | Recovery log with `synchronous=NORMAL` |
 | Durable mailbox | Messages and delivery claims | WAL mode with `synchronous=FULL` |
 | `Fleet` job store | Background job state | WAL mode with `synchronous=FULL` |
+
+## Choose the database file
+
+The path of a `Persistence` value, a durable `Mailbox` and the `db_path` of a
+`Fleet` follow the same rules:
+
+- `~` at the start is the home folder. Without a home folder, opening fails.
+- Missing folders are created.
+- The path must name a regular file. A folder, a special file and a symbolic link
+  to a missing file are refused.
+- A `file:` URI works like a plain path. With `mode=rw`, `mode=ro` or
+  `immutable=1`, a missing file is an error; with `mode=rwc` or no `mode`, it is
+  created.
+
+On Unix, the database and its `-wal` and `-shm` files are readable and writable
+by their owner only (mode `0600`). ish does not change a file it reaches through
+a symbolic link; restrict that one yourself with `chmod 600`. A store whose files
+ish cannot make private still opens and reports the warning
+`store_not_private`, which `warnings()` of `Persistence`, `Mailbox`, `Fleet` and
+`ControlPlaneServer` returns. A run or a session turn that uses the store has it
+in its `warnings` too.
+
+Every process that shares a store must run the same ish version. A store of an
+earlier version is converted when a newer one opens it, and the earlier version
+cannot use it afterwards.
 
 ## Why durable writes are not dropped
 

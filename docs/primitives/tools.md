@@ -178,7 +178,14 @@ System.out.println(agent.run("Double 21.").getContent());
 The function receives the call's arguments as the language's JSON object type
 (`dict` in Python, `Record<string, unknown>` in TypeScript, `map[string]any` in
 Go, `JsonObject` in C#, `ObjectNode` in Java, `serde_json::Map` in Rust) and a
-`Cancellation`. It returns any JSON-serializable value.
+`Cancellation`. It returns any JSON-serializable value. A call with no arguments
+gives an empty object. Arguments that are not a JSON object are refused with
+`invalid_argument`, and the function is not called.
+
+A `Tool` may be built without a function when it names an `operation`, which Rust
+then runs. A tool with neither is refused before the model is asked. Two tools of
+one name given to an agent, an `HttpServer`, a `Fleet`, a call of `McpServer` or
+`A2aRouter.send` fail with `Duplicate tool name: <name>`.
 
 ## Describe the parameters
 
@@ -335,22 +342,54 @@ every SDK. An `AsyncTool` needs the asynchronous run form: a blocking
 
 Before a tool runs, the runtime checks its arguments against the declared schema and applies configured permissions and guardrails. If an argument contains an authorized data reference, the runtime resolves it before calling the tool. It checks the result before returning it to the model and can save large output outside the prompt.
 
-Tools that read without changing state may run concurrently when a model requests them together. Tools that write, need approval, or rely on ordered checks run in sequence. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
+A model can set only the parameters a tool declares. For a tool backed by a Rust operation (the sandbox, web, skill, memory, context and plan tools, and your own tools with an `operation`), any other argument is refused with an error that lists the tool's parameters, so the model can correct the call. Settings for the host, such as `allow_private_hosts` of `fetch_page`, come only from your code: put them in the tool's `base_payload`. A tool of your own with an `operation` must declare its parameters.
+
+Models often write a common variant of a parameter's name, such as `file_path` for `path` or `cmd` for `command`. ish rewrites it to the declared name. ish's own tools and your tools with an `operation` accept many variants, your tools with a function and MCP tools only those of `path`, `command`, `old_string`, `new_string`, `content` and `cwd`. When a call of a tool with an `operation` gives a parameter under two names, the values must be the same; otherwise the call is refused. A tool with a function, or an MCP tool, receives both arguments as the model sent them.
+
+Tools that read without changing state may run concurrently when a model requests them together. Tools that need approval or rely on ordered checks run in sequence, and so do tools that write, except parallel-safe ones whose calls have different `path` arguments. See [How independent tools run](./agents#how-independent-tools-run). At most 32 calls of one reply run at the same time. For sensitive tools, declare the schema precisely and apply least-privilege permissions.
+
+Every call has an id that is unique in the run. The provider's id is kept when it is new; a call with no id, or with an id an earlier call already used, gets a generated one: `call_` followed by 24 hexadecimal digits.
 
 ## Choose tool behavior
 
 | Behavior | Tool option | Use it for |
 | --- | --- | --- |
-| Read-only | `read_only` | Looking up data without changing it |
-| Parallel-safe | `parallel_safe` | Independent reads that can run together |
+| Read-only | `read_only` | Looking up data without changing it. The default is true, unless `mutates` is true |
+| Parallel-safe | `parallel_safe` | Independent calls that can run together. The default is the value of `read_only` |
 | Approval required | `requires_approval` | Actions that need a person to confirm |
-| Skill-gated | skill configuration | Tools that should appear only for an active skill |
+| Skill-gated | `requires_skill`, `skills` | Tools that should appear only for an active skill. `skills` takes a `Skills` object; a tool that holds its own catalog is gated by it, not by the agent's |
+| Result size | `max_result_chars` | The most characters of a result the model gets ([the cap](../context/tool-output-management#your-own-tools)); `0` for no limit |
 | Direct return | `return_direct` | A tool whose result should end the agent turn |
 
-Declare the input schema and side effects honestly. The runtime uses those declarations to decide which tools to expose and whether they may run concurrently. See the [API reference](../api-reference/primitives) for every tool option.
+Declare the input schema and side effects honestly. Set `read_only` to false for a tool that changes something: without it, the runtime takes the tool as read-only and may run its calls together. The runtime uses those declarations to decide which tools to expose and whether they may run concurrently. See the [API reference](../api-reference/primitives) for every tool option.
+
+## Secret arguments
+
+ish hides an argument that takes a secret from events, hooks, permission requests and the stored conversation of a
+session. It reads this from the argument's name, only when the argument takes text (never a boolean, number or list).
+The name, split into words at `_`, `-` and camel case, has to end in one of these:
+
+- `secret`, `password`, `passwd`, `passphrase`, `pass_phrase`, `pwd`, `credential`, `jwt`, `cookie`, `auth`,
+  `authorization`, `auth_header` or `authorization_header` (`secret`, `password`, `credential` and `cookie` also in
+  the plural);
+- `token`, unless the word directly before it counts or places it, such as `max`, `count`, `page`, `next`,
+  `pagination`, `cursor`, `sync`, `resume`, `stop`, `start`, `end`, `pad` or `mask` (so `end_user_token` is a secret
+  and `pagination_token` is not);
+- `key` or `keys` right after `api`, `access`, `secret`, `private`, `auth`, `signing`, `encryption`, `client`, `ssh`,
+  `account`, `consumer`, `hmac`, `deploy`, `license`, `storage`, `shared`, `master` or `service`;
+- one word such as `apikey`, `accesstoken`, `secretkey` or `clientsecret`.
+
+An argument whose type the schema does not say is not taken for a secret when an earlier word of its name makes it a
+flag, such as `require`, `show`, `is`, `has` or `use`.
+
+In a path such as `auth.value` the last part decides. A part before it counts only when the last is `value`, `text`,
+`data` or `content`. For any other name, mark the argument with `x-ish-secret-input` in the schema or list it in
+`secret_inputs`.
 
 ## Tool errors, staged results
 
 A recoverable error is returned to the model as a tool result so it can adjust its next action. A fatal error stops the run when continuing would be unsafe. Staged changes are published only when the result passes configured checks.
+
+When a run is cancelled, a tool function that is still running gets the cancellation signal. A function that ignores it and does not return within 10 seconds is recorded as a failed call (the run stops waiting for it and ignores its late result), and the run returns with stop reason `cancelled`. A read-only tool that is not staged is not waited for at all. The same holds when a reply asked for several tools: the cancel reaches every call that is running, and no other call starts.
 
 Tool functions execute in your application. Pair them with [Guardrails](../interceptors/guardrails), [Tool Output Management](../context/tool-output-management), and [skill gating](../skills/agent-integration) when they access sensitive resources.

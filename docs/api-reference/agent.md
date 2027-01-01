@@ -179,7 +179,8 @@ Every call has a blocking form and an asynchronous form. Options that apply to
 one run only (`history`, `session_id`, `checkpoint_run_id`, `cancellation`, or
 any agent member to override) are named options of `run` and `stream`; Go and
 Rust pass them as a `types.AgentRunRequest` to the `With` form, and Java as the
-last argument. The agent itself is not changed.
+last argument. The agent itself is not changed. A `null` (TypeScript) or `None` (Python) among these options counts as
+not given, so the agent's value stays; for another value in one run, give it (`{ tools: [] }` for no tools).
 
 | Language | Run | Asynchronous run | Stream | Remote ISH endpoint |
 | --- | --- | --- | --- | --- |
@@ -193,7 +194,14 @@ last argument. The agent itself is not changed.
 The asynchronous form returns a future in Go (`*ish.Future[T]`), a `Task` in C#,
 a `CompletableFuture` in Java, a promise in TypeScript, and an awaitable in
 Python and Rust. A run is cancelled through a `Cancellation` passed as the
-`cancellation` option; `cancellation.cancel()` stops later dispatches. These
+`cancellation` option; `cancellation.cancel()` stops later dispatches. A callback
+registered with `on_cancel` (`onCancel` in TypeScript and Java, `OnCancel` in Go
+and C#) runs when the token is cancelled. If one throws or panics, that is one
+warning of ish and the others still run. In Python and TypeScript the callback
+may be async; C# refuses an async lambda with `invalid_argument`, as it does for
+every callback that returns nothing (`OnEvent`, a `close` function). In Go,
+`Cancel()` returns an error, and `OnCancel(fn)` returns the unsubscribe function,
+which returns an error itself, and an error. These
 async forms are part of the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences):
 they change how a call is written, never what Rust does.
@@ -291,9 +299,12 @@ func main() {
 	second := must(agent.RunWith("Make it two days shorter.", types.AgentRunRequest{History: first.History, MaxTurns: new(4)}))
 	fmt.Println(second.Content)
 
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	stream := must(agent.StreamWith("Summarize the plan.", types.AgentRunRequest{Cancellation: cancellation}))
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	fmt.Println(must(stream.Result()).Content)
@@ -350,9 +361,27 @@ System.out.println(stream.result().getContent());
 
 `AgentRunResponse` is the result of `run` and of `AgentStream.result()`; its
 members are listed in [Agents](../primitives/agents#results-checkpoints).
+A run you cancel with a `Cancellation` returns a result whose `stop_reason` is
+`cancelled` and carries the usage recorded so far (including when cancelled
+during compaction or streaming); it does not raise. Use an `AgentSession` for a long-lived,
+cancellable conversation (see [events and sessions](../ui/events-and-sessions)).
 `AgentStream` is iterable in every SDK, and also has `next()` for one event at
 a time, `demand(n)` to request more events, `result()` (which fails with
 `stream_not_finished` before the last event), and `close()` to stop the run
-early. Each `StreamEvent` has an `event_type` and `data`; see
-[Types and errors](./types). `RemoteAgent` runs a prompt on a remote ISH
-server and returns that run's result.
+early. Closing a stream, or dropping it so that it is garbage-collected, cancels its
+run; `result()` on a closed stream fails with `stream_closed`. Leaving a `for` loop
+early closes the stream in Python, TypeScript, Go and C#. In Java, use
+try-with-resources or `close()`: Java does not tell a stream that a `for` loop
+over it was left early. In Rust, dropping the stream closes it. A loop whose
+pull fails, also for an event that cannot be decoded (`decode_failed`), closes the
+stream and raises one error; when the close fails too, that failure is its cause. A
+loop over a closed stream, also one released by its handle id, fails with `stream_closed`. A stream that fails to
+start raises that error (`spawn_failed`, for one). Each `StreamEvent` has an
+`event_type` and `data`, and token and reasoning chunks carry the reply `attempt`
+they belong to; see [Types and errors](./types). `RemoteAgent` runs a prompt on a remote ISH
+server and returns that run's result. A response over 8 MiB is an error, and the
+error of a failed response quotes at most the first 512 bytes of its body.
+
+`agent.run` with a cancellation stops when the cancellation is triggered and
+returns the run with `stop_reason` `cancelled`. An agent stream carries one run: a
+second run that names a stream in use fails and leaves the first run as it is.

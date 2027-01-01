@@ -201,9 +201,9 @@ function EcosystemPreview() {
           <article className={styles.ecosystemCard}>
             <div className={styles.ecosystemCardHeading}>
               <Heading as="h3">ISH Code</Heading>
-              <a href="https://github.com/ish-harness/ish-code">View repository</a>
+              <a href="/docs/ish-code">Read the guide</a>
             </div>
-            <p>A standalone Rust coding-agent CLI built on the ISH runtime.</p>
+            <p>The coding agent in the single <code>ish</code> binary, built on the ISH runtime.</p>
           </article>
           <article className={styles.ecosystemCard}>
             <div className={styles.ecosystemCardHeading}>
@@ -256,7 +256,6 @@ export default function Home(): ReactNode {
             sameAs: [
               'https://github.com/ish-harness',
               'https://github.com/ish-harness/ish-harness',
-              'https://github.com/ish-harness/ish-code',
             ],
           })}
         </script>

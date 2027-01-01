@@ -74,10 +74,10 @@ mcp.close();
 {/* ish:no-run: starts the mcp_server.py MCP server process, which is a separate program */}
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, McpClient};
+use ish_harness::{Agent, McpClient, McpClientOptions};
 
 fn main() -> Result<(), Error> {
-    let mcp = McpClient::new().command("python3 mcp_server.py").timeout(30.0);
+    let mcp = McpClient::new(McpClientOptions::new().command("python3 mcp_server.py").timeout(30.0))?;
     println!("Discovered: {:?}", mcp.tools()?);
 
     let agent = Agent::new()
@@ -114,7 +114,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	mcp := &ish.McpClient{Command: new("python3 mcp_server.py"), Timeout: new(30.0)}
+	mcp := must(ish.NewMcpClient(ish.McpClientOptions{Command: new("python3 mcp_server.py"), Timeout: new(30.0)}))
 	defer mcp.Close()
 	fmt.Println("Discovered:", must(mcp.Tools()))
 
@@ -137,7 +137,7 @@ func main() {
 using System.Text.Json;
 using Ish.Harness;
 
-using var mcp = new McpClient { Command = "python3 mcp_server.py", Timeout = 30 };
+using var mcp = new McpClient(command: "python3 mcp_server.py", timeout: 30);
 Console.WriteLine("Discovered: " + JsonSerializer.Serialize(mcp.Tools()));
 
 var agent = new Agent
@@ -161,7 +161,7 @@ import java.util.List;
 
 public final class McpClientTools {
     public static void main(String[] argv) throws Exception {
-        try (var mcp = new McpClient().withCommand("python3 mcp_server.py").withTimeout(30.0)) {
+        try (var mcp = new McpClient(new McpClientOptions().withCommand("python3 mcp_server.py").withTimeout(30.0))) {
             System.out.println("Discovered: " + mcp.tools());
 
             var agent = new Agent()

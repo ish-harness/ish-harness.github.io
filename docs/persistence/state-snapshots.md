@@ -46,7 +46,7 @@ agent = Agent(name="cleaner", model="openai:gpt-4o-mini", tools=[tool], persiste
 try:
     print(agent.run("Remove the temporary report.").content)
 except errors.ApprovalRequiredError as error:
-    print(f"Review the pending action for snapshot {error.details.snapshot_id}")
+    print(f"Review the pending action for snapshot {error.details and error.details.snapshot_id}")
 ```
 
   </TabItem>
@@ -64,7 +64,7 @@ try {
   console.log(agent.run("Remove the temporary report.").content);
 } catch (error) {
   if (!(error instanceof errors.ApprovalRequiredError)) throw error;
-  console.log(`Review the pending action for snapshot ${error.details.snapshot_id}`);
+  console.log(`Review the pending action for snapshot ${error.details?.snapshot_id}`);
 }
 ```
 
@@ -73,7 +73,7 @@ try {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Cancellation, Persistence, Tool};
+use ish_harness::{Agent, Cancellation, Persistence, Tool, PersistenceOptions};
 use serde_json::{Map, Value};
 
 type Args = Map<String, Value>;
@@ -85,7 +85,7 @@ fn remove_report(args: Args, _: Cancellation) -> Result<String, Error> {
 fn main() -> Result<(), Error> {
     let tool = Tool::new("remove_report", "Remove a temporary report after human approval.", "path: string", remove_report)
         .requires_approval(true);
-    let persistence = Persistence::new().path("./traces.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("./traces.db"))?;
     let agent = Agent::new()
         .name("cleaner")
         .model("openai:gpt-4o-mini")
@@ -94,7 +94,7 @@ fn main() -> Result<(), Error> {
     match agent.run("Remove the temporary report.") {
         Ok(result) => println!("{}", result.content),
         Err(Error::ApprovalRequired(error)) => {
-            println!("Review the pending action for snapshot {:?}", error.details.snapshot_id)
+            println!("Review the pending action for snapshot {:?}", error.details.map(|details| details.snapshot_id))
         }
         Err(error) => return Err(error),
     }
@@ -116,6 +116,13 @@ import (
 	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func removeReport(args map[string]any, _ *ish.Cancellation) (any, error) {
 	return fmt.Sprintf("Removed %v.", args["path"]), nil
 }
@@ -123,11 +130,11 @@ func removeReport(args map[string]any, _ *ish.Cancellation) (any, error) {
 func main() {
 	tool := ish.Tool{Name: "remove_report", Description: "Remove a temporary report after human approval.",
 		Parameters: "path: string", Function: removeReport, RequiresApproval: true}
-	persistence := &ish.Persistence{Path: "./traces.db"}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "./traces.db"}))
 	agent := ish.Agent{Name: new("cleaner"), Model: "openai:gpt-4o-mini", Tools: []ish.Tool{tool}, Persistence: persistence}
 	result, err := agent.Run("Remove the temporary report.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
-		fmt.Println("Review the pending action for snapshot", approval.Details.SnapshotID)
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil && approval.Details.SnapshotID != nil {
+		fmt.Println("Review the pending action for snapshot", *approval.Details.SnapshotID)
 	} else if err != nil {
 		panic(err)
 	} else {
@@ -148,7 +155,7 @@ static object RemoveReport(JsonObject args, Cancellation c) => $"Removed {args["
 
 var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string", RemoveReport,
     requiresApproval: true);
-var persistence = new Persistence { Path = "./traces.db" };
+var persistence = new Persistence(path: "./traces.db");
 var agent = new Agent { Name = "cleaner", Model = "openai:gpt-4o-mini", Tools = [tool], Persistence = persistence };
 try
 {
@@ -177,7 +184,7 @@ public final class Main {
     public static void main(String[] argv) throws Exception {
         var tool = new Tool("remove_report", "Remove a temporary report after human approval.", "path: string",
             (args, c) -> removeReport(args, c)).withRequiresApproval(true);
-        var persistence = new Persistence().withPath("./traces.db");
+        var persistence = new Persistence(new PersistenceOptions().withPath("./traces.db"));
         var agent = new Agent()
             .withName("cleaner")
             .withModel("openai:gpt-4o-mini")
@@ -186,7 +193,7 @@ public final class Main {
         try {
             System.out.println(agent.run("Remove the temporary report.").getContent());
         } catch (ApprovalRequiredError error) {
-            System.out.println("Review the pending action for snapshot " + error.getDetails().getSnapshotId());
+            System.out.println("Review the pending action for snapshot " + (error.getDetails() == null ? "" : error.getDetails().getSnapshotId()));
         }
     }
 }
@@ -194,6 +201,16 @@ public final class Main {
 
   </TabItem>
 </Tabs>
+
+### Pause from your own function
+
+A function you supply can pause the call itself by raising `ApprovalRequiredError`. The records you give it must be
+readable. An `action` needs a `name`; `arguments` that are left out are none, in `action` and in each entry of
+`approvals`. A `spent` cannot hold a negative amount. A record that you leave out changes nothing.
+
+When `spent`, `action`, `history` or `approvals` cannot be read, or the details cannot be written, the call fails with
+`host_callback_failed`, whose message names the member, and no pause is taken. A tool's `tool_errors` does not change
+this.
 
 ## Resume from a snapshot
 
@@ -203,9 +220,9 @@ application the snapshot comes from the paused run above; use a `Persistence`
 value on the same database file that paused the run. Resume against that store
 and provide compatible tools and workspace state.
 
-`ApprovalSession(persistence, snapshot_id)` is built from the store, the
-snapshot ID, and the decision (`approved`, and optional `feedback`). On its
-first call Rust claims the snapshot and records the decision; Rust holds the
+`ApprovalSession(persistence, snapshot_id, approved)` is built from the store, the
+snapshot ID, and the decision (`approved`, and optional `feedback`). When it
+is built, Rust claims the snapshot and records the decision; Rust holds the
 revision and claim token. The session then exposes:
 
 - `inspect`: load the snapshot and check the workspace for changes. Its
@@ -219,6 +236,19 @@ revision and claim token. The session then exposes:
 ISH does not re-run the approved tool for you; your application continues the
 agent from the returned state.
 
+`approved` is required: there is no default answer. A pause stores, returns and
+is matched against a call's arguments as the model wrote them, with `[SECRET:…]`
+placeholders in place of secrets. A host that runs the stored action itself asks
+the masker for the value; a run that resumes the call puts it in. An approval
+stored by an earlier build does not match and must be asked for again.
+
+The paused run may have used part of its budgets. What it used is in `spent`:
+turns, tool calls, tokens, cost, time and the run's own caps. The details of
+`ApprovalRequiredError` carry it, and so does the plan. Pass it unchanged as the
+`spent` option of the run that continues. That run then counts on from there, and
+the original caps hold even when you give it higher ones or none. Without
+`spent`, the budgets start from zero.
+
 <Tabs groupId="language" queryString>
   <TabItem value="python" label="Python" default>
 
@@ -229,11 +259,11 @@ persistence = Persistence()
 persistence.save_snapshot("snap_01", {
     "snapshot_id": "snap_01",
     "status": "pending_approval",
-    "history": [{"role": "user", "content": "Remove the temporary report."}],
+    "history": [{"role": "user", "content": [{"type": "text", "text": "Remove the temporary report."}]}],
     "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}],
 })
 
-session = ApprovalSession(persistence, "snap_01", approved=True)
+session = ApprovalSession(persistence, "snap_01", True)
 inspection = session.inspect()
 if not inspection.blocked:
     state = session.state()
@@ -252,11 +282,11 @@ const persistence = new Persistence();
 persistence.saveSnapshot("snap_01", {
   snapshot_id: "snap_01",
   status: "pending_approval",
-  history: [{ role: "user", content: "Remove the temporary report." }],
+  history: [{ role: "user", content: [{ type: "text", text: "Remove the temporary report." }] }],
   pending_actions: [{ id: "call_1", name: "remove_report", arguments: { path: "report.txt" } }],
 });
 
-const session = new ApprovalSession(persistence, "snap_01", { approved: true });
+const session = new ApprovalSession(persistence, "snap_01", true);
 const inspection = session.inspect();
 if (!inspection.blocked) {
   const state = session.state();
@@ -272,19 +302,19 @@ if (!inspection.blocked) {
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::{ApprovalResumeSessionFinishRequest, ResumeFinishStatus};
-use ish_harness::{ApprovalSession, Persistence};
+use ish_harness::{ApprovalSession, ApprovalSessionOptions, Persistence, PersistenceOptions};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let persistence = Persistence::new();
+    let persistence = Persistence::new(PersistenceOptions::new())?;
     persistence.save_snapshot("snap_01", json!({
         "snapshot_id": "snap_01",
         "status": "pending_approval",
-        "history": [{"role": "user", "content": "Remove the temporary report."}],
+        "history": [{"role": "user", "content": [{"type": "text", "text": "Remove the temporary report."}]}],
         "pending_actions": [{"id": "call_1", "name": "remove_report", "arguments": {"path": "report.txt"}}]
     }))?;
 
-    let session = ApprovalSession::new(&persistence, "snap_01").approved(true);
+    let session = ApprovalSession::new(&persistence, "snap_01", true, ApprovalSessionOptions::new())?;
     let inspection = session.inspect()?;
     if !inspection.blocked {
         let state = session.state()?;
@@ -323,15 +353,15 @@ func check(err error) {
 }
 
 func main() {
-	persistence := &ish.Persistence{}
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{}))
 	check(persistence.SaveSnapshot("snap_01", map[string]any{
 		"snapshot_id":     "snap_01",
 		"status":          "pending_approval",
-		"history":         []any{map[string]any{"role": "user", "content": "Remove the temporary report."}},
+		"history":         []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "Remove the temporary report."}}}},
 		"pending_actions": []any{map[string]any{"id": "call_1", "name": "remove_report", "arguments": map[string]any{"path": "report.txt"}}},
 	}))
 
-	session := &ish.ApprovalSession{Persistence: persistence, SnapshotID: "snap_01", Approved: new(true)}
+	session := must(ish.NewApprovalSession(persistence, "snap_01", true, ish.ApprovalSessionOptions{}))
 	inspection := must(session.Inspect())
 	if !inspection.Blocked {
 		state := must(session.State())
@@ -353,11 +383,11 @@ persistence.SaveSnapshot("snap_01", new
 {
     snapshot_id = "snap_01",
     status = "pending_approval",
-    history = new[] { new { role = "user", content = "Remove the temporary report." } },
+    history = new[] { new { role = "user", content = new[] { new { type = "text", text = "Remove the temporary report." } } } },
     pending_actions = new[] { new { id = "call_1", name = "remove_report", arguments = new { path = "report.txt" } } },
 });
 
-var session = new ApprovalSession(persistence, "snap_01") { Approved = true };
+var session = new ApprovalSession(persistence, "snap_01", approved: true);
 var inspection = session.Inspect();
 if (!inspection.Blocked)
 {
@@ -379,15 +409,15 @@ import java.util.Map;
 
 public final class Main {
     public static void main(String[] argv) throws Exception {
-        var persistence = new Persistence();
+        var persistence = new Persistence(new PersistenceOptions());
         persistence.saveSnapshot("snap_01", Map.of(
             "snapshot_id", "snap_01",
             "status", "pending_approval",
-            "history", List.of(Map.of("role", "user", "content", "Remove the temporary report.")),
+            "history", List.of(Map.of("role", "user", "content", List.of(Map.of("type", "text", "text", "Remove the temporary report.")))),
             "pending_actions", List.of(Map.of("id", "call_1", "name", "remove_report",
                 "arguments", Map.of("path", "report.txt")))));
 
-        var session = new ApprovalSession(persistence, "snap_01").withApproved(true);
+        var session = new ApprovalSession(persistence, "snap_01", true, new ApprovalSessionOptions());
         var inspection = session.inspect();
         if (!inspection.getBlocked()) {
             var state = session.state();
@@ -433,9 +463,11 @@ the check, and `base_dir` to name the workspace root). It skips common generated
 
 | `on_drift` setting | Behavior when a file changed |
 | --- | --- |
-| `"raise"` | Stop and return an error. |
-| `"warn"` | Continue and include a warning for the application. |
-| `"ignore"` | Continue without reporting the change. |
+| `"raise"` | `blocked` is true in the result. `inspect` itself does not fail: your application must not resume. |
+| `"warn"` (default) | `warning` in the result holds a text for the application. |
+| `"ignore"` | Neither is set. |
+
+In all three cases `drift` in the result lists the changed files.
 
 ISH also records which resume attempt is active and whether it completed. If the
 process stops during resume, the application must inspect the saved status and
@@ -452,6 +484,9 @@ repeating work that ISH already recorded as complete.
 The saved progress is limited to `16 MiB` and checked for accidental changes
 when it is read. If a process stops while a model or tool call is in progress,
 the application should inspect the checkpoint before deciding whether to retry.
+A checkpoint that cannot be saved or read ends the run with `checkpoint_error`. One
+whose history does not [pair its calls and results](../primitives/agents#pass-a-history)
+fails before any model request.
 ISH cannot tell whether an unrelated external service completed an action
 unless that service provides a way to check its status.
 

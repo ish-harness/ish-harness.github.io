@@ -23,6 +23,8 @@ const config: Config = {
 
   markdown: {
     mermaid: true,
+    // Lets docs keep `<!-- sdk-example: ... -->` placeholders for SDK code samples.
+    mdx1Compat: {comments: true},
   },
   themes: [
     '@docusaurus/theme-mermaid',
@@ -65,7 +67,8 @@ const config: Config = {
           routeBasePath: 'docs',
           lastVersion: 'current',
           versions: {
-            current: {label: '0.2.0', banner: 'none'},
+            current: {label: '0.2.1', banner: 'none'},
+            '0.2.0': {label: '0.2.0', banner: 'unmaintained'},
             '0.1.8': {label: '0.1.8', banner: 'unmaintained'},
             '0.1.7': {label: '0.1.7', banner: 'unmaintained'},
             '0.1.6': {label: '0.1.6', banner: 'unmaintained'},
@@ -107,7 +110,6 @@ const config: Config = {
             sameAs: [
               'https://github.com/ish-harness',
               'https://github.com/ish-harness/ish-harness',
-              'https://github.com/ish-harness/ish-code',
               'https://github.com/ish-harness/ish-examples',
               'https://pypi.org/project/ish-harness/',
               'https://www.npmjs.com/package/ish-harness',
@@ -132,7 +134,7 @@ const config: Config = {
             alternateName: ['ISH', 'Isolated State Harness'],
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Linux, macOS, Windows',
-            softwareVersion: '0.2.0',
+            softwareVersion: '0.2.1',
             license: 'https://www.apache.org/licenses/LICENSE-2.0',
             url: 'https://ish-harness.github.io/',
             codeRepository: 'https://github.com/ish-harness/ish-harness',
@@ -144,16 +146,16 @@ const config: Config = {
           {
             '@type': 'SoftwareApplication',
             '@id': 'https://ish-harness.github.io/docs/ish-code#software',
-            name: 'ish-code',
-            alternateName: ['ish code', 'ISH Code'],
+            name: 'ish code',
+            alternateName: ['ish-code', 'ISH Code'],
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Linux, macOS',
-            softwareVersion: '0.2.0',
+            softwareVersion: '0.2.1',
             license: 'https://www.apache.org/licenses/LICENSE-2.0',
             url: 'https://ish-harness.github.io/docs/ish-code',
-            codeRepository: 'https://github.com/ish-harness/ish-code',
+            codeRepository: 'https://github.com/ish-harness/ish-harness',
             description:
-              'Standalone Rust coding-agent CLI built on the ish-harness (Isolated State Harness) runtime.',
+              'Rust coding-agent CLI, the `ish code` subcommand of the ish binary in the ish-harness (Isolated State Harness) workspace.',
             programmingLanguage: ['Rust'],
             publisher: {'@id': 'https://ish-harness.github.io/#organization'},
           },
@@ -167,7 +169,7 @@ const config: Config = {
     metadata: [
       { name: 'google-site-verification', content: 'dNSKHy-JgXRZdY8WoV1GkVTL-nQChAjxwIkvPoJm4VA' },
       { property: 'og:site_name', content: 'ish-harness — ISH (Isolated State Harness)' },
-      { name: 'description', content: 'ish-harness (Isolated State Harness) is a Rust-powered AI agent harness, runtime, and durable workflow engine with SDKs for Rust, Python, TypeScript, Go, C#, and Java, plus the ish-code CLI.' },
+      { name: 'description', content: 'ish-harness (Isolated State Harness) is a Rust-powered AI agent harness, runtime, and durable workflow engine with SDKs for Rust, Python, TypeScript, Go, C#, and Java, plus the ish code CLI.' },
       { name: 'twitter:card', content: 'summary' },
       { property: 'og:image:alt', content: 'ish-harness (Isolated State Harness) logo' },
       { name: 'twitter:image:alt', content: 'ish-harness (Isolated State Harness) logo' },
@@ -199,7 +201,7 @@ const config: Config = {
               label: 'SDKs and Rust',
               to: '/docs/getting-started/sdks',
             },
-            { label: 'ish-code CLI', to: '/docs/ish-code' },
+            { label: 'ish code CLI', to: '/docs/ish-code' },
             { label: 'Comparisons', to: '/docs/comparisons/agent-frameworks' },
             { label: 'ISH projects', to: '/docs/projects' },
             { label: 'Six-language examples', to: '/docs/ish-examples' },
@@ -220,7 +222,7 @@ const config: Config = {
         },
         { to: '/docs/getting-started/quickstart', label: 'Quickstart', position: 'left' },
         { to: '/docs/getting-started/sdks', label: 'SDKs', position: 'left' },
-        { to: '/docs/ish-code', label: 'ish-code', position: 'left' },
+        { to: '/docs/ish-code', label: 'ish code', position: 'left' },
         { to: '/docs/ish-benchmarks', label: 'Benchmarks', position: 'left' },
         { type: 'docsVersionDropdown', position: 'right' },
         {
@@ -261,7 +263,7 @@ const config: Config = {
           title: 'Ecosystem',
           items: [
             { label: 'GitHub', href: 'https://github.com/ish-harness/ish-harness' },
-            { label: 'ish-code CLI', to: '/docs/ish-code' },
+            { label: 'ish code CLI', to: '/docs/ish-code' },
             { label: 'Six-Language Examples', to: '/docs/ish-examples' },
             { label: 'llms.txt', href: 'https://ish-harness.github.io/llms.txt' },
           ],

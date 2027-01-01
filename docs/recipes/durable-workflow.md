@@ -106,7 +106,7 @@ console.log("load_record executed", calls, "time(s)");
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ish_harness::errors::Error;
-use ish_harness::{Cancellation, Graph, Workflow};
+use ish_harness::{Cancellation, Graph, GraphOptions, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 type Args = Map<String, Value>;
@@ -124,7 +124,7 @@ fn publish_record(_: Args, _: Cancellation) -> Result<Value, Error> {
 }
 
 fn main() -> Result<(), Error> {
-    let graph = Graph::new().entry("load_record");
+    let graph = Graph::new(GraphOptions::new().entry("load_record"))?;
     graph.add_node("load_record", load_record)?;
     graph.add_node("publish_record", publish_record)?;
     graph.add_edge("load_record", "publish_record")?;
@@ -133,7 +133,7 @@ fn main() -> Result<(), Error> {
     let mut states = Vec::new();
     for _ in 0..2 {
         // A restarted process opens the same database and workflow_id and replays saved steps.
-        let workflow = Workflow::new("run-123").path("workflow.db");
+        let workflow = Workflow::new("run-123", WorkflowOptions::new().path("workflow.db"))?;
         states.push(workflow.run_graph(&graph, json!({"record_id": "rec-123"}))?.state);
         workflow.close()?;
     }
@@ -178,7 +178,7 @@ func publishRecord(map[string]any, *ish.Cancellation) (any, error) {
 }
 
 func main() {
-	graph := &ish.Graph{Entry: new("load_record")}
+	graph := must(ish.NewGraph(ish.GraphOptions{Entry: new("load_record")}))
 	must(graph.AddNode("load_record", loadRecord))
 	must(graph.AddNode("publish_record", publishRecord))
 	must(graph.AddEdge("load_record", "publish_record"))
@@ -187,7 +187,7 @@ func main() {
 	var states []any
 	for range 2 {
 		// A restarted process opens the same database and workflow_id and replays saved steps.
-		workflow := &ish.Workflow{WorkflowID: "run-123", Path: "workflow.db"}
+		workflow := must(ish.NewWorkflow("run-123", ish.WorkflowOptions{Path: "workflow.db"}))
 		states = append(states, must(workflow.RunGraph(graph, map[string]any{"record_id": "rec-123"})).State)
 		workflow.Close()
 	}
@@ -207,7 +207,7 @@ using Ish.Harness;
 
 var calls = 0;
 
-var graph = new Graph { Entry = "load_record" };
+var graph = new Graph(entry: "load_record");
 graph.AddNode("load_record", (JsonObject state, Cancellation c) =>
 {
     // Runs once per workflow_id; on replay the saved output is returned instead.
@@ -222,7 +222,7 @@ var states = new List<object?>();
 for (var run = 0; run < 2; run++)
 {
     // A restarted process opens the same database and workflow_id and replays saved steps.
-    var workflow = new Workflow("run-123") { Path = "workflow.db" };
+    var workflow = new Workflow("run-123", path: "workflow.db");
     states.Add(workflow.RunGraph(graph, new { record_id = "rec-123" }).State);
     workflow.Close();
 }
@@ -242,7 +242,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 var calls = new AtomicInteger();
-var graph = new Graph().withEntry("load_record");
+var graph = new Graph(new GraphOptions().withEntry("load_record"));
 graph.addNode("load_record", (state, c) -> {
   // Runs once per workflow_id; on replay the saved output is returned instead.
   calls.incrementAndGet();
@@ -255,7 +255,7 @@ graph.addEdge("publish_record", "END");
 var states = new ArrayList<Object>();
 for (int run = 0; run < 2; run++) {
   // A restarted process opens the same database and workflow_id and replays saved steps.
-  var workflow = new Workflow("run-123").withPath("workflow.db");
+  var workflow = new Workflow("run-123", new WorkflowOptions().withPath("workflow.db"));
   states.add(workflow.runGraph(graph, Map.of("record_id", "rec-123")).getState());
   workflow.close();
 }

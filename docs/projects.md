@@ -17,9 +17,12 @@ and Java. Use it to build agents and durable workflows in your application.
 
 ## Coding-agent command line
 
-[`ish-code`](https://github.com/ish-harness/ish-code) is the standalone Rust
-coding-agent CLI built on the runtime. It can run a task against a selected
-workspace and model. See the [ISH Code installation and usage guide](./ish-code).
+[`ish code`](./ish-code) is the coding agent of the single `ish` binary in
+`ish-harness` (`cargo install ish-cli`). It runs a task against a selected
+workspace and model, and serves editors over ACP. See the
+[`ish code` installation and usage guide](./ish-code). The separate
+[`ish-code`](https://github.com/ish-harness/ish-code) repository is kept for a
+future terminal UI that is a client of ish.
 
 ## Documentation
 

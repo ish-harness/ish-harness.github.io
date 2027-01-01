@@ -11,8 +11,8 @@ import TabItem from '@theme/TabItem';
 
 Giving the agent a `Skills` catalog lets it discover instructions on demand and enables tools only when their required skill is active.
 
-In every SDK, build the catalog with `Skills()` (`&ish.Skills{}` in Go,
-`Skills::new()` in Rust), load folders with `add_search_path(path)`, and pass it
+In every SDK, build the catalog with `Skills()` (`must(ish.NewSkills())` in Go,
+`Skills::new()?` in Rust), load folders with `add_search_path(path)`, and pass it
 to the `Agent` as its `skills` member, together with `max_active_skills`. Rust
 then adds the skill tools and the catalog prompt to the run. The agent uses
 the catalog but never closes it. To skip the object, pass the folders as
@@ -65,7 +65,7 @@ use ish_harness::errors::Error;
 use ish_harness::{Agent, Skills};
 
 fn main() -> Result<(), Error> {
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.add_search_path("./.agents/skills")?;
 
     let agent = Agent::new()
@@ -98,7 +98,7 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	skills := &ish.Skills{}
+	skills := must(ish.NewSkills())
 	defer skills.Close()
 	must(skills.AddSearchPath("./.agents/skills"))
 

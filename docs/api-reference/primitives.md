@@ -19,10 +19,10 @@ that receives `(arguments, cancellation)`; there is no wrapper type around it.
 | --- | --- | --- | --- |
 | Python | `Tool(name, description, parameters, fn)`, `AsyncTool(...)` | `Subagent(name, description, fn)`, `AsyncSubagent(...)` | `Workflow(workflow_id).run_step(step_name, step_key, fn, ...)` / `run_step_async` |
 | TypeScript | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).runStep(...)` / `runStepAsync` |
-| Rust | `Tool::new(name, description, parameters, f)`, `AsyncTool::new(...)` (returns a `Tool`) | `Subagent::new(name, description, f)`, `AsyncSubagent::new(...)` | `Workflow::new(workflow_id).run_step(...)` / `run_step_with` |
-| Go | `ish.Tool{Name, Description, Parameters, Function}`, with `IsAsync: true` for an asynchronous function | `ish.Subagent{Name, Description, Function}`, with `IsAsync: true` | `(&ish.Workflow{WorkflowID: id}).RunStep(...)` / `RunStepWith` |
+| Rust | `Tool::new(name, description, parameters, f)`, `AsyncTool::new(...)` (returns a `Tool`) | `Subagent::new(name, description, f)`, `AsyncSubagent::new(...)` | `Workflow::new(workflow_id, WorkflowOptions::new())?.run_step(...)` / `run_step_with` |
+| Go | `ish.Tool{Name, Description, Parameters, Function}`, with `IsAsync: true` for an asynchronous function | `ish.Subagent{Name, Description, Function}`, with `IsAsync: true` | `must(ish.NewWorkflow(id, ish.WorkflowOptions{})).RunStep(...)` / `RunStepWith` |
 | C# | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).RunStep(...)` / `RunStepAsync` |
-| Java | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId).runStep(...)` / `runStepAsync` |
+| Java | `new Tool(name, description, parameters, fn)`, `new AsyncTool(...)` | `new Subagent(name, description, fn)`, `new AsyncSubagent(...)` | `new Workflow(workflowId, new WorkflowOptions()).runStep(...)` / `runStepAsync` |
 
 `Tool` and `Subagent` take a blocking function; `AsyncTool` and
 `AsyncSubagent` take an asynchronous one. In Go, which has no async functions,
@@ -244,7 +244,7 @@ workflow.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::WorkflowCallbackStepRunRequest;
-use ish_harness::{Cancellation, Workflow};
+use ish_harness::{Cancellation, Workflow, WorkflowOptions};
 use serde_json::{json, Map, Value};
 
 fn validate_record(args: Map<String, Value>, _: Cancellation) -> Result<Value, Error> {
@@ -252,7 +252,7 @@ fn validate_record(args: Map<String, Value>, _: Cancellation) -> Result<Value, E
 }
 
 fn main() -> Result<(), Error> {
-    let workflow = Workflow::new("record_check").path("record-check.db");
+    let workflow = Workflow::new("record_check", WorkflowOptions::new().path("record-check.db"))?;
     let result = workflow.run_step_with(
         "validate_record",
         "validate-rec-1",
@@ -277,12 +277,19 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
 func validateRecord(args map[string]any, _ *ish.Cancellation) (any, error) {
 	return map[string]any{"record_id": args["record_id"], "status": "valid"}, nil
 }
 
 func main() {
-	workflow := &ish.Workflow{WorkflowID: "record_check", Path: "record-check.db"}
+	workflow := must(ish.NewWorkflow("record_check", ish.WorkflowOptions{Path: "record-check.db"}))
 	defer workflow.Close()
 	result, err := workflow.RunStepWith("validate_record", "validate-rec-1", validateRecord,
 		types.WorkflowCallbackStepRunRequest{Input: map[string]any{"record_id": "rec-1"}, Retries: 2})
@@ -315,9 +322,10 @@ Console.WriteLine($"{result.Status} {result.Output}"); // completed {"record_id"
 ```java
 import io.github.ishharness.Workflow;
 import io.github.ishharness.types.WorkflowCallbackStepRunRequest;
+import io.github.ishharness.WorkflowOptions;
 import java.util.Map;
 
-try (var workflow = new Workflow("record_check").withPath("record-check.db")) {
+try (var workflow = new Workflow("record_check", new WorkflowOptions().withPath("record-check.db"))) {
     var result = workflow.runStep("validate_record", "validate-rec-1",
         (args, cancellation) -> Map.of("record_id", args.get("record_id").asText(), "status", "valid"),
         new WorkflowCallbackStepRunRequest().withInput(Map.of("record_id", "rec-1")).withRetries(2));

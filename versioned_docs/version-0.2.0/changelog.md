@@ -1,0 +1,342 @@
+---
+title: Changelog
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.0."
+---
+
+# Release Changelog
+
+Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and **`ish-code`**.
+
+---
+
+## `0.2.0` (Current)
+
+A breaking release that replaces the request API with plain values. All six SDKs change together and keep no aliases or compatibility layer. See [Migrating from 0.1.x](./migration) for what every 0.1.8 symbol became.
+
+### One surface in every SDK
+
+- **There is no client.** `IshClient` and `ClientOptions` are removed. Every class is built from its members (`Context()`, `Sandbox(root_dir="./work")`) and used directly; set `ISH_NATIVE_LIBRARY` to point at a native library.
+- **`Agent` is a value.** `Agent(model="openai:gpt-4o-mini", instructions=..., tools=[...], context=..., memory=..., sandbox=...)` replaces `AgentRunRequest` plus `AgentHandlers`; `agent.run(prompt)`, `agent.stream(prompt)` and `agent.run_async(prompt)` replace `client.agent_run`, `agent_stream` and `agent_run_async`. Models are strings, and Rust resolves the provider.
+- **Tools and subagents are plain functions.** `Tool` and `AsyncTool` (and `Subagent` and `AsyncSubagent`) wrap them; `HostTool`, `HostWorkflow`, `HostSubagent`, `ToolDescriptor`, `AgentHandlers` and the eight handler types are internal. Parameters have a short form: `"city: string, days: integer?"`.
+- **Required members are positional, optional members are named arguments** (a request value in Go, Java and Rust), and a call whose response had one member returns it bare.
+- **Types and errors have namespaces.** The request, response and data types are in `types`, and every error is in `errors`.
+- **Classes were renamed or merged.** `ContextStore` is `Context`, `MemoryStore` is `Memory`, `PersistenceStore` is `Persistence`, `DurableWorkflow` is `Workflow`, and `BoundedMailbox` and `DurableMailbox` are `Mailbox`, among others (the full list is in the migration guide). Stateless classes are called on the class (`Security.sanitize`, `CodeEvaluator.eval`).
+
+### Documentation
+
+- The 0.1.8 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.2.0 is the current version.
+- Every page and every snippet in the six languages uses the 0.2.0 surface, and each snippet declares what it uses.
+
+---
+
+## `0.1.8`
+
+A typing and documentation release. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.8.
+
+### Python
+
+- **Open-enum constants are typed as their own class.** Pass `NodeKind.STEP`, `ProviderKind.OPENAI_CHAT`, and the like directly to typed fields; the 0.1.7 wrapper `NodeKind(NodeKind.STEP)` is no longer needed, and the wheel ships `py.typed`.
+
+### Rust
+
+- **`From<serde_json::Error>` for `Error`.** The `?` operator now works on `serde_json` errors in functions that return the crate's `Result`, as 0.1.7 promised.
+
+### Quality gates
+
+- Every SDK has a generated typing test that covers every open-enum type; Python runs pyright and mypy in its pytest run.
+- The READMEs of all SDKs are corrected (Python `crypto_info`, the SDK names in `sdks/README.md`, Go, Rust, and the generator README), and every code block in them is compiled with strict flags per language.
+- The host-ergonomics table lists name spelling, member access, optional parameters, and keyword escaping.
+
+### Documentation
+
+- The 0.1.7 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.1.8 is the current version.
+- Every Python snippet passes open-enum constants directly, and every page uses the 0.1.8 version strings.
+
+---
+
+## `0.1.7`
+
+Generated code is built in CI instead of committed, the Rust schemas name every type, and every SDK treats unset required members, invalid text, cancellation, and handler concurrency the way Rust decides. There is no new operation: the shared C ABI is still **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.7.
+
+### Build from source
+
+- **Generated code is no longer committed.** After cloning `ish-harness`, run `python3 sdks/generator/generate.py` once and again after changing Rust operations or the SDK description, before you build or test any SDK. Only the API locks `sdks/generator/api/*.txt` and `sdks/go/README.md` stay in git. CI runs the generator first in every job.
+- The registry packages are unchanged for users: `pip install ish-harness`, `npm install ish-harness`, `cargo add ish-harness`, `dotnet add package Ish.Harness`, the Maven coordinate, and `go get` install the generated SDK.
+- **Go bundles the native library** in one Go module per platform (`sdks/go/native/<platform>`), so `go get` is enough and `ISH_NATIVE_LIBRARY` is no longer needed.
+
+### Every type has a name
+
+- About 250 types that the schemas left unnamed are named in the Rust schemas, so every SDK has the same name for the same type. Examples: `ModelConfigProvidersItem` is `ModelProvider`, `WorkflowGraphAddNodeRequestNode` is `GraphNode`, `AgentRunRequestApprovedActionsItem` is `ToolInvocation`, and there is one `ToolDescriptor`, one `WorkflowGraph`, one `A2aMessage`, a typed `StreamEvent`, and a typed `StorageRecord`. A search for the old name in your code finds every place to change.
+- **Tool-call arguments are plain JSON** in every SDK.
+
+### Required members
+
+- A required member you leave unset is sent as absent, and Rust answers `invalid_argument`, identically in all six SDKs. Java has no staged construction (`new X().withY(...)`), C# has no `required` modifier, and Go's required fields are optional pointers like the others.
+- **Invalid text** (a lone surrogate, invalid UTF-8) is refused by Rust with `invalid_argument` in every SDK.
+- **TypeScript:** 64-bit integer members above 2^53 arrive as an exact `bigint` (`number | bigint`).
+
+### Cancellation and concurrency
+
+- Cancelling the host's own task cancels the Rust operation where the language has task cancellation: Python `asyncio`, a C# token, Java `CompletableFuture.cancel`, and dropping the future in Rust. TypeScript and Go use `Cancellation`.
+- Handler concurrency is a bound Rust sets and every SDK obeys.
+- A host handler map with a duplicate name is rejected.
+
+### Other changes
+
+- **A2A:** `send`, `route_message`, and `append_message` take a full `A2aMessage`, as `create_message` returns it.
+- **Errors** print exactly Rust's message in every SDK.
+- **Rust:** setting `native_library` is refused with `invalid_argument`, because the crate links the core in process.
+- **Evaluation artifact digests** differ from 0.1.6.
+- The documented SDK differences are listed in the [Host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences) of the SDK README; nothing else differs between the SDKs.
+
+### Documentation
+
+- The 0.1.6 docs are archived in the version menu exactly as they were published, with the banner that they are no longer maintained. 0.1.7 is the current version.
+- Every page and every code snippet of the current docs uses the 0.1.7 API. Each snippet was compiled against the released packages (the Rust crate against the 0.1.7 source before its crates.io publish), and the snippets that need no external service were run against a scripted OpenAI-compatible endpoint.
+
+---
+
+## `0.1.6`
+
+Six generated SDKs, everything from the Rust core. This release comes from PR #24 and replaces the per-language facades with one public API that is the same in Python, TypeScript, Rust, Go, C#, and Java.
+
+### One client, one request, one response
+
+- The client is an explicit `IshClient`, made with a factory: Python `IshClient.open(ClientOptions())` (or `await IshClient.open_async(...)`), TypeScript `IshClient.open({})`, Rust `IshClient::open(ClientOptions::default())?`, Go `ish.OpenIshClient(ish.ClientOptions{})`, C# `IshClient.Open(new ClientOptions())`, and Java `IshClient.open(new ClientOptions())`. `close()` is idempotent, and every later call fails with Rust's `client_closed` error.
+- Every operation is one method that takes **one typed request object** and returns **one typed response**. Every operation has a blocking form and an async form in every SDK: `name` and `name_async` (Python, Rust), `name` and `nameAsync` (TypeScript, Java), `Name` and `NameAsync` (Go, C#). Go's async forms return `*ish.Future[T]`.
+- The old facades are gone: `Agent` and `AgentRequest`, `Agent::builder` and `OpenAIModel`, `new IshClient()`, `ish.NewClient`, `ModelProviders`, and the per-language `Tool` classes. Run an agent with `client.agent_run(AgentRunRequest(...), AgentHandlers(...))`, and a streamed run with `agent_stream`. Host tools, models, lifecycle hooks, policies, and storage are handlers (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StorageHandler`), each built with `blocking(...)` or `asynchronous(...)`.
+- Stateful objects (`ContextStore`, `MemoryStore`, `PersistenceStore`, `Sandbox`, `DurableWorkflow`, servers, and the rest) are generated classes made with `X.create(client, request)`, attached to a handle you hold with `X.attach(...)`, or borrowed from another class with `X.borrow(...)`. `close()` releases the handle.
+- **Java has no builders.** A record is built with the constructor of its required members and `withX(...)` methods for the optional ones: `new AgentRunRequest().withUserPrompt("...")`.
+- **Rust:** `ish-harness` is now a generated SDK crate with the same API as the other five and links `ish-core` in process. The `ish` command-line tool moved to the separate crate `ish-cli` (`cargo install ish-cli`).
+- Errors come from Rust: the same code and message in every SDK, as one hierarchy generated from Rust's error catalogue.
+
+### C ABI 4.0
+
+- The shared C ABI is now **4.0**, with **491 operations**. Every crate, package, and generated SDK carries 0.1.6.
+- Removed: `agent.request.plan`, `events.durable_mailbox.close`, `permissions.remove`, and `mcp.transport.close`. Every handle is closed with `handle.close` (`{"handle": ...}`).
+- Added: `agent.request.layer`, `agent.stream.demand`, `host.state.require`, `mcp.server.configure`, `mcp.server.create`, `runner.registers.*` (`clone`, `create`, `defer`, `finish`, `get`, `publish`, `set`), `storage.callback.plan`, `workflow.condition.build`, and `workflow.graph.*` (`create`, `configure`, `add_node`, `add_edge`, `add_parallel`, `add_conditional`, `set_reducer`, `build`).
+
+### Install
+
+- 0.1.6 is published on PyPI (`ish-harness`), npm (`ish-harness`), crates.io (`ish-harness`, `ish-cli`), NuGet (`Ish.Harness`), Maven Central (`io.github.ish-harness:ish-harness`), and as the Go tag `sdks/go/v0.1.6`.
+
+### Documentation
+
+- This site now has **versioned docs**. Use the version menu in the navigation bar to read the docs of 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, or the current 0.1.6. Older versions are archived exactly as they were published and show a banner that they are no longer maintained.
+- Every page and every code snippet of the current docs was rewritten to the 0.1.6 API in all six languages. Each snippet was compiled against the 0.1.6 SDKs, and the snippets that need no external service were run against a scripted OpenAI-compatible endpoint.
+- **`ish-code` `0.1.6`:** version aligned with `ish-harness` `0.1.6`.
+
+---
+
+## `0.1.5`
+
+Every SDK is a thin generated wrapper over the Rust core, and Rust decides every rule. This release comes from PRs #20, #21, #22, and #23.
+
+### Rust decides every rule (#23)
+
+- The shared C ABI is now **3.0**, with **473 operations**. Every crate, package, and generated SDK carries 0.1.5.
+- The wrapper-only check now covers all five SDKs (Python, TypeScript, Go, C#, Java) and the generator templates. It scans for rules that belong in Rust and checks every error an SDK raises itself: it is either a Rust error passed through or listed host plumbing with its reason. It reports 0 portable findings in every SDK.
+- 117 SDK-local rules moved into Rust (172 sites, mostly in C# and Java): required and null arguments, value kinds, MCP registration, A2A endpoints, persistence and storage connector arguments, model arguments, sandbox type, option names, and enum values. An invalid call now raises the same Rust error in every SDK.
+- One new operation, `host.value.require`, reports value-kind and required-argument errors with neutral kind names. The other new checks are `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register`, `agent.subagent.require_executor`, and `stream.demand.validate`. The `a2a.endpoint.register` operation takes an optional `has_handler`.
+- Java enums carry the caller's value to Rust, so a bad value gets the same error as in every other SDK.
+- A missing client fails the same way in every SDK, and an unknown skill reference returns null in every SDK.
+- Blocking calls behave the same in every SDK. The `host.blocking_call_in_async_context` operation and the `BlockingCallInAsyncContextError` / `BlockingCallInAsyncContextException` types were removed; a blocking call whose host handler is asynchronous fails with `AsyncHandlerInSyncCallError`, so use the `Async` form of the call.
+- HTTP stream producers are released when a request is abandoned mid-open.
+
+### Models given by name run in every SDK (#20)
+
+- A plain-string model (`model="gpt-4o-mini"`) is the schema's string shorthand and runs Rust's model in every SDK. Python's host runner used to fail on it with "'str' object has no attribute '_serve'".
+- A model with no `base_url` reads the provider's endpoint variable in Rust: `OPENAI_BASE_URL` or `AZURE_AI_ENDPOINT` for OpenAI-compatible models, `ANTHROPIC_BASE_URL`, and `GEMINI_BASE_URL`. Every SDK sees the same default.
+- Every Python, TypeScript, Go, C#, and Java snippet in the package READMEs now compiles or runs against the current API, and CI checks them.
+
+### Rust failures always surface (#21, #22)
+
+- The Go runner no longer drops Rust's error from `events.durable_mailbox.close` or from streams.
+- A cancelled run always fails as cancelled in every SDK.
+- Java fault-injection traces are written one whole line at a time.
+- Every SDK has tests for Rust's answers to `agui.stream.emit`, `bm25.add`, and `plan.update`.
+- The weekly parity checks run unsampled. #22 fixed a test-only crash of the `ish-core` library tests on Windows; it does not change the library.
+
+The differential conformance suite contains 232 cases and 1,378 case-and-SDK pairs across the six languages.
+
+### Documentation
+
+- This site was brought up to 0.1.5: every snippet was compiled against the 0.1.5 build, and complete programs were run against a local OpenAI-compatible stub.
+- **`ish-code` `0.1.5`:** version aligned with `ish-harness` `0.1.5`.
+
+---
+
+## `0.1.4`
+
+### One generated SDK surface
+
+- Python, TypeScript, Go, C#, and Java are generated from one canonical surface. A bare method name blocks and its `Async` / `_async` form is asynchronous in every SDK.
+- The shared C ABI is now **2.0**, with **467 operations**. Named stream state lives in Rust through `agent.stream.advance`, `agent.stream.event`, and `agent.stream.result`; `agent.stream.next` was removed.
+- Models accept a plain name for `model` and `speculative_draft_model`, either directly or through `ModelConfig.fromName` / the language-cased equivalent.
+- Every host SDK has `HostModelProvider` and `ModelProvider`, including token-chunk streaming. Filesystem-tool factories return a `SandboxToolSet`, which owns the sandbox they opened.
+- `DelegationScope` is available in every SDK. `HostHandlers` is a generated class rather than a dictionary or map.
+- Tool execution metadata now represents `parallel_safe` as nullable. Workflows become tools through `tool.from_descriptors` / `Tool.FromDescriptors`.
+
+### Removed APIs
+
+- `Agent` and `AgentRequest` are values, not owned native handles. They are no longer closeable or disposable; keep only clients, streams, stores, sandboxes, and other handle-owning objects in `with`, `using`, or try-with-resources scopes.
+- `agent.stream.next`, `data_policy.engine.decide`, and `policy_engine_not_configured` were removed.
+- The C# and Java `RunWithPolicy(DataPlanePolicy)` overloads were removed. Pass a policy callback to `RunWithPolicy`, or attach an engine-backed policy handle to the request.
+
+### Behaviour in Rust, parity on every platform
+
+- Rust also owns host handlers and callbacks, the data-plane policy engine, model providers, the runner, workflows, subagents, sandboxes, and host persistence.
+- A stream answer that carries an event is never `done`, and a consumer that fails on the last event still fails the run. Pumped streams settle only after the host has handled the last event.
+- Windows parity: forward-slash relative paths, sandbox glob and grep path joins, file URLs, verbatim `cmd.exe` commands, and SQLite data source names that keep drive paths. Hosts without kernel isolation report Rust's `Kernel isolation is unavailable` in every SDK.
+- Fleet cancel waits for the host call.
+- The release expects the one NuGet package, `Ish.Harness` (#18).
+
+### Renamed in 0.1.4
+
+| 0.1.3 | 0.1.4 |
+|---|---|
+| Go `ish.Open(path)` | `ish.NewClient(path)` |
+| Python `DurableWorkflow.with_persistence_store(store, workflow_id)` | `DurableWorkflow(workflow_id, persistence=store)` (or `path=...`) |
+| Python `open_workflow_adapter(adapter)`, TypeScript `openWorkflowAdapter(client, adapter)` | `client.open_workflow_step_store(steps)`, `client.openWorkflowStepStore(steps)`, with a `WorkflowStepStore` |
+
+The differential conformance suite contains 228 cases and 1,354 case-and-SDK pairs across the six languages.
+
+---
+
+## `0.1.3`
+
+### Generated SDKs over one C ABI
+
+- All five non-Rust SDKs (Python, TypeScript, Go, C#, Java) now have fully generated public APIs. They are generated from the Rust core's published specs: the operation manifest, operation and host-callback JSON Schemas, `ish.h`, and the facade spec.
+- Every SDK calls the same stable C ABI (`sdks/c/include/ish.h`, ABI 1.118, 461 operations). Python moved off PyO3 to `ctypes`, and TypeScript moved off napi to a Node.js FFI. Each SDK keeps only a small hand-written kernel that loads the library and carries bytes.
+- Validation, planning, defaults, and state machines that lived in host wrappers now run in the Rust core, so every language behaves the same.
+- Python wheels are pure Python with a bundled `libish_core` per platform, so one wheel works on every supported Python version.
+
+### Breaking changes: renamed and removed names
+
+0.1.3 is a breaking release for every SDK and keeps no aliases: an old name fails to import or compile. This list is
+the upgrade reference; the package READMEs show the current API.
+
+**Every SDK**
+
+- The separate `Ish.Harness.AspNetCore` NuGet package is gone. `AgentHttpServer`, in the base `Ish.Harness` package for C#, serves HTTP in every SDK.
+- The bare name blocks and the `Async` form is asynchronous: Python `run` / `run_async` and `stream` / `stream_async`,
+  TypeScript `run` / `runAsync`, Go `Run` / `RunAsync`, C# `Run` / `RunAsync`, Java `run` / `runAsync`. The same rule
+  holds for every call, such as `run_host_step` / `runHostStepAsync` and `execute` / `executeAsync`.
+- Each Rust operation has one typed request and one typed response, and facades take one request object instead of
+  positional arguments. Facades fill in their own handle, and `FromHandle` / `from_handle` wraps a handle you hold.
+- `DurableWorkflow`, `Scratchpad`, `ContextCompactor`, `RemoteAgent`, `EventBus`, `McpClient`, `McpToolSet`,
+  `McpServer`, `AgentHttpServer` and `ControlPlaneServer` exist in every SDK. `AgentHttpServer` takes the client, an
+  `HttpAgentAdapter` and `HttpServerOptions`.
+- Approval pauses are typed errors: `ApprovalRequiredError` (Python, TypeScript, Go) and `ApprovalRequiredException`
+  (C#, Java), with the action, reason and snapshot id.
+
+**Python**
+
+| 0.1.2 | 0.1.3 |
+|---|---|
+| `SQLiteLogger(db_path=...)` | `PersistenceStore(path=...)` (`close()` is synchronous; no `initialize()`) |
+| `OpenAICompatibleModel(...)`, `AnthropicModel(...)`, `GeminiModel(...)` | a model string (`"gpt-4o-mini"`) or `ModelProviders().openai_chat(...)`, `.anthropic(...)`, `.gemini(...)` |
+| `@step`, `DurableWorkflow([steps], persistence=...)` | `DurableWorkflow.with_persistence_store(store, workflow_id)` graph builder; `run_host_step` for one step |
+| `ConnectorPersistence`, `WorkflowAdapterPersistence` | `open_storage_connector(...)`, `open_workflow_adapter(...)` |
+| `SharedScratchpad` | `Scratchpad(node_id=...)` |
+| `SkillRegistry` | `SkillCatalog` |
+| `ApprovalRequired`, `ApprovalResumeSupport` | `ApprovalRequiredError`, `ApprovalResumeSession` |
+| `Metrics`, `OTelGenAIInterceptor` | `MetricsInterceptor`, `OTelInterceptor(genai=True)` |
+| `Agent(native_lifecycle=...)` | `Agent(lifecycle=..., lifecycle_observers=[metrics.observer()])` |
+| `load_mcp_tools(url=...)`, `MCPClient`, `RemoteMCPClient`, `MCPServer` | `McpToolSet(url=...).tools()`, `McpClient`, `McpServer` |
+| `serve(agent)`, `HTTPServer` | `AgentHttpServer(IshClient(), HttpAgentAdapter(run=..., stream=...), options)` |
+| `eval_code(...)` | `CodeEvaluator().eval_code(...)` |
+| `MemoryStore(scope=...)`, `store.get_tools()` | `MemoryStore(default_scope=...)`, `store.agent_tools()` |
+| `Context` | `ContextStore` |
+
+**TypeScript**
+
+| 0.1.2 | 0.1.3 |
+|---|---|
+| positional facade arguments | one request object: `context.set({ key, value })`, `memory.store({ key, content, scope })`, `bus.publish({ topic, payload, source })`, `new Sandbox(client, { rootDir })` |
+| `Metrics`, `OTelGenAIInterceptor` | `MetricsInterceptor`, `OTelInterceptor` |
+| `LwwScratchpad` | `Scratchpad` |
+| `ApprovalResumeSupport`, `TransactionalSideEffectSupport` | `ApprovalResumeSession`, `TransactionalSideEffect` |
+| `PersistenceStore.fromConnector`, `fromWorkflowAdapter` | `openStorageConnector`, `openWorkflowAdapter` |
+| `runHostStep(name, input, fn, options)` | `runHostStepAsync({ stepName, stepKey, input, ... }, fn)` (blocking: `runHostStep`) |
+| `catalogPrompt`, `systemPromptBlock`, `activateCurrent` | `getCatalogPrompt`, `getSystemPromptBlock`, `activate` |
+
+**Go**
+
+| 0.1.2 | 0.1.3 |
+|---|---|
+| `import "github.com/ish-harness/ish-harness/sdks/go"` | `import "github.com/ish-harness/ish-harness/sdks/go/ish"` |
+| `NewClient()`, `NewClientWithOptions(ClientOptions{LibraryPath: p})` | `ish.Open("")`, `ish.Open(p)` |
+| `*IshClient`, `*IshError` | `*Client`, `*Error` (use `errors.As`) |
+| `RunAgent(request)`, `StreamAgent(request, onEvent)` | `Client.Run(ctx, AgentRequest)`, `Client.Stream(ctx, AgentRequest, func(map[string]any) error)` |
+| `NewCancellationToken()` | cancel the `context.Context` you pass |
+| `StringPtr`, `IntPtr`, `BoolPtr`, ... | `new("x")`, `new(int64(8))`, `new(true)` (Go 1.26) |
+| handle helper types (`EventBus`, `BM25Index`, `BlobTable`, ...) | `NewEventBus` and the generated handle types from `Client.XxxCreateHandle` |
+| `AgentRunRequestModel*` | `ModelConfig*` |
+
+**C#**
+
+| 0.1.2 | 0.1.3 |
+|---|---|
+| `client.Call(op, payload)` | `client.Invoke(op, payload)`, or the typed method for the operation |
+| `new PersistenceStore(client, path, mode: "DiskSync")` | `new PersistenceStore(client, new PersistenceCreateRequest { Path = path, Mode = PersistenceCreateRequestMode.DiskSync })` |
+| `context.Set("k", "v")`, `memory.Store("k", "c")` | `context.Set(new ContextSetRequest { Key = "k", Value = "v" })`, `memory.Store(new MemoryStoreRequest { Key = "k", Content = "c" })` |
+| `memory.AgentTools()` (and the other facades' tools) | `AgentTool.FromDescriptors(memory.AgentTools())` |
+| `sandbox.ExecuteKernelProcess(cmd)` | `sandbox.ExecuteProcess(new SandboxProcessExecuteRequest { Command = cmd, KernelIsolation = true })` |
+| `new ApprovalResumeSupport(client, handle).Begin(id)` | `new ApprovalResumeSession(client, new ApprovalResumeSessionBeginRequest { SnapshotId = id }, store)` |
+| `AgentModel`, `ToAgentModel()` | `new ModelProviders(client).OpenaiChat(new ModelConfigRequest { ... })`, `ToModelConfig()` |
+| `HttpServerOpenRequest` | `HttpServerOptions` |
+
+**Java**
+
+| 0.1.2 | 0.1.3 |
+|---|---|
+| positional facade arguments | `XxxRequest.builder()...build()`; responses are typed records; facades take `client.ops()` |
+| `ish.runAgent(...)`, `streamAgent(...)` | `ish.run(...)`, `ish.stream(...)` (async: `runAsync`, `streamAsync`) |
+| `runHostStep(...)` returning a future, `runHostStepSync(...)` | `runHostStepAsync(WorkflowCallbackStepRunRequest, ...)`, the blocking `runHostStep(...)` |
+| `TransactionalSideEffectSupport.execute(...)` | `TransactionalSideEffect.execute(...)` (blocking) or `executeAsync(...)` |
+| `AgentRunRequestModelProvidersItem*` | `ModelConfigProvidersItem*` |
+| tool lists | `addTool(AgentTool.of(...))` or `addTools(List.of(...))` |
+| `A2ARouter.sendMessage(...)` | `send(...)` / `sendAsync(...)`, returning the typed `A2aMessageSendResponse` |
+| `HttpServerOpenRequest` | `HttpServerOptions` |
+
+### Tools and control plane
+
+- Plain-function tool schema inference is restored. Python plain functions get their name, description, and JSON Schema from the Rust `tool.schema_from_signature` operation, and TypeScript exports `toolSchemaFromSignature`.
+- In-process control plane: `ControlPlaneServer` is available in the Python, TypeScript, Go, C#, and Java SDKs, backed by the new `control_plane.start`, `control_plane.status`, and `control_plane.stop` operations.
+- `ish-core` gains a default-on `server` feature for the control plane. It serves plain HTTP and adds no TLS stack. Without the feature, the operations fail with `feature_disabled`. The standalone `ish-server` binary remains optional.
+
+### Documentation
+
+- The package READMEs (root, crates, C ABI, and all SDKs) were restructured for their registries, with a format check in CI.
+- **`ish-code` `0.1.3`:** version aligned with `ish-harness` `0.1.3`.
+
+---
+
+## `0.1.2`
+
+- **Complete 6-SDK Rust ABI parity & wrapper-only enforcement:**
+  - Restored idiomatic `Agent` facades and `ApprovalRequiredException` across C# (`Ish.Harness`) and Java (`io.github.ish-harness:ish-harness`).
+  - Expanded wrapper-only conformance gates across Python, TypeScript, Go, C#, and Java so orchestration, validation, and policy behavior remain owned by `ish-core`.
+- **Coordinated 6-ecosystem publishing:**
+  - Published `0.1.2` across PyPI (`ish-harness`), npm (`ish-harness`), crates.io (`ish-core`, `ish-harness`), Maven Central (`io.github.ish-harness:ish-harness`), NuGet (`Ish.Harness`, `Ish.Harness.AspNetCore`), and Go (`sdks/go/v0.1.2`).
+- **`ish-code` `0.1.2`:**
+  - Aligned `ish-code` crate version to `0.1.2` matching `ish-harness` `0.1.2`, with complete headless `ish-code run` documentation.
+
+---
+
+## `0.1.1`
+
+- **Wrapper-only SDK enforcement & CI hardening:**
+  - Added `check_wrapper_only.py` and source-ownership checks across all six SDKs.
+  - Fixed npm OIDC trusted publishing and consolidated multi-platform artifact preparation behind a single coordinated release workflow (`release-all.yml`).
+  - Updated SDK API references across all six languages.
+
+---
+
+## `0.1.0`
+
+- **Initial public release:**
+  - Core Rust agent runtime (`ish-core`, `ish-harness`), embedded SQLite WAL persistence, `DurableWorkflow`, `ContextStore` (Blackboard), `SkillCatalog`, `MemoryStore`, and protocol support (MCP, A2A, ACP, AG-UI).
+  - Initial native SDK packages for Rust, Python, TypeScript, Go, C#, and Java.

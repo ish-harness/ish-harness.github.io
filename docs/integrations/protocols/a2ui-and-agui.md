@@ -1,14 +1,14 @@
 ---
-title: AG-UI Events
-description: "Format and stream AG-UI events from ISH applications."
+title: Agent event queue
+description: "Queue agent events and format them as Server-Sent Events with AguiEvent and AguiStream."
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-# AG-UI events
+# Agent event queue
 
-AG-UI streams structured agent events, such as status updates, tokens, and tool calls, to a frontend as Server-Sent Events (SSE). Rust owns event validation, timestamps, queue state, receive results, and SSE formatting.
+`AguiEvent` and `AguiStream` are a generic queue of agent events, such as status updates, tokens, and tool calls, with Server-Sent Events (SSE) formatting. The event names and frames are ish's own: this is **not** the AG-UI wire format, so a client that expects the AG-UI protocol cannot read them directly. Rust owns event validation, timestamps, queue state, receive results, and SSE formatting.
 
 Every SDK exposes two classes:
 
@@ -85,7 +85,7 @@ fn main() -> Result<(), Error> {
     let event = AguiEvent::new().event_type(AguiEventType::STATUS).data(json!({ "step": "planning" }));
     println!("{}", event.sse()?.sse.unwrap_or_default());
 
-    let stream = AguiStream::new();
+    let stream = AguiStream::new()?;
     stream.emit_with(AguiEventType::STATUS, AguiStreamEmitRequest::new().data(json!({ "step": "planning" })))?;
     stream.emit_with(AguiEventType::DONE, AguiStreamEmitRequest::new().data(json!({ "ok": true })))?;
     stream.end()?; // finish; queued events remain available
@@ -125,7 +125,7 @@ func main() {
 	event := ish.AguiEvent{EventType: new(types.AguiEventTypeStatus), Data: map[string]any{"step": "planning"}}
 	fmt.Print(must(event.Sse()).Sse)
 
-	stream := &ish.AguiStream{}
+	stream := must(ish.NewAguiStream())
 	defer stream.Close() // release the stream and discard anything unread
 
 	must(stream.EmitWith("status", types.AguiStreamEmitRequest{Data: map[string]any{"step": "planning"}}))

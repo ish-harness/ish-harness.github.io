@@ -12,7 +12,9 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "getting-started/quickstart", label: "Quickstart" },
         { type: "doc", id: "getting-started/sdks", label: "Choose an SDK" },
         { type: "doc", id: "getting-started/rust", label: "Rust Guide" },
-        { type: "doc", id: "migration", label: "Migrating from 0.1.x" },
+        { type: "doc", id: "migration", label: "Migration Guide" },
+        { type: "doc", id: "sessions-and-checkpoints", label: "Sessions and Checkpoints" },
+        { type: "doc", id: "permissions-and-settings", label: "Permissions and Settings" },
       ],
     },
     {
@@ -22,6 +24,8 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "primitives/index", label: "Agent Concepts" },
         { type: "doc", id: "primitives/agents", label: "Agents" },
         { type: "doc", id: "integrations/models", label: "Models" },
+        { type: "doc", id: "integrations/reasoning-and-effort", label: "Reasoning and Effort" },
+        { type: "doc", id: "integrations/retries-and-timeouts", label: "Retries and Timeouts" },
         { type: "doc", id: "primitives/tools", label: "Tools" },
         { type: "doc", id: "primitives/subagents", label: "Subagents" },
         { type: "doc", id: "skills/index", label: "Skills" },
@@ -36,7 +40,7 @@ const sidebars: SidebarsConfig = {
       items: [
         { type: "doc", id: "context/index", label: "Context Overview" },
         { type: "doc", id: "context/blackboard", label: "Blackboard" },
-        { type: "doc", id: "context/tool-output-management", label: "Tool Output Offloading" },
+        { type: "doc", id: "context/tool-output-management", label: "Tool Output Cap" },
         { type: "doc", id: "context/scratchpad-and-storage", label: "Scratchpad Storage" },
         { type: "doc", id: "events/index", label: "Messaging" },
         { type: "doc", id: "events/event-bus", label: "EventBus" },
@@ -100,7 +104,38 @@ const sidebars: SidebarsConfig = {
         { type: "doc", id: "integrations/protocols/mcp", label: "MCP" },
         { type: "doc", id: "integrations/protocols/a2a", label: "A2A" },
         { type: "doc", id: "integrations/protocols/acp", label: "ACP" },
-        { type: "doc", id: "integrations/protocols/a2ui-and-agui", label: "AG-UI" },
+        { type: "doc", id: "integrations/protocols/a2ui-and-agui", label: "Agent event queue" },
+      ],
+    },
+    {
+      type: "category",
+      label: "Coding Agents",
+      items: [
+        { type: "doc", id: "coding/preset", label: "The coding Preset" },
+        { type: "doc", id: "coding/shell-and-jobs", label: "Shell, Jobs and Isolation" },
+      ],
+    },
+    {
+      type: "category",
+      label: "ish code",
+      items: [
+        { type: "doc", id: "ish-code", label: "Install and Run" },
+        { type: "doc", id: "ish-code/headless-and-ci", label: "Headless Runs and CI" },
+        { type: "doc", id: "ish-code/interactive", label: "Interactive Sessions" },
+        { type: "doc", id: "ish-code/ide-integration", label: "Editors: ACP and MCP" },
+        { type: "doc", id: "ish-code/sandboxing-and-safety", label: "Sandboxing and Safety" },
+        { type: "doc", id: "ish-code/subagents-and-planning", label: "Subagents and Planning" },
+        { type: "doc", id: "ish-code/workflows-and-undo", label: "Undo and Recovery" },
+        { type: "doc", id: "ish-code/leaderboard-submission", label: "Leaderboard Submission" },
+      ],
+    },
+    {
+      type: "category",
+      label: "Build a UI",
+      items: [
+        { type: "doc", id: "ui/session-recipes", label: "Session Controls by Task" },
+        { type: "doc", id: "ui/events-and-sessions", label: "Events and Sessions" },
+        { type: "doc", id: "ui/http-routes-and-errors", label: "HTTP Routes and Error Codes" },
       ],
     },
     {
@@ -108,7 +143,6 @@ const sidebars: SidebarsConfig = {
       label: "ISH Projects",
       items: [
         { type: "doc", id: "projects", label: "Projects Overview" },
-        { type: "doc", id: "ish-code", label: "ish-code" },
         { type: "doc", id: "ish-examples", label: "ish-examples" },
         { type: "doc", id: "ish-benchmarks", label: "ish-benchmarks" },
         { type: "doc", id: "ish-studio", label: "ish-studio (Coming soon)" },
@@ -137,7 +171,7 @@ const sidebars: SidebarsConfig = {
       items: [
         { type: "doc", id: "comparisons/agent-frameworks", label: "vs Agent Frameworks" },
         { type: "doc", id: "comparisons/durable-workflows", label: "vs Durable Workflows" },
-        { type: "doc", id: "comparisons/coding-clis", label: "ish-code vs Coding CLIs" },
+        { type: "doc", id: "comparisons/coding-clis", label: "ish code vs Coding CLIs" },
       ],
     },
     {

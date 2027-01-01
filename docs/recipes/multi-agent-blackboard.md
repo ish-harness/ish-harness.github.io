@@ -120,7 +120,7 @@ context.close();
 ```rust
 use ish_harness::errors::Error;
 use ish_harness::types::ContextSetRequest;
-use ish_harness::{Agent, Context};
+use ish_harness::{Agent, Context, ContextOptions};
 use serde_json::json;
 
 const INCIDENT_LOG: &str = "# Incident 402\n\n\
@@ -129,7 +129,7 @@ const INCIDENT_LOG: &str = "# Incident 402\n\n\
     09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
 fn main() -> Result<(), Error> {
-    let context = Context::new();
+    let context = Context::new(ContextOptions::new())?;
     let coordinator = || ContextSetRequest::new().author("coordinator");
 
     // 1. Seed shared structured state and a large incident log document.
@@ -187,9 +187,9 @@ func must[T any](value T, err error) T {
 }
 
 func main() {
-	context := &ish.Context{}
+	context := must(ish.NewContext(ish.ContextOptions{}))
 	defer context.Close()
-	coordinator := types.ContextSetRequest{Author: "coordinator"}
+	coordinator := types.ContextSetRequest{Author: new("coordinator")}
 
 	// 1. Seed shared structured state and a large incident log document.
 	seeded := must(context.SetWith("case_status", "triage", coordinator))
@@ -198,7 +198,7 @@ func main() {
 
 	// 2. Optimistic concurrency update: fails if another agent updated case_status.
 	next := must(context.SetWith("case_status", "ready_for_audit",
-		types.ContextSetRequest{Author: "coordinator", ExpectedRev: new(seeded.Revision)}))
+		types.ContextSetRequest{Author: new("coordinator"), ExpectedRev: new(seeded.Revision)}))
 
 	// 3. Run a specialist reviewer agent that queries the Blackboard on demand.
 	reviewer := ish.Agent{
@@ -211,7 +211,7 @@ func main() {
 	}
 	response := must(reviewer.Run("Produce an audit summary for the current case."))
 	fmt.Println("Audit Summary:\n", response.Content)
-	must(context.SetWith("audit_summary", response.Content, types.ContextSetRequest{Author: "audit-reviewer"}))
+	must(context.SetWith("audit_summary", response.Content, types.ContextSetRequest{Author: new("audit-reviewer")}))
 
 	fmt.Println("Final case_status rev:", next.Revision)
 	if stored := must(context.Get("audit_summary")); stored != nil {
@@ -274,7 +274,7 @@ var incidentLog =
         + "09:04 UTC - Retries succeeded after failover to secondary pool.\n"
         + "09:10 UTC - Root cause: expired TLS leaf on edge proxy.\n";
 
-var context = new Context();
+var context = new Context(new ContextOptions());
 
 // 1. Seed shared structured state and a large incident log document.
 var seeded = context.set("case_status", "triage", new ContextSetRequest().withAuthor("coordinator"));

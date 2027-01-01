@@ -37,7 +37,7 @@ const FeatureList: FeatureItem[] = [
     description: (
       <>
         Integrate through <b>MCP</b>, Agent-to-Agent (A2A), Agent Client Protocol
-        (ACP), and AG-UI event streaming.
+        (ACP).
       </>
     ),
   },
