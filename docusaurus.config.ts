@@ -85,7 +85,18 @@ const config: Config = {
           remarkPlugins: [remarkMath],
           rehypePlugins: [rehypeKatex],
         },
-        blog: false,
+        blog: {
+          showReadingTime: true,
+          blogTitle: 'ISH Engineering Blog',
+          blogDescription:
+            'Engineering deep dives on the ish-harness Rust agent runtime, token efficiency, durable workflows, and six-language SDK parity.',
+          postsPerPage: 'ALL',
+          blogSidebarTitle: 'Recent posts',
+          blogSidebarCount: 'ALL',
+          onInlineTags: 'warn',
+          onInlineAuthors: 'ignore',
+          onUntruncatedBlogPosts: 'warn',
+        },
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -226,6 +237,7 @@ const config: Config = {
         { to: '/docs/getting-started/sdks', label: 'SDKs', position: 'left' },
         { to: '/docs/ish-code', label: 'ish code', position: 'left' },
         { to: '/docs/ish-benchmarks', label: 'Benchmarks', position: 'left' },
+        { to: '/blog', label: 'Blog', position: 'left' },
         { type: 'docsVersionDropdown', position: 'right' },
         {
           href: 'https://github.com/ish-harness/ish-harness',
@@ -258,6 +270,7 @@ const config: Config = {
             { label: 'Benchmarks', to: '/docs/ish-benchmarks' },
             { label: 'Comparisons', to: '/docs/comparisons/agent-frameworks' },
             { label: 'Recipes', to: '/docs/recipes' },
+            { label: 'Blog', to: '/blog' },
             { label: 'Changelog', to: '/docs/changelog' },
           ],
         },
