@@ -68,6 +68,7 @@ const config: Config = {
           lastVersion: 'current',
           versions: {
             current: {label: '0.2.3', banner: 'none'},
+            '0.2.2': {label: '0.2.2', banner: 'unmaintained'},
             '0.2.1': {label: '0.2.1', banner: 'unmaintained'},
             '0.2.0': {label: '0.2.0', banner: 'unmaintained'},
             '0.1.8': {label: '0.1.8', banner: 'unmaintained'},
