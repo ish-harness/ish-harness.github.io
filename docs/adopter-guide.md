@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 
 **ISH (Isolated State Harness)** is a library for building [agents](#glossary) (programs that ask a model what to do and call [tools](#glossary) you provide) and [durable workflows](#glossary) (application-defined steps whose saved results survive restarts).
 
-- **Six-language SDKs:** Exposes one Rust runtime (`0.2.1`) across Python, TypeScript, Go, C#, Java, and Rust.
+- **Six-language SDKs:** Exposes one Rust runtime (`0.2.3`) across Python, TypeScript, Go, C#, Java, and Rust.
 - **Standalone tools (optional):** [`ish code`](./ish-code) is the coding-agent CLI in the `ish` binary; `ish-studio` is forthcoming—neither is required to use the SDKs.
 - **Responsibility:** ISH does not provide a model or remove the need to review actions that modify real systems.
 
@@ -45,7 +45,7 @@ runtime directly.
 | C# | .NET 10 | [NuGet](https://www.nuget.org/packages/Ish.Harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `dotnet build sdks/csharp/Ish.Harness.csproj` |
 | Java | JDK 25 | [Maven Central](https://central.sonatype.com/artifact/io.github.ish-harness/ish-harness) | Generate the SDK, build `ish-core`, set `ISH_NATIVE_LIBRARY`, then `mvn -f sdks/java/pom.xml test` |
 
-The registry packages are version `0.2.1`. See [Language SDKs](./getting-started/sdks)
+The registry packages are version `0.2.3`. See [Language SDKs](./getting-started/sdks)
 for install commands and pins. Moving from a `0.1.x` release? The
 [migration guide](./migration) maps every removed name to its replacement.
 
@@ -928,7 +928,7 @@ or create tables for you.
 
 ## Names across languages
 
-The following names are the 0.2.1 public surface of each SDK. All six SDKs have
+The following names are the 0.2.3 public surface of each SDK. All six SDKs have
 one shape: every class is built eagerly by its constructor, required values are
 positional, and optional values are named. They differ only in casing and in
 how an optional value is written.
@@ -967,7 +967,7 @@ named arguments), the async model, error wrappers, and cleanup syntax are
 the only differences between the SDKs; the
 [host-ergonomics layer](https://github.com/ish-harness/ish-harness/blob/main/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences)
 lists them. The [changelog](./changelog) lists names renamed or removed by
-each release, and the [migration guide](./migration) covers upgrading to `0.2.1`
+each release, and the [migration guide](./migration) covers upgrading to `0.2.3`
 and the change from `0.1.x`.
 
 ## Safety before production

@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.1."
+description: "Release history for ish-harness (Rust, Python, TypeScript, Go, C#, Java) and ish-code, from 0.1.0 to 0.2.3."
 ---
 
 # Release Changelog
@@ -9,7 +9,22 @@ Release notes for **`ish-harness`** (core Rust crates and six-language SDKs) and
 
 ---
 
-## `0.2.1` (Current)
+## `0.2.3` (Current)
+
+See [Save to PostgreSQL](./memory/conversation-history#save-to-postgresql).
+
+- C ABI 7.0: `ish_ffi_wire_depth` answers NULL for a text within the wire depth limit (it answered a success envelope). A library and an SDK of different ABI majors refuse each other.
+- The Python and TypeScript SDKs make fewer native calls per run: a text within the wire depth limit costs no answer to read.
+- `Persistence(path="postgres://user:password@host/database")` keeps everything a `Persistence` holds in PostgreSQL: session messages, snapshots, steps, traces, spans, context and memory. With a `session_id`, an agent saves and loads its messages there, with no storage connector or save loop in the application. The tables `ish_meta` and `ish_records` are created on first use and nothing is ever dropped. The password is never logged or repeated in an error. `sslmode` is `disable`, `prefer` or `require`, and a TLS connection verifies the server's certificate. Sessions of the Session API are kept in SQLite only: starting or loading one with a PostgreSQL `Persistence` is refused. Session messages load in the order they were saved. A call to a server that stops answering fails after 60 seconds (connecting: 10 seconds, or `connect_timeout`) and the next call connects again. The debug text of every SDK shows `path` as `<redacted>`.
+
+## `0.2.2`
+
+- Documented a limit of `edit` in a container or application sandbox: the check that the file is unchanged and the write are two steps, so what another program writes between them is overwritten. A POSIX shell has no way to close this gap.
+- C header: `ish_ffi_workflow_graph_run_completion` now says what it does on cancel. It does not wait for a running step, unlike the cancelable form.
+
+---
+
+## `0.2.1`
 
 :::warning[Studio compatibility]
 The current ish-studio chat does not work with ish-server 0.2.1 until Studio is updated. The old

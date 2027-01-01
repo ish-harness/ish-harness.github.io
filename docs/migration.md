@@ -1,7 +1,7 @@
 ---
 id: migration
 title: Migration guide
-description: "What changed in ish-harness 0.2.1 (behaviour defaults, removed options, ish code, ish-server sessions) and what every 0.1.8 symbol became in 0.2.0."
+description: "What changed in ish-harness 0.2.3 and 0.2.1 (behaviour defaults, removed options, ish code, ish-server sessions) and what every 0.1.8 symbol became in 0.2.0."
 slug: /migration
 sidebar_position: 4
 ---
@@ -11,9 +11,21 @@ import TabItem from '@theme/TabItem';
 
 # Migration guide
 
-This page lists what changes when you upgrade. The 0.2.1 section comes first, then the 0.2.0 section, which replaced the
+This page lists what changes when you upgrade. The 0.2.3 section comes first, then 0.2.1, then the 0.2.0 section, which replaced the
 request API of 0.1.x. Neither release keeps aliases, shims or deprecated names: a search for the old name in your code
 finds every place to change.
+
+## 0.2.1 → 0.2.3 \{#023-changes}
+
+No public API was renamed or removed.
+
+- **C ABI 7.0.** `ish_ffi_wire_depth` answers NULL for a text within the wire depth limit, where it answered a success
+  envelope. A library and an SDK of different ABI majors refuse each other, so upgrade them together. This matters if you
+  build `libish_core` yourself or set `ISH_NATIVE_LIBRARY`, or if you call the C ABI directly.
+- **PostgreSQL.** A `postgres://` `path`, which earlier releases refused, now
+  [saves to PostgreSQL](./memory/conversation-history#save-to-postgresql). You can drop a save loop or a PostgreSQL
+  storage connector; records a connector wrote stay in your own tables and are not moved over.
+- **Debug text.** The debug text of every SDK shows the `path` of `Persistence` as `<redacted>`.
 
 ## 0.2.0 → 0.2.1 \{#021-changes}
 

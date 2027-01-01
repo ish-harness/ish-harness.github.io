@@ -18,14 +18,14 @@ the same public surface and behavior: plain values built from their members
 (`Agent`, `Tool`, `Context`, `Sandbox` and the rest) with no client to open,
 required members as positional arguments and optional ones as named arguments,
 bare results, a blocking form and an async form where the call can wait, and
-Rust's own error code and message in every failure. The five non-Rust SDKs call the stable C ABI 6.0
+Rust's own error code and message in every failure. The five non-Rust SDKs call the stable C ABI 7.0
 (`sdks/c/include/ish.h`): Python loads it with `ctypes`, TypeScript with a
 Node.js FFI, Go with cgo, C# with P/Invoke, and Java with the Foreign Function
 & Memory API. The Rust SDK links `ish-core` in process.
 
 ## Install a release
 
-The current SDK release is **0.2.1**. Registry versions can differ while a
+The current SDK release is **0.2.3**. Registry versions can differ while a
 coordinated release is rolling out, so check the relevant registry before
 pinning a dependency.
 
@@ -33,35 +33,35 @@ pinning a dependency.
   <TabItem value="python" label="Python" default>
 
 ```bash
-pip install ish-harness==0.2.1
+pip install ish-harness==0.2.3
 ```
 
   </TabItem>
   <TabItem value="typescript" label="TypeScript">
 
 ```bash
-npm install ish-harness@0.2.1
+npm install ish-harness@0.2.3
 ```
 
   </TabItem>
   <TabItem value="rust" label="Rust">
 
 ```bash
-cargo add ish-harness@0.2.1
+cargo add ish-harness@0.2.3
 ```
 
   </TabItem>
   <TabItem value="go" label="Go">
 
 ```bash
-go get github.com/ish-harness/ish-harness/sdks/go@v0.2.1
+go get github.com/ish-harness/ish-harness/sdks/go@v0.2.3
 ```
 
   </TabItem>
   <TabItem value="csharp" label="C#">
 
 ```bash
-dotnet add package Ish.Harness --version 0.2.1
+dotnet add package Ish.Harness --version 0.2.3
 ```
 
   </TabItem>
@@ -71,7 +71,7 @@ dotnet add package Ish.Harness --version 0.2.1
 <dependency>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.2.1</version>
+  <version>0.2.3</version>
 </dependency>
 ```
 
@@ -124,6 +124,9 @@ The bundled Linux libraries need glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 
 the system's root certificates (`SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured). OpenSSL configuration, such as
 FIPS mode or a custom `openssl.cnf`, does not apply to them, and TLS 1.0 and 1.1 are not supported; model endpoints
 need TLS 1.2 or 1.3.
+
+A library and an SDK of different ABI majors refuse each other, so keep a library you build or point to with
+`ISH_NATIVE_LIBRARY` at the same release as the SDK.
 
 ## Build from a source checkout
 
