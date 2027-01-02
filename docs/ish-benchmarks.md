@@ -148,6 +148,6 @@ The two differ in model and in ISh version, so compare frameworks within one mod
 ## Notes on the Claude Haiku 5.5 run
 
 - One run on 2027-01-02. The small suites have four repetitions and τ² has one task, so none of them supports a winner. LongBench is a single pass.
-- **Source grounded skills, 0/4 for every framework:** the suite requires raw JSON, and most Haiku answers came wrapped in a code fence. LangChain ReAct, Deep Agents and Google ADK answers were also cut off by the suite's 1,024-token output limit, which Haiku's thinking counts against. ISh made a further call after a cut-off reply. The scorer and limit were not changed.
+- **Source grounded skills, 0/4 for every framework:** the suite requires raw JSON, and most Haiku answers came wrapped in a code fence. LangChain ReAct, Deep Agents and Google ADK answers were also cut off by the suite's 1,024-token output limit, which Haiku's thinking counts against. ISh made a further call after a cut-off reply. Removing the fences alone would not make ISh pass: its four answers would still miss some checks, mostly values with extra words such as `true (reject none)`. The scorer and limit were not changed.
 - Token counts include thinking and cached input. ISh marks prompts for caching on Claude and the other adapters do not, so billed cost is not comparable across frameworks.
 - ISh ran with provider `anthropic`; the others used their own Claude libraries (`langchain-anthropic` 1.9.3, Google ADK 2.17.1, `anthropic` 2.25.0). The τ² simulated user and judges used Anthropic's OpenAI-compatible endpoint.
