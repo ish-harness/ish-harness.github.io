@@ -64,20 +64,19 @@ Saved measurements from [`ish-benchmarks`](https://github.com/ish-harness/ish-be
 
 See the full tables and suite caveats in [ISH Benchmarks](../ish-benchmarks):
 
-| Workload | ISh (Tokens / Residual) | LangChain / LangGraph | Google ADK | DeepAgents |
-| :--- | :--- | :--- | :--- | :--- |
-| **Tool Selection** (4 runs) | **813.5** / **5.2 ms** | 820.5 / 19.8 ms | 916.5 / 313.4 ms | 4,705.5 / 151.0 ms |
-| **Multi-turn Inventory** (4 runs) | **4,605.2** / **12.4 ms** | 4,614.5 / 51.1 ms | 4,678.5 / 46.0 ms | 18,061.5 / 95.5 ms |
-| **Workflow Engines** (4 runs) | **1,109.5** / **8.0 ms** | 1,367.5 / 18.4 ms *(LangGraph)* | 1,144.0 / 26.4 ms | — |
-| **Source Grounded Skills** (4 runs) | **4,171.5** / 79.5 ms *(Blackboard: 17.8 ms)* | 5,812.2 / 156.8 ms | 7,334.8 / 148.0 ms | 11,052.2 / 133.4 ms |
-| **Large Codebase Agent** (4 runs) | **9,235.0** / 98.4 ms | 10,338.2 / 261.2 ms | 10,107.2 / **95.7 ms** | 25,466.2 / 181.3 ms |
-| **Coding Agent** (4 runs) | 1,812.2 / 107.5 ms *(Blackboard: **35.7 ms**)* | 2,134.0 / 343.0 ms | **1,530.8** / 139.7 ms | 9,292.0 / 106.4 ms |
-| **LongBench** (300 pooled tasks) | **38,343.2** / 68.16 ms | 54,163.1 / 113.11 ms | 48,716.6 / **37.93 ms** | 72,329.2 / 172.36 ms |
+LongBench, 100 tasks, one pass per model (correct answers / mean tokens):
+
+| Framework | gpt-5.6-luna, ISh 0.2.1 | Claude Haiku 5.5, ISh 0.2.3 |
+| :--- | ---: | ---: |
+| **ISh** | 60 / 51,113 | 59 / 41,706 |
+| **LangChain ReAct** | 56 / 51,197 | 60 / 47,612 |
+| **Google ADK** | 56 / 49,807 | 56 / 48,258 |
+| **DeepAgents** | 52 / 68,488 | 58 / 70,760 |
 
 Key takeaways from the saved runs:
-- **3–4× lower non-model harness overhead** on Tool Selection (**5.2 ms** vs **19.8 ms** LangChain ReAct and **313.4 ms** Google ADK), Multi-turn Inventory (**12.4 ms** vs **46.0 ms** Google ADK and **51.1 ms** LangChain ReAct), and Workflow Engines (**8.0 ms** vs **18.4 ms** LangGraph and **26.4 ms** Google ADK).
-- **21–43% fewer tokens** on LongBench (**38,343.2** vs **48,716.6** Google ADK and **54,163.1** LangChain ReAct) and Source Grounded Skills (**4,171.5** vs **5,812.2** LangChain ReAct and **7,334.8** Google ADK).
-- **Where others led:** Google ADK used fewer tokens on the smaller Coding Agent task (**1,530.8** vs **1,812.2**) and recorded lower residual on LongBench (**37.93 ms** vs **68.16 ms**, though ISh finished LongBench with lower total wall time at **12,168.5 ms** vs **13,706.8 ms**) and Large Codebase Agent (**95.7 ms** vs **98.4 ms**).
+- **LongBench accuracy is close.** ISh answered the most on gpt-5.6-luna; LangChain ReAct answered one more than ISh on Claude Haiku 5.5. One pass does not support a winner.
+- **Tokens:** ISh used the fewest on LongBench with Claude Haiku 5.5. On gpt-5.6-luna, Google ADK used slightly fewer than ISh.
+- **Where others led:** on the Workflow Engines suite, LangGraph recorded lower residual time than ISh on both models.
 
 ---
 

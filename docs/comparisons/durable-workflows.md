@@ -31,16 +31,16 @@ AI applications often need **human-in-the-loop approval gates**, **crash recover
 
 ## Measured Benchmark Highlights (`ish-benchmarks`)
 
-In the [`workflow_engines` suite](https://github.com/ish-harness/ish-benchmarks/tree/main/workflow_engines) (4-run mean over the same staged workflow fixtures; residual = wall time minus model time):
+In the [`workflow_engines` suite](https://github.com/ish-harness/ish-benchmarks/tree/main/workflow_engines) (4-run mean over the same staged workflow fixtures; residual = wall time minus model time), every framework answered 4 of 4 correctly:
 
-| Framework | Mean token usage | Mean wall time (ms) | Mean residual (ms) |
-| :--- | ---: | ---: | ---: |
-| **ISh** | **1,109.5** | 7,443.7 | **8.0** |
-| **ISh Blackboard** | 3,899.0 | 8,083.2 | 9.0 |
-| **LangGraph** | 1,367.5 | 7,268.5 | 18.4 |
-| **Google ADK** | 1,144.0 | 6,357.9 | 26.4 |
+| Framework | Tokens (luna) | Residual (luna) | Tokens (Haiku) | Residual (Haiku) |
+| :--- | ---: | ---: | ---: | ---: |
+| **ISh** | 1,129 | 25.6 ms | 3,783 | 31.2 ms |
+| **ISh Blackboard** | 4,133 | 23.9 ms | 10,723 | 9.8 ms |
+| **LangGraph** | 1,383 | 17.6 ms | 2,672 | 11.8 ms |
+| **Google ADK** | 1,145 | 83.0 ms | 3,852 | 23.8 ms |
 
-On this workload, ISh recorded **2.3× lower residual** than LangGraph (**8.0 ms** vs **18.4 ms**) and **3.3× lower residual** than Google ADK (**26.4 ms**), with **18.9% fewer tokens** than LangGraph. Temporal and Inngest are not included in this suite; see [Benchmark Methods](../ish-benchmarks) for suite limits.
+"luna" is gpt-5.6-luna with ISh 0.2.1; "Haiku" is Claude Haiku 5.5 with ISh 0.2.3. LangGraph recorded lower residual than ISh on both models. ISh used fewer tokens than LangGraph on gpt-5.6-luna and more on Claude Haiku 5.5. Temporal and Inngest are not included in this suite; see [Benchmark Methods](../ish-benchmarks) for suite limits.
 
 ---
 
